@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../src/config/env.ts';
 // What the customer website needs: signing up, Google sign-in, weekly bookings and calendar files.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -642,5 +643,49 @@ describe('arenas: levels, hours and removal', () => {
     const list = (await api('GET', `/arenas?branchId=${BRANCH}`, { token: m.token })).body.arenas as { id: string }[];
     assert.ok(!list.some((a) => a.id === spare));
     assert.equal((await api('DELETE', `/arenas/${spare}`, { token: m.token })).status, 404);
+  });
+});
+
+describe('an email the club does not know, where only the club adds customers', () => {
+  test('is refused at sign-in and when asking for a code; a known one with no password is told what to do', async () => {
+    ctx.app.get(APP_CONFIG).auth.customerSelfService = false;
+    try {
+      const unknown = `nobody-${Date.now()}@example.test`;
+      for (const r of [await api('POST', '/auth/login', { body: { identifier: unknown, password: 'whatever-password' } }), await api('POST', '/auth/forgot', { body: { identifier: unknown } })]) {
+        assert.ok([401, 404].includes(r.status), r.text);
+        assert.equal(r.body.problems[0].code, 'EMAIL_NOT_REGISTERED', r.text);
+      }
+      const known = `added-${Date.now()}@example.test`;
+      const m = await staff('reception');
+      const rider = await post('/riders', m.token, { branchId: BRANCH, fullName: `Added ${Date.now()}`, dateOfBirth: '1990-01-01', email: known, phone: '+966500000077' });
+      assert.equal(rider.status, 201, rider.text);
+      const first = await api('POST', '/auth/login', { body: { identifier: known, password: 'whatever-password' } });
+      assert.equal(first.body.problems[0].code, 'NO_PASSWORD_YET', first.text);
+      assert.equal((await api('POST', '/auth/forgot', { body: { identifier: known } })).status, 200);
+    } finally {
+      ctx.app.get(APP_CONFIG).auth.customerSelfService = true;
+    }
+  });
+});
+
+describe('horse levels', () => {
+  test('a horse takes its level’s riders and limits, keeps its own where they differ, and follows later changes', async () => {
+    const m = await staff('manager');
+    const put = (body: object, token = m.token) => api('PUT', '/horse-levels/advanced', { token, body: { branchId: BRANCH, ...body } });
+    const first = await put({ riderLevels: ['advanced', 'intermediate'], maxRiderWeightKg: 100, minRiderAge: 14, maxSessionsPerDay: 2 });
+    assert.equal(first.status, 200, first.text);
+    assert.equal((await put({ riderLevels: ['advanced'] }, (await staff('reception')).token)).status, 403);
+    const made = await post('/horses', m.token, { branchId: BRANCH, name: `Level horse ${Date.now()}`, level: 'advanced', maxRiderWeightKg: 70 });
+    assert.equal(made.status, 201, made.text);
+    const read = async () => (await api('GET', `/horses/${made.body.id}`, { token: m.token })).body;
+    let h = await read();
+    assert.deepEqual([[...h.suitableLevels].sort(), h.maxRiderWeightKg, h.minRiderAge, h.maxSessionsPerDay], [['advanced', 'intermediate'], 70, 14, 2]);
+    await put({ riderLevels: ['advanced'], maxRiderWeightKg: 95, minRiderAge: 12 });
+    h = await read();
+    assert.deepEqual([h.suitableLevels, h.maxRiderWeightKg, h.minRiderAge, h.maxSessionsPerDay], [['advanced'], 70, 12, null]);
+    // clearing its own limit takes the level's again
+    await api('PATCH', `/horses/${made.body.id}`, { token: m.token, body: { maxRiderWeightKg: null } });
+    assert.equal((await read()).maxRiderWeightKg, 95);
+    assert.equal((await post('/horses', m.token, { branchId: BRANCH, name: `No level ${Date.now()}` })).status, 400);
   });
 });

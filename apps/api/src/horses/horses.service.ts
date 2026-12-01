@@ -1,3 +1,4 @@
+import { applyHorseLevels } from './horse-levels.service.ts';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { MS } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
@@ -18,8 +19,11 @@ const PROFILE: Record<string, string> = { owner: 'owner', stable: 'stable', stal
 const HORSE_COLS = `h.id, h.name, h.status, h.suitable_levels::text[] AS "suitableLevels", h.notes, h.owner, h.stable, h.stall,
   h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek", h.formats::text[] AS formats,
   (SELECT to_char(min(due_on), 'YYYY-MM-DD') FROM (SELECT DISTINCT ON (kind) kind, due_on FROM horse_care_events e WHERE e.horse_id = h.id ORDER BY kind, happened_on DESC, recorded_at DESC) x) AS "nextCareDue",
-  coalesce(array(SELECT ha.arena_id FROM horse_arenas ha WHERE ha.horse_id = h.id ORDER BY ha.arena_id), '{}') AS "arenaIds"`;
+  coalesce(array(SELECT ha.arena_id FROM horse_arenas ha WHERE ha.horse_id = h.id ORDER BY ha.arena_id), '{}') AS "arenaIds", h.level, h.own_limits AS "ownLimits"`;
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The limits a single horse may have different from its level's. */
+const OWN_LIMITS = ['maxRiderWeightKg', 'minRiderAge', 'maxSessionsPerDay', 'maxSessionsPerWeek'] as const;
 
 @Injectable()
 export class HorsesService {
@@ -52,6 +56,24 @@ export class HorsesService {
       if (!h) throw new NotFoundException(problem('Horse not found.', HORSE_PROBLEM.HORSE_NOT_FOUND));
       return h;
     });
+  }
+
+  /**
+   * For a horse with a level, limits sent here are the horse's own ones (empty takes the level's again), and the level's
+   * riders and limits are then copied onto the horse.
+   */
+  private async saveLevel(c: Tx, id: string, b: Record<string, unknown>) {
+    if (typeof b.level === 'string') await c.query(`UPDATE horses SET level = $2::level WHERE id = $1`, [id, b.level]);
+    const h = (await c.query(`SELECT branch_id AS "branchId", level, own_limits AS own FROM horses WHERE id = $1`, [id])).rows[0];
+    if (!h.level) return;
+    const own: Record<string, unknown> = { ...h.own };
+    for (const k of OWN_LIMITS) {
+      if (b[k] === undefined) continue;
+      if (b[k] === null) delete own[k];
+      else own[k] = b[k];
+    }
+    await c.query(`UPDATE horses SET own_limits = $2::jsonb WHERE id = $1`, [id, JSON.stringify(own)]);
+    await applyHorseLevels(c, h.branchId, { horseId: id });
   }
 
   private async saveProfile(c: Tx, id: string, b: Record<string, unknown>, userId: string) {
@@ -95,9 +117,10 @@ export class HorsesService {
     try {
       return await this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
         await this.arenasInBranch(c, branchId, b.arenaIds);
-        const id: string = (await c.query(`INSERT INTO horses (branch_id, name, suitable_levels, notes) VALUES ($1,$2,$3::level[],$4) RETURNING id`, [branchId, b.name, b.suitableLevels, b.notes ?? null])).rows[0].id;
+        const id: string = (await c.query(`INSERT INTO horses (branch_id, name, suitable_levels, notes) VALUES ($1,$2,$3::level[],$4) RETURNING id`, [branchId, b.name, b.suitableLevels ?? [b.level], b.notes ?? null])).rows[0].id;
         for (const a of b.arenaIds) await c.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [id, a]);
         await this.saveProfile(c, id, b, user.id);
+        await this.saveLevel(c, id, b);
         await writeAudit(c, user, branchId, AUDIT.HORSE_CREATE, ENTITY.HORSE, id, { name: b.name });
         return { id };
       });
@@ -125,6 +148,7 @@ export class HorsesService {
         }
         if (sets.length) await c.query(`UPDATE horses SET ${sets.join(', ')} WHERE id = $1`, params);
         await this.saveProfile(c, id, b, user.id);
+        await this.saveLevel(c, id, b);
         const arenaIds = b.arenaIds;
         if (arenaIds !== undefined) {
           await this.arenasInBranch(c, h.branchId, arenaIds);

@@ -1,4 +1,7 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { APP_CONFIG } from '../config/env.ts';
+import type { AppConfig } from '../config/env.ts';
+import { emailProblem, NOT_REGISTERED } from './unknown-email.ts';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { ACCOUNT_STATUS, AUDIT, ENTITY, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
@@ -13,7 +16,10 @@ const refused = () => new BadRequestException({ message: 'That code is not valid
 /** A forgotten password is replaced with a one-time code sent to the account's own email or phone (IAM-001). */
 @Injectable()
 export class ResetService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   private async account(identifier: string) {
     return (
@@ -37,10 +43,11 @@ export class ResetService {
     });
   }
 
-  /** Always answers the same, so nobody can find out which addresses have accounts. */
+  /** Answers the same for every address, unless only the club adds customers: then an unknown email is refused. */
   async forgot(identifier: string) {
     let a = await this.account(identifier);
     if (!a) a = (await this.fromRider(identifier), await this.account(identifier));
+    if (!a && identifier.includes('@') && !this.config.auth.customerSelfService) throw new NotFoundException(emailProblem('EMAIL_NOT_REGISTERED', NOT_REGISTERED));
     if (a?.branchId) {
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       await this.db.scoped({ branchIds: [a.branchId], role: 'manager' }, async (c) => {

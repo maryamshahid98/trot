@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { HorseLevelsService } from './horse-levels.service.ts';
+import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query, Put } from '@nestjs/common';
 import { CurrentUser, Roles } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
@@ -9,6 +10,16 @@ const MANAGERS = [ROLE.MANAGER, ROLE.OWNER] as const;
 const STABLE_TEAM = [ROLE.STABLE_HAND, ...MANAGERS] as const;
 const HORSE_READERS = [ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, ...MANAGERS] as const;
 const PLANNERS = [ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, ...MANAGERS] as const; // people who plan which horse rides in which class
+
+@Controller('horse-levels')
+export class HorseLevelsController {
+  constructor(@Inject(HorseLevelsService) private readonly levels: HorseLevelsService) {}
+  /** The limits set once for each level of horse. */
+  @Get() @Roles(...HORSE_READERS)
+  list(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.levels.list(q, u); }
+  @Put(':level') @Roles(...MANAGERS)
+  save(@Param('level') level: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.levels.save(level, b, u); }
+}
 
 @Controller('horses')
 export class HorsesController {
