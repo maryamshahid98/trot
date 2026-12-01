@@ -30,7 +30,7 @@ export interface Horse {
 export interface RideType {
   id: string; name: string; description: string | null; priceMinor: number; durationMinutes: number; capacity: number; minLevel: string;
   minAgeYears: number | null; active: boolean; activeFrom: string | null; activeTo: string | null;
-  arenaId: string | null; maxRiderWeightKg: number | null; bookUntilHours: number | null; cancelHours: number | null; horseRequired: boolean; trial: boolean;
+  arenaId: string | null; maxRiderWeightKg: number | null; bookUntilHours: number | null; cancelHours: number | null; horseRequired: boolean; trial: boolean; anyArena: boolean;
   rates: { id: string; fromDate: string; priceMinor: number; durationMinutes: number }[];
 }
 export interface ClassType {

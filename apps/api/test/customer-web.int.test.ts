@@ -689,3 +689,18 @@ describe('horse levels', () => {
     assert.equal((await post('/horses', m.token, { branchId: BRANCH, name: `No level ${Date.now()}` })).status, 400);
   });
 });
+
+describe('ride rules', () => {
+  test('the two rules are ticked on the type and can be changed', async () => {
+    const m = await staff('manager');
+    const made = await post('/ride-types', m.token, { branchId: BRANCH, name: `Kind ${Date.now()}`, anyArena: true, trial: true, priceMinor: 0, durationMinutes: 30, capacity: 2 });
+    assert.equal(made.status, 201, made.text);
+    const read = async () => (await api('GET', `/ride-types/${made.body.id}`, { token: m.token })).body;
+    let t = await read();
+    assert.deepEqual([t.anyArena, t.trial], [true, true]);
+    const changed = await api('PATCH', `/ride-types/${made.body.id}`, { token: m.token, body: { anyArena: false, trial: false } });
+    assert.equal(changed.status, 200, changed.text);
+    t = await read();
+    assert.deepEqual([t.anyArena, t.trial], [false, false]);
+  });
+});

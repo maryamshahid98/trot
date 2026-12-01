@@ -46,11 +46,11 @@ export function Money() {
   const watch = (v: Values) => setLevel(String(v.minLevel));
   const allRides = useQuery<{ rideTypes: RideType[] }>(branchId && tab === 'packages' ? `/ride-types${qs({ branchId })}` : null);
   const pkgLimits = (v: Values) => ({ rideTypeIds: v.rideTypeIds ?? [], arenaIds: v.arenaIds ?? [], levels: v.levels ?? [], fromTime: textOrNull(v.fromTime), toTime: textOrNull(v.toTime), family: v.family === true });
-  /** A trial ride runs in any arena at that arena's level, so it has no route or level of its own. */
+  /** A ride that runs in any arena takes the arena's level, so it has no route or level of its own. */
   const rideBody = (v: Values) => {
-    const trial = v.kind === 'trial';
+    const any = v.anyArena === true;
     return {
-      name: v.name, trial, arenaId: trial ? null : textOrNull(v.arenaId), minLevel: trial ? LEVELS[0] : v.minLevel,
+      name: v.name, anyArena: any, trial: v.trial === true, arenaId: any ? null : textOrNull(v.arenaId), minLevel: any ? LEVELS[0] : v.minLevel,
       durationMinutes: Number(v.durationMinutes), capacity: Number(v.capacity), priceMinor: toMinor(String(v.price || 0)),
       bookUntilHours: numberOrNull(v.bookUntilHours), cancelHours: numberOrNull(v.cancelHours),
       // Ages and weights come from the level now, and a season is handled by switching the type off.
@@ -66,13 +66,14 @@ export function Money() {
     { name: 'fromTime', label: 'Only sessions starting from', type: 'text', hint: '24-hour time such as 06:00. Empty means any time.' }, { name: 'toTime', label: 'and up to', type: 'text' },
     { name: 'family', label: 'Family package: riders with the same guardian may share it', type: 'checkbox' },
   ] as const;
-  const trail = (v: Values) => v.kind !== 'trial';
+  const specific = (v: Values) => v.anyArena !== true;
   const more = (v: Values) => v.more === true;
   const rideFields: FieldDef[] = [
     { name: 'name', label: 'Name', type: 'text', required: true },
-    { name: 'kind', label: 'Kind', type: 'select', required: true, options: [{ value: 'trail', label: 'Trail ride' }, { value: 'trial', label: 'Trial ride' }], hint: 'A trial ride runs in any arena at that arena’s level, one per rider.' },
-    { name: 'arenaId', label: 'Route', type: 'select', options: arenas.options, blank: 'Chosen when scheduling', showIf: trail },
-    { name: 'minLevel', label: 'Level', type: 'select', options: opts(LEVELS), required: true, showIf: trail, hint: levelLine(level) },
+    { name: 'anyArena', label: 'Runs in any arena, at that arena’s level', type: 'checkbox' },
+    { name: 'trial', label: 'One per rider', type: 'checkbox', hint: 'A rider can take it once. If it is free, the place is confirmed at once.' },
+    { name: 'arenaId', label: 'Route', type: 'select', options: arenas.options, blank: 'Chosen when scheduling', showIf: specific },
+    { name: 'minLevel', label: 'Level', type: 'select', options: opts(LEVELS), required: true, showIf: specific, hint: levelLine(level) },
     { name: 'durationMinutes', label: 'Length (minutes)', type: 'number', required: true, min: 1 },
     { name: 'capacity', label: 'Riders', type: 'number', required: true, min: 1 },
     { name: 'price', label: 'Price (SAR, VAT included)', type: 'money', required: true, hint: '0 means free.' },
@@ -97,14 +98,14 @@ export function Money() {
         {tab === 'invoices' && <InvoicesTab />}
         {tab === 'classes' && <ClassTypesTab manager={can('POST /class-types')} />}
         {tab === 'packages' && <Card flex><Load q={pkgs}>{(d) => <Table rowKey={(p) => p.id} rows={d.packageTypes} empty="No packages." cols={[{ head: 'Package', cell: (p) => <b>{p.name}</b> }, { head: 'Classes', cell: (p) => p.classes }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Valid days', cell: (p) => p.validDays }, { head: 'Covers', cell: (p) => [...p.classFormats.map(label), p.rideTypeIds.length ? `${p.rideTypeIds.length} ride type(s)` : null, p.family ? 'family' : null, p.arenaIds.length ? 'some arenas' : null, p.levels.length ? p.levels.map(label).join('/') : null, p.fromTime || p.toTime ? `${p.fromTime ?? ''}–${p.toTime ?? ''}` : null].filter(Boolean).join(', ') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => can('PATCH /package-types/:') ? <Btn small onClick={() => setF({ editPkg: p })}>Edit</Btn> : null }]} />}</Load></Card>}
-        {tab === 'rides' && <Card flex><Load q={rides}>{(d) => <Table rowKey={(p) => p.id} rows={d.rideTypes} empty="No ride types." cols={[{ head: 'Ride', cell: (p) => <b>{p.name}</b> }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Minutes', cell: (p) => p.durationMinutes }, { head: 'Riders', cell: (p) => p.capacity }, { head: 'Level', cell: (p) => label(p.minLevel) }, { head: 'Kind', cell: (p) => (p.trial ? 'Trial' : 'Trail') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => <span className="actions"><Btn small onClick={() => setF({ ratesFor: p })}>Rates</Btn>{can('PATCH /ride-types/:') ? <Btn small onClick={() => { setLevel(p.minLevel); setF({ editRide: p }); }}>Edit</Btn> : null}</span> }]} />}</Load></Card>}
+        {tab === 'rides' && <Card flex><Load q={rides}>{(d) => <Table rowKey={(p) => p.id} rows={d.rideTypes} empty="No ride types." cols={[{ head: 'Ride', cell: (p) => <b>{p.name}</b> }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Minutes', cell: (p) => p.durationMinutes }, { head: 'Riders', cell: (p) => p.capacity }, { head: 'Level', cell: (p) => label(p.minLevel) }, { head: 'Runs in', cell: (p) => (p.anyArena ? 'Any arena' : 'Its own route') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => <span className="actions"><Btn small onClick={() => setF({ ratesFor: p })}>Rates</Btn>{can('PATCH /ride-types/:') ? <Btn small onClick={() => { setLevel(p.minLevel); setF({ editRide: p }); }}>Edit</Btn> : null}</span> }]} />}</Load></Card>}
         {(tab === 'unpaid' || tab === 'refunds') && <MoneyDue view={tab} branchId={branchId} currency={currency} />}
       </div>
 
       {f === 'newPkg' && <FormDialog title="New package" onClose={() => setF(null)} onDone={reload} initial={{ classFormats: [CLASS_FORMATS[0]], rideTypeIds: [], arenaIds: [], levels: [] }} fields={[...pkgFields]} onSubmit={(v) => post('/package-types', { branchId, name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), validDays: Number(v.validDays), classFormats: v.classFormats, ...pkgLimits(v) })} />}
       {typeof f === 'object' && f && 'editPkg' in f && <FormDialog title={`Edit ${f.editPkg.name}`} onClose={() => setF(null)} onDone={reload} initial={{ ...asValues(f.editPkg, ['rideTypeIds', 'arenaIds', 'levels', 'fromTime', 'toTime', 'family']), name: f.editPkg.name, classes: String(f.editPkg.classes), price: fromMinor(f.editPkg.priceMinor), validDays: String(f.editPkg.validDays), classFormats: f.editPkg.classFormats, active: f.editPkg.active }} fields={[...pkgFields, { name: 'active', label: 'On sale', type: 'checkbox' } as const]} onSubmit={(v) => api('PATCH', `/package-types/${f.editPkg.id}`, { name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), validDays: Number(v.validDays), classFormats: v.classFormats, active: v.active === true, ...pkgLimits(v) })} />}
-      {f === 'newRide' && <FormDialog title="New ride type" onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ kind: 'trail', minLevel: LEVELS[0] }} fields={[...rideFields, ...rideExtra]} onSubmit={(v) => post('/ride-types', { branchId, ...given(rideBody(v)) })} />}
-      {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ ...asValues(f.editRide, ['arenaId', 'bookUntilHours', 'cancelHours']), name: f.editRide.name, kind: f.editRide.trial ? 'trial' : 'trail', price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), capacity: String(f.editRide.capacity), minLevel: f.editRide.minLevel, active: f.editRide.active, more: f.editRide.bookUntilHours !== null || f.editRide.cancelHours !== null }} fields={[...rideFields, { name: 'active', label: 'Active (can be scheduled)', type: 'checkbox' }, ...rideExtra]} onSubmit={(v) => api('PATCH', `/ride-types/${f.editRide.id}`, { ...rideBody(v), active: v.active === true })} />}
+      {f === 'newRide' && <FormDialog title="New ride type" onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ minLevel: LEVELS[0] }} fields={[...rideFields, ...rideExtra]} onSubmit={(v) => post('/ride-types', { branchId, ...given(rideBody(v)) })} />}
+      {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ ...asValues(f.editRide, ['arenaId', 'bookUntilHours', 'cancelHours']), name: f.editRide.name, anyArena: f.editRide.anyArena, trial: f.editRide.trial, price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), capacity: String(f.editRide.capacity), minLevel: f.editRide.minLevel, active: f.editRide.active, more: f.editRide.bookUntilHours !== null || f.editRide.cancelHours !== null }} fields={[...rideFields, { name: 'active', label: 'Active (can be scheduled)', type: 'checkbox' }, ...rideExtra]} onSubmit={(v) => api('PATCH', `/ride-types/${f.editRide.id}`, { ...rideBody(v), active: v.active === true })} />}
       {typeof f === 'object' && f && 'ratesFor' in f && <RatesDialog ride={f.ratesFor} manager={can('POST /ride-types/:/rates')} onClose={() => setF(null)} onChanged={rides.reload} />}
       {typeof f === 'object' && f && 'receipt' in f && <ReceiptDialog r={f.receipt} manager={manager || approves} onClose={() => setF(null)} />}
       {typeof f === 'object' && f && 'paid' in f && <PaidReceipt id={f.paid} onClose={() => setF(null)} />}

@@ -55,10 +55,10 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
   const [error, setError] = useState<string | null>(null);
 
   const arena = arenas.data?.arenas.find((a) => a.id === arenaId);
-  // Class types of a level the arena takes, ride types whose usual place it is, and trial rides (which take the arena's level).
+  // Class types of a level the arena takes, ride types whose usual place it is, and rides that run in any arena (which take the arena's level).
   const choices: Choice[] = arena ? [
     ...(classes.data?.classTypes ?? []).filter((t) => t.active && arena.supportedLevels.includes(t.minLevel)).map((t): Choice => ({ id: t.id, kind: 'class', name: t.name, level: t.minLevel })),
-    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && (t.trial || (t.arenaId === arena.id && arena.supportedLevels.includes(t.minLevel)))).map((t): Choice => ({ id: t.id, kind: 'ride', name: t.name, level: t.trial ? arena.supportedLevels[0]! : t.minLevel })),
+    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && (t.anyArena || (t.arenaId === arena.id && arena.supportedLevels.includes(t.minLevel)))).map((t): Choice => ({ id: t.id, kind: 'ride', name: t.name, level: t.anyArena ? arena.supportedLevels[0]! : t.minLevel })),
   ] : [];
   const ticked = choices.filter((x) => !off.includes(x.id));
   const coach = arena?.coachId ?? coachId;

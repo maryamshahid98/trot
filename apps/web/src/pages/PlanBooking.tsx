@@ -59,7 +59,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
   // Types this package pays for, at the rider's level, and the places where each may be run.
   const types = [
     ...(classes.data?.classTypes ?? []).filter((t) => t.active && pkg.classFormats.includes(t.format) && level(t.minLevel) <= level(rider.level)).map((t) => ({ id: t.id, kind: 'class' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: null as string | null })),
-    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && pkg.rideTypeIds.includes(t.id)).map((t) => ({ id: t.id, kind: 'ride' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: t.trial ? null : t.arenaId })),
+    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && pkg.rideTypeIds.includes(t.id)).map((t) => ({ id: t.id, kind: 'ride' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: t.anyArena ? null : t.arenaId })),
   ];
   const type = types.find((t) => t.id === typeId);
   const placesFor = (arenas.data?.arenas ?? []).filter((a) => !type || ((!type.usual || type.usual === a.id) && a.supportedLevels.includes(type.level)));

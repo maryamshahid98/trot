@@ -14,9 +14,9 @@ import { pgErrorCode } from '../common/errors.ts';
 const problem = (message: string, code: string, field?: string) => ({ message, problems: [{ code, ...(field ? { field } : {}), message }] });
 const COLUMNS = `id, branch_id AS "branchId", name, description, price_minor AS "priceMinor", duration_minutes AS "durationMinutes", capacity,
   min_level AS "minLevel", min_age_years AS "minAgeYears", active, to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
-  arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial,
+  arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena",
   (SELECT coalesce(json_agg(json_build_object('id', r.id, 'fromDate', to_char(r.from_date, 'YYYY-MM-DD'), 'priceMinor', r.price_minor, 'durationMinutes', r.duration_minutes) ORDER BY r.from_date), '[]') FROM ride_rates r WHERE r.ride_type_id = ride_types.id) AS rates`;
-const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required', trial: 'trial' };
+const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required', trial: 'trial', anyArena: 'any_arena' };
 
 /** Request field -> column. Only these names are ever put into the UPDATE, never anything the caller typed. */
 const COLUMN_OF: Record<string, string> = {
@@ -160,7 +160,7 @@ export class RidesService {
         await c.query(
           `SELECT id, name, price_minor AS "priceMinor", duration_minutes AS "durationMinutes", capacity, min_level AS "minLevel", min_age_years AS "minAgeYears", active,
                   to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
-                  max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial
+                  max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena"
              FROM ride_types WHERE id = $1 AND branch_id = $2 FOR SHARE`,
           [b.rideTypeId, branchId],
         )
@@ -184,8 +184,8 @@ export class RidesService {
       }
       const rate = (await c.query(`SELECT price_minor AS "priceMinor", duration_minutes AS "durationMinutes" FROM ride_rates WHERE ride_type_id = $1 AND from_date <= $2 ORDER BY from_date DESC LIMIT 1`, [t.id, day])).rows[0];
       if (rate) Object.assign(t, rate);
-      // A trial ride takes the level of the arena it runs in (the first one, where an arena takes several).
-      if (t.trial) {
+      // A ride that runs in any arena takes the level of the arena it runs in (the first one, where an arena takes several).
+      if (t.anyArena) {
         const level = (await c.query(`SELECT l::text AS level FROM arenas a, unnest(a.supported_levels) AS l WHERE a.id = $1 AND a.branch_id = $2 ORDER BY l LIMIT 1`, [where.arenaId, branchId])).rows[0]?.level;
         if (level) t.minLevel = level;
       }
