@@ -19,8 +19,6 @@ const PAGE_DAYS = 31;
 const HORIZON_DAYS = 186;
 /** The server books at most this many dates in one go. */
 const AT_ONCE = 12;
-/** The length of a session made here, as the server makes it. */
-const NEW_MINUTES = 30;
 const CREATE = 'create';
 const SKIP = 'skip';
 
@@ -60,8 +58,8 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
   const days = Object.keys(times).map(Number).sort();
   // Types this package pays for, at the rider's level, and the places where each may be run.
   const types = [
-    ...(classes.data?.classTypes ?? []).filter((t) => t.active && pkg.classFormats.includes(t.format) && level(t.minLevel) <= level(rider.level)).map((t) => ({ id: t.id, kind: 'class' as const, name: t.name, level: t.minLevel, usual: null as string | null })),
-    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && pkg.rideTypeIds.includes(t.id)).map((t) => ({ id: t.id, kind: 'ride' as const, name: t.name, level: t.minLevel, usual: t.trial ? null : t.arenaId })),
+    ...(classes.data?.classTypes ?? []).filter((t) => t.active && pkg.classFormats.includes(t.format) && level(t.minLevel) <= level(rider.level)).map((t) => ({ id: t.id, kind: 'class' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: null as string | null })),
+    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && pkg.rideTypeIds.includes(t.id)).map((t) => ({ id: t.id, kind: 'ride' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: t.trial ? null : t.arenaId })),
   ];
   const type = types.find((t) => t.id === typeId);
   const placesFor = (arenas.data?.arenas ?? []).filter((a) => !type || ((!type.usual || type.usual === a.id) && a.supportedLevels.includes(type.level)));
@@ -85,9 +83,10 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
       const others = day.filter((o) => free(o) > 0 && o.id !== exact?.id).sort((a, b) => Math.abs(minutes(localTime(a.startsAt)) - minutes(time)) - Math.abs(minutes(localTime(b.startsAt)) - minutes(time)));
       // A new class needs the arena open and neither the arena nor its coach busy at that time.
       const startsMs = Date.parse(zonedToIso(`${date}T${time}`));
-      const endsMs = startsMs + NEW_MINUTES * 60_000;
+      const length = type?.minutes ?? 0;
+      const endsMs = startsMs + length * 60_000;
       const coach = arena?.coachId ?? coachId;
-      const inHours = !!arena && (!arena.opensAt || !arena.closesAt || (time >= arena.opensAt && minutes(time) + NEW_MINUTES <= minutes(arena.closesAt)));
+      const inHours = !!arena && (!arena.opensAt || !arena.closesAt || (time >= arena.opensAt && minutes(time) + length <= minutes(arena.closesAt)));
       const clash = sessions.some((o) => o.status !== 'cancelled' && Date.parse(o.startsAt) < endsMs && startsMs < Date.parse(o.endsAt) && ((!arena?.sharedUse && o.arenaId === arena?.id) || o.coachId === coach));
       const row: Row = { date, time, exact, full: !exact && atTime.length > 0, others, canCreate: !exact && canMake && inHours && !clash };
       const options = [...(exact ? [exact.id] : []), ...(row.canCreate ? [CREATE] : []), ...others.map((o) => o.id), SKIP];
@@ -184,7 +183,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
               <option value="">{tr('Do not create new classes')}</option>
               {types.map((t) => <option key={t.id} value={t.id}>{t.name} · {label(t.level)}</option>)}
             </select>
-            <span className="hint">{tr('A new class is 30 minutes and gets a free horse of the arena.')}</span>
+            <span className="hint">{tr('A new class is as long as its type says and gets a free horse of the arena.')}</span>
           </div>
           {type && (
             <div className="field">

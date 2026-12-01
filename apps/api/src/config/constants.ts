@@ -205,7 +205,6 @@ export const LIMITS = {
   horseUpcomingMax: 200, // most upcoming sessions listed when a horse has to be replaced
   generateMaxDays: 31, // automatic creation of classes and rides, per run
   generateBreakMinutes: 15, // and a horse is kept free this long on both sides of a session
-  generateSessionMinutes: 30, // every session made automatically is this long
   generateMaxSessions: 400,
   generateMaxTypes: 20,
   generateMaxBreakMinutes: 240,

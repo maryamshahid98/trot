@@ -485,6 +485,12 @@ export class ScheduleService {
       typeCapacity = t.capacity;
       copied = { class_type_id: b.classTypeId, max_age_years: t.maxAge, cancel_hours: t.cancelHours, single_visit: t.singleVisit };
     }
+    // A new session takes the youngest age and heaviest rider set for its level (Administration, Horse levels).
+    if (!extra.replacing) {
+      const limit = (await c.query(`SELECT min_rider_age AS age, max_rider_weight_kg AS weight FROM horse_levels WHERE branch_id = $1 AND level = $2`, [branchId, b.minLevel])).rows[0] as { age: number | null; weight: number | null } | undefined;
+      minAgeYears ??= limit?.age ?? null;
+      if (limit?.weight && !copied.max_rider_weight_kg) copied = { ...copied, max_rider_weight_kg: limit.weight };
+    }
     const formatReasons: Reason[] = [];
     if (arena.coachId && arena.coachId !== b.coachId) formatReasons.push({ code: 'ARENA_COACH', message: `${arena.coachName} is the coach for this arena.` });
     if (b.format === 'private' && b.capacity > 1) formatReasons.push({ code: 'FORMAT_CAPACITY', message: 'A private class takes one rider.' });

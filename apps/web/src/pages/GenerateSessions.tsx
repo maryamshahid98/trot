@@ -149,7 +149,7 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
                   );
                 })}
               </div>
-              <span className="hint">{tr('Each session is 30 minutes. It gets free horses of this arena, and opens with as many places as it has horses. A horse never takes two sessions in a row, and a session with no free horse is not created.')}</span>
+              <span className="hint">{tr('Each session is as long as its type says. It gets free horses of this arena, and opens with as many places as it has horses. A horse never takes two sessions in a row, and a session with no free horse is not created.')}</span>
             </div>
           )}
           <div className="field"><label htmlFor="g-gap">{tr('Break between sessions (minutes)')}</label><input id="g-gap" type="number" min={0} value={gap} onChange={(e) => change(setGap)(e.target.value)} /></div>
