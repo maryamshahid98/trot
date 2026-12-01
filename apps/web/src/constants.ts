@@ -20,6 +20,8 @@ const ALL_STAFF = STAFF_ROLES;
 
 export const THEME = { LIGHT: 'light', DARK: 'dark', SYSTEM: 'system' } as const;
 export type Theme = (typeof THEME)[keyof typeof THEME];
+/** Codes are sent by email only: no SMS service is set up, so customers are not offered a phone number. */
+export const isEmail = (s: string): boolean => /^\S+@\S+\.\S+$/.test(s.trim());
 /** Arabic is hidden until its translation covers every screen. The translation files are kept. */
 export const ARABIC_ENABLED: boolean = false;
 export const LOCALE = { EN: 'en', AR: 'ar' } as const;

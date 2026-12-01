@@ -12,7 +12,11 @@ const PLANNERS = [ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, ...MANAGERS] as 
 
 @Controller('horses')
 export class HorsesController {
-  constructor(@Inject(HorsesService) private readonly horses: HorsesService) {}
+  constructor(@Inject(HorsesService) private readonly horses: HorsesService, @Inject(AssignmentsService) private readonly assignments: AssignmentsService) {}
+
+  /** What the horse is still down for, so it can be replaced. */
+  @Get(':id/upcoming') @Roles(...PLANNERS)
+  upcoming(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.assignments.upcoming(id, u); }
 
   @Get() @Roles(...HORSE_READERS)
   list(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.horses.list(q, u); }
@@ -53,6 +57,9 @@ export class ClassHorsesController {
 
   @Post(':id/horses') @Roles(...PLANNERS)
   assign(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.assignments.assign(id, b, u); }
+
+  @Post(':id/horses/:assignmentId/replace') @Roles(...PLANNERS)
+  replace(@Param('id') id: string, @Param('assignmentId') assignmentId: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.assignments.replace(id, assignmentId, b, u); }
 
   @Delete(':id/horses/:assignmentId') @Roles(...PLANNERS)
   unassign(@Param('id') id: string, @Param('assignmentId') assignmentId: string, @CurrentUser() u: AuthUser) { return this.assignments.unassign(id, assignmentId, u); }

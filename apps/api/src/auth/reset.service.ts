@@ -5,7 +5,7 @@ import { DbService } from '../db/db.service.ts';
 import { queueForAccounts } from '../notifications/outbox.ts';
 import { hashPassword } from './password.ts';
 
-const MINUTES = 15;
+const MINUTES = 10;
 const MAX_GUESSES = 5;
 const fingerprint = (accountId: string, code: string) => createHash('sha256').update(`${accountId}:${code}`).digest('hex');
 const refused = () => new BadRequestException({ message: 'That code is not valid. Ask for a new one.', problems: [{ field: 'code', message: 'is not valid' }] });

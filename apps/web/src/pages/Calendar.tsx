@@ -8,7 +8,8 @@ import { qs, useQuery } from '../lib/useApi';
 import type { Occurrence } from '../lib/types';
 import { Btn, Load, PageHead } from '../ui/kit';
 import { ClassDialog } from './ClassDialog';
-import { NewClassDialog, NewRideDialog } from './ScheduleForms';
+import { NewRideDialog } from './NewRide';
+import { NewClassDialog } from './ScheduleForms';
 
 export function Calendar() {
   const { user } = useAuth();

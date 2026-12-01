@@ -201,6 +201,7 @@ export const LIMITS = {
   mfaTokenSeconds: 300, // after the password is accepted, the code must follow within this time
   mfaRecoveryCodes: 10,
   notificationBatch: 50, // messages sent per branch per run of the sender
+  horseUpcomingMax: 200, // most upcoming sessions listed when a horse has to be replaced
   moneyDueListLimit: 1000, // most rows on the "unpaid" and "refunds due" lists
   notificationImmediateBatch: 20, // most messages per branch sent while a request is being answered
   notificationLeaseMinutes: 5, // a message claimed by a sender that then died is picked up again after this long

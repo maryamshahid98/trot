@@ -1,13 +1,15 @@
+import { useState } from 'react';
 import { api, ApiError, post } from '../api/client';
+import { busyText, freeOptions, useAvailability } from '../lib/availability';
 import { CLASS_FORMATS, LEVELS, OCCURRENCE_STATUS } from '../constants';
 import { useBranch } from '../lib/branch';
 import { useQuery, qs } from '../lib/useApi';
 import { fmtDateTime, fromMinor, isoToLocalInput, toMinor, zonedToIso, money } from '../lib/format';
-import type { ClassType, Occurrence, RideType } from '../lib/types';
+import type { ClassType, Occurrence } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
 import type { FieldDef, Values } from '../ui/FormDialog';
 import { useToast } from '../ui/kit';
-import { opts, useArenas, useStaff } from '../ui/pickers';
+import { opts } from '../ui/pickers';
 
 const STATUS_OPTIONS = [{ value: OCCURRENCE_STATUS.PUBLISHED, label: 'Published (customers can book)' }, { value: OCCURRENCE_STATUS.DRAFT, label: 'Draft (staff only)' }];
 const OVERRIDE: FieldDef = { name: 'overrideReason', label: 'Manager override reason', type: 'text', hint: 'Only to knowingly override a clash, a closure, staff leave, the arena’s size or levels, or opening hours. Managers and owners only.' };
@@ -29,21 +31,32 @@ function seriesError(e: unknown): unknown {
 export function NewClassDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { branchId } = useBranch();
   const toast = useToast();
-  const arenas = useArenas();
-  const coaches = useStaff('coach');
   const catalogue = useQuery<{ classTypes: ClassType[] }>(branchId ? `/class-types${qs({ branchId })}` : null);
   const types = (catalogue.data?.classTypes ?? []).filter((t) => t.active);
   const fromList = (v: Values) => types.find((t) => t.id === v.classTypeId);
   const own = (v: Values) => !fromList(v);
+  const initial: Values = { minLevel: LEVELS[0], status: OCCURRENCE_STATUS.PUBLISHED };
+  const [now, setValues] = useState<Values>(initial);
+  // The lists follow the time typed in: only coaches and arenas free then are offered.
+  const typed = (k: string) => { const x = String(now[k] ?? ''); return x.length >= 16 ? zonedToIso(x) : null; };
+  const start = typed('startsAt');
+  const chosenType = fromList(now);
+  const end = typed('endsAt') ?? (start && chosenType ? new Date(Date.parse(start) + chosenType.durationMinutes * 60_000).toISOString() : null);
+  const format = chosenType?.format ?? String(now.format ?? '');
+  const free = useAvailability({ branchId, startsAt: start, ...(start && end && end > start ? { endsAt: end } : {}), minLevel: chosenType?.minLevel ?? String(now.minLevel || LEVELS[0]), ...(format ? { format } : {}) });
+  const override = String(now.overrideReason ?? '').trim() !== '';
+  const busyCoaches = busyText(free.data?.coaches);
+  const timeFirst = 'Choose the start time first.';
   const fields: FieldDef[] = [
     { name: 'classTypeId', label: 'From the class catalogue', type: 'select', options: types.map((t) => ({ value: t.id, label: `${t.name} · ${t.durationMinutes} min · ${money(t.priceMinor)}` })), blank: 'Not from the catalogue', hint: 'A catalogue class fills in the title, type, level, length, places and price, and its age and cancellation rules.' },
     { name: 'title', label: 'Title', type: 'text', hint: 'Leave empty to use the catalogue name.' },
     { name: 'format', label: 'Class type', type: 'select', options: opts(CLASS_FORMATS), showIf: own },
-    { name: 'arenaId', label: 'Arena', type: 'select', options: arenas.options, required: true },
-    { name: 'coachId', label: 'Coach', type: 'select', options: coaches.options, required: true },
     { name: 'minLevel', label: 'Level', type: 'select', options: opts(LEVELS), showIf: own },
     { name: 'startsAt', label: 'Starts', type: 'datetime', required: true },
     { name: 'endsAt', label: 'Ends', type: 'datetime', hint: 'Leave empty to use the catalogue length.' },
+    { name: 'arenaId', label: 'Arena', type: 'select', options: freeOptions(free.data?.arenas, undefined, override), required: true, hint: start ? 'Only arenas that are free at this time are listed.' : timeFirst },
+    { name: 'coachId', label: 'Coach', type: 'select', options: freeOptions(free.data?.coaches, undefined, override), required: true,
+      hint: !start ? timeFirst : busyCoaches ? `Not free at this time: ${busyCoaches}` : 'Only coaches who are free at this time are listed.' },
     { name: 'capacity', label: 'Places', type: 'number', min: 1, hint: 'Leave empty to use the catalogue number.' },
     { name: 'price', label: 'Price (SAR, VAT included)', type: 'money', min: 0, hint: 'Leave empty to use the catalogue price.' },
     { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS },
@@ -53,11 +66,14 @@ export function NewClassDialog({ onClose, onDone }: { onClose: () => void; onDon
     OVERRIDE,
   ];
   return (
-    <FormDialog title="New class" fields={fields} initial={{ minLevel: LEVELS[0], status: OCCURRENCE_STATUS.PUBLISHED }} submit="Check and save" onClose={onClose} onDone={onDone}
+    <FormDialog title="New class" fields={fields} initial={initial} onValues={setValues} submit="Check and save" onClose={onClose} onDone={onDone}
       onSubmit={async (v) => {
         const t = fromList(v);
         const missing = [!v.title && !t ? 'title' : null, !v.format && !t ? 'class type' : null, !v.endsAt && !t ? 'end time' : null, !v.capacity && !t ? 'places' : null, !v.startsAt ? 'start time' : null].filter(Boolean);
         if (missing.length) throw new Error(`Please fill in: ${missing.join(', ')}.`);
+        // A choice made before the time changed may no longer be free.
+        const offered = (list: { id: string; free: boolean }[] | undefined, id: unknown) => !list || list.some((x) => x.id === id && (x.free || override));
+        if (!offered(free.data?.arenas, v.arenaId) || !offered(free.data?.coaches, v.coachId)) throw new Error('Choose an arena and a coach that are free at this time.');
         const startsAt = zonedToIso(String(v.startsAt));
         const one = {
           branchId, title: v.title || t!.name, arenaId: v.arenaId, coachId: v.coachId, format: t?.format ?? v.format, minLevel: t?.minLevel ?? (v.minLevel || LEVELS[0]), status: v.status || OCCURRENCE_STATUS.PUBLISHED,
@@ -73,43 +89,27 @@ export function NewClassDialog({ onClose, onDone }: { onClose: () => void; onDon
   );
 }
 
-export function NewRideDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const { branchId } = useBranch();
-  const types = useQuery<{ rideTypes: RideType[] }>(branchId ? `/ride-types${qs({ branchId, includeInactive: 'false' })}` : null);
-  const arenas = useArenas();
-  const coaches = useStaff('coach');
-  const list = types.data?.rideTypes ?? [];
-  const fields: FieldDef[] = [
-    { name: 'rideTypeId', label: 'Ride type', type: 'select', required: true, options: list.map((t) => ({ value: t.id, label: `${t.name} · ${money(t.priceMinor)} · ${t.durationMinutes} min` })), hint: 'The price, length, level and minimum age come from the ride type and are copied onto the ride.' },
-    { name: 'arenaId', label: 'Route or location', type: 'select', required: true, options: arenas.options },
-    { name: 'coachId', label: 'Guide', type: 'select', required: true, options: coaches.options },
-    { name: 'startsAt', label: 'Starts', type: 'datetime', required: true, hint: 'The end time is worked out from the ride type’s length. The ride is saved as a draft: open it, assign its horses, then publish.' },
-    { name: 'capacity', label: 'Riders (optional)', type: 'number', min: 1, hint: 'Can be lowered, never raised above the ride type.' },
-    OVERRIDE,
-  ];
-  return (
-    <FormDialog title="New ride" fields={fields} submit="Save draft" onClose={onClose} onDone={onDone}
-      onSubmit={(v) => post('/rides', {
-        branchId, rideTypeId: v.rideTypeId, arenaId: v.arenaId, coachId: v.coachId, startsAt: zonedToIso(String(v.startsAt)),
-        ...(v.capacity ? { capacity: Number(v.capacity) } : {}), ...overrideOf(v),
-      })} />
-  );
-}
-
 /** Move, re-staff or edit a session that has not started. Only what changed is sent. */
 export function EditSessionDialog({ occ, onClose, onDone }: { occ: Occurrence; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const arenas = useArenas();
-  const coaches = useStaff('coach');
+  const { branchId } = useBranch();
   const ride = occ.rideTypeId !== null;
   const initial: Record<string, string> = {
     title: occ.title, arenaId: occ.arenaId, coachId: occ.coachId, minLevel: occ.minLevel, startsAt: isoToLocalInput(occ.startsAt), endsAt: isoToLocalInput(occ.endsAt),
     capacity: String(occ.capacity), price: fromMinor(occ.priceMinor),
   };
+  const [v, setValues] = useState<Values>(initial);
+  // The lists follow the time typed in: only coaches and places free then are offered.
+  const start = String(v.startsAt ?? initial.startsAt);
+  const end = ride ? undefined : String(v.endsAt ?? initial.endsAt);
+  const free = useAvailability({ branchId, startsAt: start.length >= 16 ? zonedToIso(start) : null, ...(end && end.length >= 16 && end > start ? { endsAt: zonedToIso(end) } : {}), excludeId: occ.id });
+  const override = typeof v.overrideReason === 'string' && v.overrideReason.trim() !== '';
+  const busyCoaches = busyText(free.data?.coaches);
   const fields: FieldDef[] = [
     ...(ride ? [] : [{ name: 'title', label: 'Title', type: 'text', required: true } as const]),
-    { name: 'arenaId', label: ride ? 'Route or location' : 'Arena', type: 'select', options: arenas.options, required: true },
-    { name: 'coachId', label: ride ? 'Guide' : 'Coach', type: 'select', options: coaches.options, required: true },
+    { name: 'arenaId', label: ride ? 'Route or location' : 'Arena', type: 'select', options: freeOptions(free.data?.arenas, occ.arenaId, override), required: true, hint: 'Only places that are free at this time are listed.' },
+    { name: 'coachId', label: ride ? 'Guide' : 'Coach', type: 'select', options: freeOptions(free.data?.coaches, occ.coachId, override), required: true,
+      hint: busyCoaches ? `Not free at this time: ${busyCoaches} A manager can still choose one by giving an override reason.` : 'Only people who are free at this time are listed.' },
     ...(ride ? [] : [{ name: 'minLevel', label: 'Level', type: 'select', options: opts(LEVELS) } as const]),
     { name: 'startsAt', label: 'Starts', type: 'datetime', required: true, hint: ride ? 'The ride keeps its length.' : undefined },
     ...(ride ? [] : [{ name: 'endsAt', label: 'Ends', type: 'datetime', required: true } as const]),
@@ -118,7 +118,7 @@ export function EditSessionDialog({ occ, onClose, onDone }: { occ: Occurrence; o
     OVERRIDE,
   ];
   return (
-    <FormDialog title={ride ? 'Change this ride' : 'Change this class'} fields={fields} initial={initial} submit="Check and save" onClose={onClose} onDone={onDone}
+    <FormDialog title={ride ? 'Change this ride' : 'Change this class'} fields={fields} initial={initial} onValues={setValues} submit="Check and save" onClose={onClose} onDone={onDone}
       onSubmit={async (v) => {
         const body: Record<string, unknown> = {};
         const changed = (k: string) => v[k] !== undefined && v[k] !== initial[k];

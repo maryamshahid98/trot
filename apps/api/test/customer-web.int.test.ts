@@ -461,3 +461,117 @@ describe('unpaid dates, refunds and rejection reasons', () => {
     assert.equal(mine.find((x: { id: string }) => x.id === made.body.id).reviewNote, 'The form is unsigned');
   });
 });
+
+describe('replacing a horse that cannot work', () => {
+  const week = 7 * 24 * HOUR;
+  const base = Date.UTC(2029, 0, 7, 5) + Math.floor(Math.random() * 100) * week;
+  let n = 0;
+
+  /** A ride with two horses, plus a spare approved for the same place. */
+  async function setUp() {
+    const m = await staff('manager');
+    const arenaId = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1, $2, 8) RETURNING id`, [BRANCH, `Swap ${Date.now()}-${n}`])).rows[0].id as string;
+    const horse = async () => (await post('/horses', m.token, { branchId: BRANCH, name: `Swap horse ${Date.now()}-${n++}`, suitableLevels: ['beginner'], arenaIds: [arenaId] })).body.id as string;
+    const [sick, other, spare] = [await horse(), await horse(), await horse()];
+    const ride = await makeClass({ startsAt: base + n * week, arenaId });
+    await ctx.admin.query(`UPDATE occurrences SET horse_required = true, capacity = 4 WHERE id = $1`, [ride]);
+    for (const id of [sick, other]) assert.equal((await post(`/schedule/${ride}/horses`, m.token, { horseId: id })).status, 201);
+    const places = async () => {
+      const at = (await ctx.admin.query(`SELECT lower(during) AS s FROM occurrences WHERE id = $1`, [ride])).rows[0].s as Date;
+      const q = `/schedule?branchId=${BRANCH}&from=${at.toISOString()}&to=${new Date(at.getTime() + HOUR).toISOString()}`;
+      return (await api('GET', q, { token: m.token })).body.find((x: { id: string }) => x.id === ride).places as number;
+    };
+    const makeSick = () => post(`/horses/${sick}/status`, m.token, { status: 'injured', reason: 'Lame' });
+    const upcoming = async () => (await api('GET', `/horses/${sick}/upcoming`, { token: m.token })).body.upcoming as { assignmentId: string; occurrenceId: string; otherHorses: number }[];
+    const swap = (assignmentId: string, horseId: string, token = m.token) => post(`/schedule/${ride}/horses/${assignmentId}/replace`, token, { horseId });
+    return { m, ride, sick, other, spare, places, makeSick, upcoming, swap };
+  }
+
+  test('a sick horse stops giving a place at once, and is listed with the rides it is down for', async () => {
+    const w = await setUp();
+    assert.equal(await w.places(), 2);
+    assert.equal((await w.makeSick()).status, 201);
+    assert.equal(await w.places(), 1);
+    const list = await w.upcoming();
+    assert.deepEqual([list.length, list[0]!.occurrenceId, list[0]!.otherHorses], [1, w.ride, 1]);
+    assert.deepEqual([...(list[0] as unknown as { horseIds: string[] }).horseIds].sort(), [w.sick, w.other].sort());
+    const me = await customer();
+    assert.equal((await api('GET', `/horses/${w.sick}/upcoming`, { token: me.token })).status, 403);
+  });
+
+  test('with every horse sick nobody new can be booked', async () => {
+    const w = await setUp();
+    for (const id of [w.sick, w.other]) await post(`/horses/${id}/status`, w.m.token, { status: 'resting', reason: 'Tired' });
+    assert.equal(await w.places(), 0);
+    const r = await post('/bookings', w.m.token, { occurrenceId: w.ride, riderId: await readyRider(), payWith: 'office' });
+    assert.equal(r.body.status, 'waitlisted', r.text);
+  });
+
+  test('replacing swaps the horse and gives the place back; a horse that cannot be used leaves the old one', async () => {
+    const w = await setUp();
+    await w.makeSick();
+    const [row] = await w.upcoming();
+    const refused = await w.swap(row!.assignmentId, w.other);
+    assert.ok([409, 422].includes(refused.status), refused.text);
+    assert.equal((await w.upcoming()).length, 1, 'nothing changed');
+    const me = await customer();
+    assert.equal((await w.swap(row!.assignmentId, w.spare, me.token)).status, 403);
+    const ok = await w.swap(row!.assignmentId, w.spare);
+    assert.equal(ok.status, 201, ok.text);
+    assert.equal(await w.places(), 2);
+    assert.equal((await w.upcoming()).length, 0);
+    assert.equal((await w.swap(row!.assignmentId, w.spare)).status, 404);
+  });
+});
+
+describe('lists offer only what is free', () => {
+  const at = Date.UTC(2031, 0, 5, 6) + Math.floor(Math.random() * 500) * 7 * 24 * HOUR;
+
+  test('a horse already on the session is not suggested, and asking for it says so plainly', async () => {
+    const m = await staff('manager');
+    const arenaId = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1, $2, 8) RETURNING id`, [BRANCH, `Free ${Date.now()}`])).rows[0].id as string;
+    const horse = (await post('/horses', m.token, { branchId: BRANCH, name: `Once ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId] })).body.id as string;
+    const klass = await makeClass({ startsAt: at, arenaId });
+    const suggest = async () => (await api('GET', `/schedule/${klass}/horses/suggestions`, { token: m.token })).body.suitable.map((h: { id: string }) => h.id) as string[];
+    assert.ok((await suggest()).includes(horse));
+    assert.equal((await post(`/schedule/${klass}/horses`, m.token, { horseId: horse })).status, 201);
+    assert.ok(!(await suggest()).includes(horse));
+    const again = await post(`/schedule/${klass}/horses`, m.token, { horseId: horse });
+    assert.equal(again.body.problems[0].code, 'HORSE_BUSY', again.text);
+    assert.match(again.body.problems[0].message, /already on this session/);
+  });
+
+  test('a busy coach and arena are marked with the reason; the session being changed does not count against itself', async () => {
+    const m = await staff('manager');
+    const coach = await staff('coach');
+    const spare = await staff('coach');
+    const klass = await makeClass({ startsAt: at + 24 * HOUR, coachId: coach.id });
+    const arenaId = (await ctx.admin.query(`SELECT arena_id AS a FROM occurrences WHERE id = $1`, [klass])).rows[0].a as string;
+    const ask = async (extra = '') => (await api('GET', `/schedule/availability?branchId=${BRANCH}&startsAt=${new Date(at + 24 * HOUR).toISOString()}&format=group${extra}`, { token: m.token })).body;
+    const find = (list: { id: string; free: boolean; reasons: string[] }[], id: string) => list.find((x) => x.id === id)!;
+    const now = await ask();
+    assert.equal(find(now.coaches, coach.id).free, false);
+    assert.match(find(now.coaches, coach.id).reasons[0]!, /Test class/);
+    assert.equal(find(now.coaches, spare.id).free, true);
+    assert.equal(find(now.arenas, arenaId).free, false);
+    const mine = await ask(`&excludeId=${klass}`);
+    assert.deepEqual([find(mine.coaches, coach.id).free, find(mine.arenas, arenaId).free], [true, true]);
+    assert.equal((await api('GET', `/schedule/availability?branchId=${BRANCH}&startsAt=${new Date(at).toISOString()}`, { token: (await customer()).token })).status, 403);
+  });
+});
+
+describe('sign-in codes', () => {
+  test('a code works for ten minutes, and asking again after a minute makes a new one', async () => {
+    const me = await customer();
+    const email = (await ctx.admin.query(`SELECT email FROM accounts WHERE id = $1`, [me.id])).rows[0].email as string;
+    const row = async () => (await ctx.admin.query(`SELECT code_hash AS hash, extract(epoch FROM expires_at - created_at)::int AS life FROM password_resets WHERE account_id = $1`, [me.id])).rows[0] as { hash: string; life: number };
+    assert.equal((await api('POST', '/auth/forgot', { body: { identifier: email } })).status, 200);
+    const first = await row();
+    assert.equal(first.life, 600);
+    await api('POST', '/auth/forgot', { body: { identifier: email } });
+    assert.equal((await row()).hash, first.hash, 'not within the same minute');
+    await ctx.admin.query(`UPDATE password_resets SET created_at = now() - interval '2 minutes' WHERE account_id = $1`, [me.id]);
+    await api('POST', '/auth/forgot', { body: { identifier: email } });
+    assert.notEqual((await row()).hash, first.hash);
+  });
+});

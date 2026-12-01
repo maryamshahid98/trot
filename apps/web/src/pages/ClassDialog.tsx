@@ -10,6 +10,7 @@ import type { Occurrence, Receipt, Rider, RosterBooking, WaitEntry } from '../li
 import { FormDialog } from '../ui/FormDialog';
 import { Badge, Btn, Card, Confirm, Load, Modal, Table, Tabs, useAct, useToast } from '../ui/kit';
 import { BookDialog } from './RepeatBooking';
+import { AssignHorse } from './AssignHorse';
 import { RescheduleDialog, ScopeChoice } from './Reschedule';
 import { opts } from '../ui/pickers';
 import { ReceiptSheet } from './ReceiptSheet';
@@ -18,7 +19,6 @@ import { EditSessionDialog, PublishDialog } from './ScheduleForms';
 
 interface Roster { occurrence: { id: string; title: string; capacity: number }; bookings: RosterBooking[]; waitlist: WaitEntry[] }
 interface Assignment { id: string; horseId: string; horseName: string; horseStatus: string; riderId: string | null; riderName: string | null }
-interface Suggest { suitable: { id: string; name: string }[] }
 interface Pkg { id: string; status: string; name: string; balance: number; validUntil: string; rideTypeIds: string[] }
 interface Preview { allowed: boolean; consumesClass: boolean; returnsPackageClass: boolean; reason: string; payment: { receiptId: string; number: string; paidMinor: number; returnedMinor: number } | null }
 interface Customer { id: string; fullName: string; phone: string | null; riders: { id: string; fullName: string; level: string }[] }
@@ -55,7 +55,8 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
   const noun = occ.rideTypeId ? 'ride' : 'class';
   // No more places than horses assigned, where a horse is required: the horses tab may just have changed that.
   const horseCount = occ.rideTypeId && horses.data ? new Set(horses.data.assignments.map((a) => a.horseName)).size : 0;
-  const onOffer = horseCount ? Math.min(occ.capacity, horseCount) : (occ.places ?? occ.capacity);
+  const fitCount = horses.data ? new Set(horses.data.assignments.filter((a) => a.horseStatus === 'available').map((a) => a.horseName)).size : 0;
+  const onOffer = horseCount ? Math.min(occ.capacity, fitCount) : (occ.places ?? occ.capacity);
   // The schedule row this dialog was opened from does not change while it is open; the roster does.
   const taken = roster.data ? roster.data.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED && b.status !== BOOKING_STATUS.NO_SHOW).length : occ.booked;
   const refresh = () => { roster.reload(); horses.reload(); onChanged(); };
@@ -177,7 +178,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
           fields={[{ name: 'cause', label: 'Why', type: 'select', required: true, options: opts(CANCEL_CAUSES_CLASS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'Every date that has not started yet is cancelled, like a single class: bookings are cancelled and the horses are freed.' }]}
           initial={{ cause: 'club' }} onSubmit={async (v) => { const r = await post<{ cancelled: number; failed: unknown[] }>(`/schedule/series/${occ.seriesId}/cancel`, { cause: v.cause, reason: v.reason }); toast(r.failed.length ? `${r.cancelled} cancelled, ${r.failed.length} could not be` : `${r.cancelled} classes cancelled`); }} />
       )}
-      {dlg?.kind === 'assign' && <AssignHorse occ={occ} riders={roster.data?.bookings ?? []} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === 'assign' && <AssignHorse occurrenceId={occ.id} riders={(roster.data?.bookings ?? []).filter((r) => r.status !== BOOKING_STATUS.CANCELLED)} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'unassign' && <Confirm title="Remove this horse?" text={dlg.a.horseName} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/schedule/${occ.id}/horses/${dlg.a.id}`)} />}
     </Modal>
   );
@@ -331,21 +332,4 @@ export function AddBooking({ occ, onClose, onDone }: { occ: Occurrence; onClose:
     );
   }
   return <BookDialog occ={occ} rider={rider} onClose={onClose} onDone={onDone} />;
-}
-
-function AssignHorse({ occ, riders, onClose, onDone }: { occ: Occurrence; riders: RosterBooking[]; onClose: () => void; onDone: () => void }) {
-  const { user } = useAuth();
-  const sug = useQuery<Suggest>(`/schedule/${occ.id}/horses/suggestions`);
-  const list = sug.data?.suitable ?? [];
-  const live = riders.filter((r) => r.status !== BOOKING_STATUS.CANCELLED);
-  const manager = MANAGER_ROLES.includes(user!.role as Role);
-  return (
-    <FormDialog title="Assign a horse" submit="Assign" onClose={onClose} onDone={onDone}
-      fields={[
-        { name: 'horseId', label: 'Horse', type: 'select', required: true, options: list.map((h) => ({ value: h.id, label: h.name })), hint: sug.loading ? 'Loading suitable horses…' : 'Only horses that fit the level, arena and workload are listed.' },
-        { name: 'riderId', label: 'For which rider (optional)', type: 'select', options: live.map((r) => ({ value: r.riderId, label: r.riderName })), blank: 'Everyone' },
-        ...(manager ? [{ name: 'overrideReason', label: 'Override reason', type: 'text', hint: 'Only to knowingly break a rest or workload limit. Safety rules can never be overridden.' } as const] : []),
-      ]}
-      onSubmit={(v) => post(`/schedule/${occ.id}/horses`, { horseId: v.horseId, ...(v.riderId ? { riderId: v.riderId } : {}), ...(typeof v.overrideReason === 'string' && v.overrideReason.trim() ? { override: { reason: v.overrideReason.trim() } } : {}) })} />
-  );
 }

@@ -17,9 +17,11 @@ type FieldShape =
 export type Values = Record<string, string | boolean | string[]>;
 
 /** One dialog for every simple form. The caller turns the typed values into the API's body, so each screen stays small. */
-export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSubmit, onClose, onDone, wide, extra }: {
+export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSubmit, onClose, onDone, wide, extra, onValues }: {
   title: string; fields: FieldDef[]; initial?: Values; submit?: string; wide?: boolean; extra?: ReactNode;
   onSubmit: (v: Values) => Promise<unknown>; onClose: () => void; onDone: () => void;
+  /** Called with the answers after each change. */
+  onValues?: (v: Values) => void;
 }) {
   const start: Values = {};
   for (const f of fields) start[f.name] = initial[f.name] ?? (f.type === 'checkbox' ? false : f.type === 'checks' ? [] : '');
@@ -27,7 +29,11 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const set = (n: string, x: string | boolean | string[]) => setV((o) => ({ ...o, [n]: x }));
+  const set = (n: string, x: string | boolean | string[]) => {
+    const next = { ...v, [n]: x };
+    setV(next);
+    onValues?.(next);
+  };
 
   async function go(e: React.FormEvent) {
     e.preventDefault();
