@@ -94,7 +94,7 @@ const EN: Record<NotifyEvent, Template> = {
   }),
   'auth.reset_code': (d) => ({
     subject: 'Your code to choose a new password',
-    body: `Hello,\n\nYour code is ${text(d.code)}. It works for ${text(d.minutes, '15')} minutes.\n\nIf you did not ask for it, you can ignore this message.`,
+    body: `Hello,\n\nYour code is ${text(d.code)}. It works for ${text(d.minutes, '10')} minutes.\n\nIf you did not ask for it, you can ignore this message.`,
   }),
   'class.changed': (d, c) => ({
     subject: `Change to ${text(d.title)}`,

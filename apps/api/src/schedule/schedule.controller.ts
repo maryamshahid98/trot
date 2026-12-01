@@ -14,6 +14,13 @@ export class ScheduleController {
     return this.svc.list(query, user);
   }
 
+  /** Which coaches and arenas are free for a time. */
+  @Get('availability')
+  @Roles(ROLE.RECEPTION, ROLE.MANAGER, ROLE.OWNER)
+  availability(@Query() query: unknown, @CurrentUser() user: AuthUser) {
+    return this.svc.availability(query, user);
+  }
+
   @Post()
   @Roles(ROLE.RECEPTION, ROLE.MANAGER, ROLE.OWNER)
   create(@Body() body: unknown, @CurrentUser() user: AuthUser) {

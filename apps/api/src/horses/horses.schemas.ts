@@ -46,4 +46,6 @@ export const AssignHorse = z.object({
   riderId: uuid.optional(),
   override: z.object({ reason }).optional(),
 });
+/** A swap keeps the rider of the old assignment, so only the new horse is named. */
+export const ReplaceHorse = z.object({ horseId: uuid, override: z.object({ reason }).optional() });
 export const SuggestQuery = z.object({ riderId: uuid.optional() });

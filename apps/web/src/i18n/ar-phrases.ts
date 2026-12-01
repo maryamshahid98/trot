@@ -241,7 +241,6 @@ export const AR_PHRASES: Record<string, string> = {
   "Back to sign in": "العودة لتسجيل الدخول",
   "Email or phone": "البريد الإلكتروني أو الهاتف",
   "Enter your email or phone and we will send you a code.": "أدخل بريدك الإلكتروني أو هاتفك وسنرسل لك رمزا.",
-  "If that account exists, a 6-digit code has been sent to it. It works for 15 minutes.": "إذا كان الحساب موجودا فقد أرسلنا إليه رمزا من 6 أرقام صالحا لمدة 15 دقيقة.",
   "Your password is changed. Sign in with the new one.": "تم تغيير كلمة المرور. سجل الدخول بالكلمة الجديدة.",
   "Nothing to show.": "لا يوجد ما يعرض.",
   "Nothing is scheduled today.": "لا يوجد شيء مجدول اليوم.",

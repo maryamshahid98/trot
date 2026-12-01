@@ -41,10 +41,17 @@ export async function lockOccurrence(c: Tx, id: string) {
     )
   ).rows[0];
   if (arena && arena.n < row.capacity) row.capacity = arena.n;
-  // Where a horse is required, there are no more places than horses assigned (once any are).
+  // Where a horse is required, there are no more places than fit horses assigned (once any are assigned).
+  // A horse that is injured, resting or otherwise unavailable gives no place, even before staff replace it.
   if ((row as { horseRequired?: boolean }).horseRequired) {
-    const horses = (await c.query(`SELECT count(DISTINCT horse_id)::int AS n FROM horse_assignments WHERE occurrence_id = $1`, [id])).rows[0].n as number;
-    if (horses > 0 && horses < row.capacity) row.capacity = horses;
+    const h = (
+      await c.query(
+        `SELECT count(DISTINCT a.horse_id)::int AS assigned, (count(DISTINCT a.horse_id) FILTER (WHERE x.status = 'available'))::int AS fit
+           FROM horse_assignments a JOIN horses x ON x.id = a.horse_id WHERE a.occurrence_id = $1`,
+        [id],
+      )
+    ).rows[0] as { assigned: number; fit: number };
+    if (h.assigned > 0 && h.fit < row.capacity) row.capacity = h.fit;
   }
   return row;
 }

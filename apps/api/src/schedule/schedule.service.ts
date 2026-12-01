@@ -11,10 +11,10 @@ import { canOverride, MS, RecurrenceError, validateOccurrence, weeklySlots } fro
 import type { Blackout, Occurrence, Reason } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { parse } from '../common/validate.ts';
-import { ACCOUNT_STATUS, AUDIT, ENTITY, LEAVE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT, ROLE, SCHEDULE_KIND } from '../config/constants.ts';
+import { ACCOUNT_STATUS, AUDIT, ENTITY, LEAVE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT, ROLE, SCHEDULE_KIND, LEVELS } from '../config/constants.ts';
 import { sessionHorses } from '../common/sql.ts';
 import { DbService } from '../db/db.service.ts';
-import { CreateClass, CreateSeries, ListQuery, OccurrenceId, PublishOccurrence, UpdateOccurrence } from './schedule.schemas.ts';
+import { CreateClass, AvailabilityQuery, CreateSeries, ListQuery, OccurrenceId, PublishOccurrence, UpdateOccurrence } from './schedule.schemas.ts';
 import { writeAudit } from '../common/audit.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import type { Tx } from '../bookings/core.ts';
@@ -85,7 +85,9 @@ export class ScheduleService {
                 -- The places really on offer: no more than the arena takes, or than the horses assigned where a horse is required.
                 LEAST(o.capacity,
                       CASE WHEN EXISTS (SELECT 1 FROM occurrence_overrides v WHERE v.occurrence_id = o.id AND 'ARENA_CAPACITY' = ANY(v.codes)) THEN o.capacity ELSE a.max_capacity END,
-                      CASE WHEN o.horse_required THEN coalesce(nullif((SELECT count(DISTINCT h.horse_id)::int FROM horse_assignments h WHERE h.occurrence_id = o.id), 0), o.capacity) ELSE o.capacity END) AS places,
+                      CASE WHEN o.horse_required AND EXISTS (SELECT 1 FROM horse_assignments h WHERE h.occurrence_id = o.id)
+                           THEN (SELECT count(DISTINCT h.horse_id)::int FROM horse_assignments h JOIN horses x ON x.id = h.horse_id WHERE h.occurrence_id = o.id AND x.status = 'available')
+                           ELSE o.capacity END) AS places,
                 o.coach_id AS "coachId", ac.full_name AS "coachName",
                 o.ride_type_id AS "rideTypeId", o.min_age_years AS "minAgeYears", o.series_id AS "seriesId",
                 ${sessionHorses('o.id')} AS horses,
@@ -110,6 +112,73 @@ export class ScheduleService {
 
   async create(body: unknown, user: AuthUser) {
     return this.createOccurrence(parse(CreateClass, body), user);
+  }
+
+  /**
+   * Which coaches and arenas are free for a time, and why the others are not: another session, approved leave, a closure,
+   * or the coach's own working pattern. Saving still runs every check; this only stops the lists offering what will be refused.
+   */
+  async availability(query: unknown, user: AuthUser) {
+    const q = parse(AvailabilityQuery, query);
+    const branchId = branchFor(q.branchId, user);
+    return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
+      const cur = q.excludeId
+        ? (await c.query(`SELECT min_level AS "minLevel", format::text AS format, extract(epoch FROM upper(during) - lower(during))::int AS seconds FROM occurrences WHERE id = $1`, [q.excludeId])).rows[0]
+        : undefined;
+      const startsAt = Date.parse(q.startsAt);
+      // Without an end, the session keeps its present length; a new one is taken as an hour.
+      const endsAt = q.endsAt ? Date.parse(q.endsAt) : startsAt + (cur?.seconds ?? 3600) * 1000;
+      if (endsAt <= startsAt) throw new BadRequestException({ message: 'The end must be after the start.', problems: [{ field: 'endsAt', message: 'must be after startsAt' }] });
+      const from = iso(startsAt);
+      const to = iso(endsAt);
+      const local = (
+        await c.query(
+          `SELECT to_char($1::timestamptz AT TIME ZONE time_zone, 'HH24:MI') AS "from", to_char($2::timestamptz AT TIME ZONE time_zone, 'HH24:MI') AS "to",
+                  to_char($1::timestamptz AT TIME ZONE time_zone, 'YYYY-MM-DD') AS day, extract(dow FROM $1::timestamptz AT TIME ZONE time_zone)::int AS dow, time_zone AS tz
+             FROM branches WHERE id = $3`,
+          [from, to, branchId],
+        )
+      ).rows[0] as { from: string; to: string; day: string; dow: number; tz: string };
+      const busy = (
+        await c.query(
+          `SELECT arena_id AS "arenaId", coach_id AS "coachId", title, to_char(lower(during) AT TIME ZONE $5, 'HH24:MI') AS at FROM occurrences
+            WHERE branch_id = $1 AND status <> 'cancelled' AND during && tstzrange($2::timestamptz, $3::timestamptz) AND ($4::uuid IS NULL OR id <> $4)`,
+          [branchId, from, to, q.excludeId ?? null, local.tz],
+        )
+      ).rows as { arenaId: string; coachId: string; title: string; at: string }[];
+
+      const staff = (
+        await c.query(
+          `SELECT a.id, a.full_name AS name,
+                  EXISTS (SELECT 1 FROM staff_unavailability u WHERE u.staff_account_id = a.id AND u.status = $5 AND u.during && tstzrange($3::timestamptz, $4::timestamptz)) AS away
+             FROM accounts a JOIN account_branches ab ON ab.account_id = a.id WHERE ab.branch_id = $1 AND a.role = $2 AND a.status = $6 ORDER BY a.full_name`,
+          [branchId, ROLE.COACH, from, to, LEAVE_STATUS.APPROVED, ACCOUNT_STATUS.ACTIVE],
+        )
+      ).rows as { id: string; name: string; away: boolean }[];
+      const coaches = [];
+      for (const s of staff) {
+        const reasons = busy.filter((b) => b.coachId === s.id).map((b) => `Has ${b.title} at ${b.at}.`);
+        if (s.away) reasons.push('On approved leave.');
+        const spec = { coachId: s.id, minLevel: q.minLevel ?? cur?.minLevel ?? LEVELS[0], format: q.format ?? cur?.format ?? 'ride' } as OccurrenceSpec;
+        reasons.push(...(await this.instructorReasons(c, spec, local, q.excludeId)).map((r) => r.message));
+        coaches.push({ id: s.id, name: s.name, free: reasons.length === 0, reasons });
+      }
+
+      const places = (
+        await c.query(
+          `SELECT a.id, a.name, a.shared_use AS shared, EXISTS (SELECT 1 FROM arena_closures x WHERE x.arena_id = a.id AND x.during && tstzrange($2::timestamptz, $3::timestamptz)) AS closed
+             FROM arenas a WHERE a.branch_id = $1 ORDER BY a.name`,
+          [branchId, from, to],
+        )
+      ).rows as { id: string; name: string; shared: boolean; closed: boolean }[];
+      const arenas = places.map((a) => {
+        // A shared arena takes several sessions at once; its limit is checked by places when saving.
+        const reasons = a.shared ? [] : busy.filter((b) => b.arenaId === a.id).map((b) => `Used by ${b.title} at ${b.at}.`);
+        if (a.closed) reasons.push('Closed at this time.');
+        return { id: a.id, name: a.name, free: reasons.length === 0, reasons };
+      });
+      return { coaches, arenas };
+    });
   }
 
   /** What the instructor's profile says against this session (INS-001, INS-002, BR-010). */

@@ -4,6 +4,8 @@ import { post } from '../api/client';
 import { tr } from '../i18n';
 import { errorText } from '../lib/useApi';
 import { Logo } from '../ui/Logo';
+import { isEmail } from '../constants';
+import { CODE_MINUTES, ResendCode } from './ResendCode';
 
 export interface SignInOptions { googleClientId: string | null; branches: { id: string; name: string }[] }
 
@@ -26,27 +28,26 @@ export function SignUp({ options, onBack }: { options: SignInOptions | null; onB
     setError(null);
     try {
       if (!sent) {
-        await post('/auth/register', { fullName: fullName.trim(), ...(id.includes('@') ? { email: id } : { phone: id.replace(/[ ()-]/g, '') }), ...(branchId ? { branchId } : {}) });
+        await post('/auth/register', { fullName: fullName.trim(), email: id, ...(branchId ? { branchId } : {}) });
         setSent(true);
       } else {
-        const who = id.includes('@') ? id : id.replace(/[ ()-]/g, '');
-        await post('/auth/reset', { identifier: who, code, newPassword: password });
-        onBack(tr('Your account is ready. Sign in with your new password.'), who);
+        await post('/auth/reset', { identifier: id, code, newPassword: password });
+        onBack(tr('Your account is ready. Sign in with your new password.'), id);
       }
     } catch (err) { setError(errorText(err)); }
     finally { setBusy(false); }
   }
 
-  const ready = sent ? code.length === 6 && password.length >= 10 : !!fullName.trim() && !!id && (branches.length < 2 || !!branchId);
+  const ready = sent ? code.length === 6 && password.length >= 10 : !!fullName.trim() && isEmail(id) && (branches.length < 2 || !!branchId);
   return (
     <main className="login">
       <form className="card" onSubmit={go} noValidate>
         <Logo size={34} />
         <h1 className="title" style={{ fontSize: 26 }}>{tr('Create account')}</h1>
-        <span className="sub">{sent ? tr('A 6-digit code has been sent to you. It works for 15 minutes.') : tr('For riders and parents. If the club already added you, use the same email or phone.')}</span>
+        <span className="sub">{sent ? `${tr('A 6-digit code has been sent to you. It works for')} ${CODE_MINUTES} ${tr('minutes.')}` : tr('For riders and parents. If the club already added you, use the same email.')}</span>
         {!sent && <>
           <div className="field"><label htmlFor="sname">{tr('Your full name')}</label><input id="sname" autoComplete="name" value={fullName} onChange={(e) => setName(e.target.value)} /></div>
-          <div className="field"><label htmlFor="sid">{tr('Email or phone')}</label><input id="sid" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} /></div>
+          <div className="field"><label htmlFor="sid">{tr('Email')}</label><input id="sid" type="email" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} /></div>
           {branches.length > 1 && (
             <div className="field"><label htmlFor="sbranch">{tr('Club branch')}</label>
               <select id="sbranch" value={branchId} onChange={(e) => setBranch(e.target.value)}><option value="">{tr('Choose…')}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
@@ -59,6 +60,7 @@ export function SignUp({ options, onBack }: { options: SignInOptions | null; onB
         </>}
         {error && <div className="error" role="alert">{error}</div>}
         <button className="btn" type="submit" disabled={busy || !ready}>{sent ? tr('Finish') : tr('Send code')}</button>
+        {sent && <ResendCode identifier={id} onResent={() => { setCode(''); setError(null); }} />}
         <button type="button" className="btn2 small" onClick={() => onBack()}>{tr('Back to sign in')}</button>
       </form>
     </main>

@@ -53,4 +53,9 @@ export const UpdateOccurrence = z
   })
   .partial()
   .refine((v) => Object.keys(v).some((k) => k !== 'override'), 'send at least one field to change');
+/** What is free for a time. excludeId is the session being changed, so it does not count against itself. */
+export const AvailabilityQuery = z.object({
+  branchId: uuid.optional(), startsAt: isoTime, endsAt: isoTime.optional(), excludeId: uuid.optional(),
+  minLevel: z.enum(LEVELS).optional(), format: z.enum([...CLASS_FORMATS, 'ride']).optional(),
+});
 export const PublishOccurrence = z.object({ override });
