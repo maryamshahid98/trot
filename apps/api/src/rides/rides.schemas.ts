@@ -19,6 +19,10 @@ const fields = {
   maxRiderWeightKg: z.number().int().min(10).max(250).nullable(),
   bookUntilHours: z.number().int().min(0).max(720).nullable(),
   cancelHours: z.number().int().min(0).max(720).nullable(),
+  /** Whether it may run in any arena, at that arena's level. */
+  anyArena: z.boolean(),
+  /** A rider may take it once only. */
+  trial: z.boolean(),
   /** Every ride needs a horse. Older clients may still send true; false is refused. */
   horseRequired: z.literal(true, { error: 'every ride needs a horse' }),
 };
@@ -29,7 +33,8 @@ export const ListRideTypes = z.object({ branchId: uuid.optional(), includeInacti
 
 export const CreateRideType = z.object({
   branchId: uuid.optional(),
-  trial: z.boolean().optional(),
+  anyArena: fields.anyArena.optional(),
+  trial: fields.trial.optional(),
   name: fields.name,
   description: fields.description.optional(),
   priceMinor: fields.priceMinor,

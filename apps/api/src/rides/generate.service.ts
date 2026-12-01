@@ -42,7 +42,7 @@ const OneSession = z.object({
   startsAt: z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time'),
 });
 
-interface Type { id: string; name: string; format: string; minLevel: string; minutes: number; capacity: number; priceMinor: number; arenaId: string | null; trial: boolean }
+interface Type { id: string; name: string; format: string; minLevel: string; minutes: number; capacity: number; priceMinor: number; arenaId: string | null; anyArena: boolean }
 interface Outcome { created: { startsAt: string; title: string; places: number }[]; skipped: { startsAt: string; title: string; reason: string }[] }
 
 interface Slot { arenaId: string; coachId: string; startsAt: string; capacity: number; type: Type }
@@ -196,10 +196,10 @@ export class GenerateService {
     const ids = (kind: string) => b.types.filter((x) => x.kind === kind).map((x) => x.typeId);
     const rows = (
       await c.query(
-        `SELECT id, name, format::text AS format, min_level::text AS "minLevel", duration_minutes AS minutes, capacity, price_minor AS "priceMinor", NULL::uuid AS "arenaId", false AS trial
+        `SELECT id, name, format::text AS format, min_level::text AS "minLevel", duration_minutes AS minutes, capacity, price_minor AS "priceMinor", NULL::uuid AS "arenaId", false AS "anyArena"
            FROM class_types WHERE branch_id = $1 AND active AND id = ANY($2::uuid[])
          UNION ALL
-         SELECT id, name, $4, min_level::text, duration_minutes, capacity, price_minor, arena_id, trial FROM ride_types WHERE branch_id = $1 AND active AND id = ANY($3::uuid[])`,
+         SELECT id, name, $4, min_level::text, duration_minutes, capacity, price_minor, arena_id, any_arena FROM ride_types WHERE branch_id = $1 AND active AND id = ANY($3::uuid[])`,
         [branchId, ids(KIND.CLASS), ids(KIND.RIDE), RIDE_FORMAT],
       )
     ).rows as Type[];
@@ -207,7 +207,7 @@ export class GenerateService {
     for (const chosen of b.types) {
       const t = found.get(chosen.typeId);
       if (!t) throw refuse('One of the chosen types is not available in this branch.', 'types');
-      if (!t.trial && t.arenaId && t.arenaId !== b.arenaId) throw refuse(`${t.name} has a different usual place.`, 'types');
+      if (!t.anyArena && t.arenaId && t.arenaId !== b.arenaId) throw refuse(`${t.name} has a different usual place.`, 'types');
     }
     return found;
   }
