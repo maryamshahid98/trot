@@ -41,7 +41,10 @@ async function makeType(o: { branchId?: string; name?: string; price?: number; d
   ).rows[0].id;
 }
 
-/** Puts a ride on the schedule through the API, each with its own location and guide so rides never clash by accident. */
+/**
+ * Puts a ride on the schedule through the API, each with its own location and guide so rides never clash by accident.
+ * Without a status it ends up published: saved as a draft, then given a horse and published straight in the database.
+ */
 async function scheduleRide(typeId: string, o: { hour?: number; day?: number; token?: string; capacity?: number | string; status?: string; arenaId?: string; coachId?: string; override?: object } = {}) {
   const arenaId = o.arenaId ?? (await makeArena());
   const coachId = o.coachId ?? (await makeAccount({ role: 'coach' })).id;
@@ -50,6 +53,7 @@ async function scheduleRide(typeId: string, o: { hour?: number; day?: number; to
   if (o.status) body.status = o.status;
   if (o.override) body.override = o.override;
   const res = await post('/rides', o.token ?? R.token, body);
+  if (!o.status && res.status === 201) await publishWithHorse(res.body.id, arenaId);
   return { res, id: res.body?.id as string, arenaId, coachId };
 }
 async function rideId(typeId: string, o: Parameters<typeof scheduleRide>[1] = {}): Promise<string> {
@@ -64,6 +68,12 @@ async function makeHorse(arenaIds: string[]): Promise<string> {
   const id: string = (await ctx.admin.query(`INSERT INTO horses (branch_id, name, suitable_levels) VALUES ($1,$2,'{beginner,intermediate,advanced}') RETURNING id`, [BRANCH, uniq('Horse')])).rows[0].id;
   for (const a of arenaIds) await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [id, a]);
   return id;
+}
+
+async function publishWithHorse(id: string, arenaId: string) {
+  const horse = await makeHorse([arenaId]);
+  await ctx.admin.query(`INSERT INTO horse_assignments (occurrence_id, horse_id, during) SELECT id, $2, during FROM occurrences WHERE id = $1`, [id, horse]);
+  await ctx.admin.query(`UPDATE occurrences SET status = 'published' WHERE id = $1`, [id]);
 }
 
 describe('ride types: the catalogue', () => {
@@ -218,6 +228,23 @@ describe('scheduling a ride', () => {
     const draft = await scheduleRide(t, { hour: 12, status: 'draft' });
     assert.equal((await occurrence(draft.id)).status, 'draft');
     assert.equal((await scheduleRide(t, { hour: 13, status: 'cancelled' })).res.status, 400);
+  });
+
+  test('every ride needs a horse: it cannot be switched off, and a ride cannot be published or booked without one', async () => {
+    assert.equal((await post('/ride-types', M.token, typeBody({ horseRequired: false }))).status, 400);
+    const t = await makeType();
+    assert.equal((await patch(`/ride-types/${t}`, M.token, { horseRequired: false })).status, 400);
+    await assert.rejects(ctx.admin.query(`UPDATE ride_types SET horse_required = false WHERE id = $1`, [t]), /ride_type_needs_horse/);
+    const live = await scheduleRide(t, { hour: 3, status: 'published' });
+    assert.deepEqual([live.res.status, ...codes(live.res)], [422, 'HORSE_REQUIRED']);
+    const draft = await rideId(t, { hour: 3, status: 'draft' });
+    const publish = await post(`/schedule/${draft}/publish`, R.token, {});
+    assert.deepEqual(codes(publish), ['HORSE_REQUIRED']);
+    // A published ride whose horses were all taken off takes no new riders.
+    const ride = await rideId(t, { hour: 5 });
+    await ctx.admin.query(`DELETE FROM horse_assignments WHERE occurrence_id = $1`, [ride]);
+    const c = await customer();
+    assert.ok(codes(await book(c.token, ride, c.riderId)).includes('NO_HORSE_ASSIGNED'));
   });
 
   test('capacity may be lowered for one ride but never raised above the type', async () => {

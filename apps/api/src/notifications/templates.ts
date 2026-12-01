@@ -13,6 +13,10 @@ export type NotifyEvent =
   | 'class.cancelled'
   | 'class.changed'
   | 'auth.reset_code'
+  | 'booking.in_review'
+  | 'booking.approved'
+  | 'booking.review_rejected'
+  | 'review.requested'
   | 'waitlist.offered'
   | 'class.reminder'
   | 'package.low_balance'
@@ -26,6 +30,10 @@ export type NotifyEvent =
  * reminder: sent only on the channels the person has switched on.
  */
 export const EVENT_KIND: Record<NotifyEvent, 'essential' | 'reminder'> = {
+  'booking.in_review': 'essential',
+  'booking.approved': 'essential',
+  'booking.review_rejected': 'essential',
+  'review.requested': 'essential',
   'booking.confirmed': 'essential',
   'booking.pending_payment': 'essential',
   'payment.received': 'essential',
@@ -68,6 +76,22 @@ export function money(minor: unknown, ctx: RenderContext): string {
 type Template = (d: NotifyData, ctx: RenderContext) => Rendered;
 
 const EN: Record<NotifyEvent, Template> = {
+  'booking.in_review': (d, c) => ({
+    subject: `In review: ${text(d.title)}`,
+    body: `Hello,\n\nWe are holding a place for ${text(d.riderName, 'your rider')} in ${text(d.title)} on ${when(d.startsAt, c)} while the club checks the documents.\n\nWe will answer by ${when(d.decideBy, c)}. If there is no decision by then, the place is released.`,
+  }),
+  'booking.approved': (d, c) => ({
+    subject: `Approved: ${text(d.title)}`,
+    body: `Hello,\n\n${text(d.riderName, 'Your rider')} is approved for ${text(d.title)} on ${when(d.startsAt, c)}.\n\nPlease pay ${money(d.amountMinor, c)} at the club office ${d.payAtSession ? 'when you arrive for it' : `by ${when(d.payBy, c)} to keep the place`}.`,
+  }),
+  'booking.review_rejected': (d, c) => ({
+    subject: `Not approved: ${text(d.title)}`,
+    body: `Hello,\n\nThe club could not approve the booking for ${text(d.riderName, 'your rider')} in ${text(d.title)} on ${when(d.startsAt, c)}, so the place has been released.\n\nReason: ${text(d.reason)}`,
+  }),
+  'review.requested': (d, c) => ({
+    subject: `To review: ${text(d.riderName)}`,
+    body: `${text(d.riderName)} is waiting for approval for ${text(d.title)} on ${when(d.startsAt, c)}. Check the documents and decide by ${when(d.decideBy, c)}, on the Bookings screen.`,
+  }),
   'auth.reset_code': (d) => ({
     subject: 'Your code to choose a new password',
     body: `Hello,\n\nYour code is ${text(d.code)}. It works for ${text(d.minutes, '15')} minutes.\n\nIf you did not ask for it, you can ignore this message.`,
@@ -82,7 +106,7 @@ const EN: Record<NotifyEvent, Template> = {
   }),
   'booking.pending_payment': (d, c) => ({
     subject: `Place held: ${text(d.title)}`,
-    body: `Hello,\n\nWe are holding a place for ${text(d.riderName, 'your rider')} in ${text(d.title)} on ${when(d.startsAt, c)}.\n\nPlease pay ${money(d.amountMinor, c)} at the club office within ${text(d.holdMinutes)} minutes to keep it. After that the place is released.`,
+    body: `Hello,\n\nWe are holding a place for ${text(d.riderName, 'your rider')} in ${text(d.title)} on ${when(d.startsAt, c)}.\n\nPlease pay ${money(d.amountMinor, c)} at the club office ${d.payAtSession ? 'when you arrive for it' : `within ${text(d.holdMinutes)} minutes to keep it. After that the place is released`}.`,
   }),
   'payment.received': (d, c) => ({
     subject: `Receipt ${text(d.receiptNumber)}`,

@@ -136,6 +136,7 @@ export const AR_PHRASES: Record<string, string> = {
   "Check in": "تسجيل الحضور",
   "No-show": "لم يحضر",
   "Check and save": "تحقق واحفظ",
+  "Save draft": "حفظ كمسودة",
   "Publish": "نشر",
   "Assign horse": "تعيين خيل",
   "Cancel booking": "إلغاء الحجز",

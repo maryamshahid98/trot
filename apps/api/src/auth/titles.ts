@@ -9,7 +9,7 @@ const any = (names: string) => new RegExp(`^/(${names})(/|$)`);
 /** A rider's medical form, waiver and permissions (BR-027, IAM-004). */
 const RIDER_DOCUMENTS = /^\/riders\/[^/]+\/documents(\/|$)/i;
 /** A rider's money and packages, for people without finance work (BR-016, IAM-004). */
-const RIDER_MONEY = /^\/riders\/[^/]+\/(account|packages)(\/|$)/i;
+const RIDER_MONEY = /^\/riders\/[^/]+\/(account|packages)(\/|$)|^\/bookings\/money-due(\/|$)/i;
 const either = (...rules: RegExp[]) => new RegExp(rules.map((r) => r.source).join('|'), 'i');
 
 /** Open to every signed-in person, whatever the title. */
@@ -36,7 +36,7 @@ const RULES: Partial<Record<Role, { base: Role; allow: Rule[]; deny?: RegExp }>>
     allow: [
       ['GET', any('reports|audit-log'), ROLE.MANAGER],
       ['GET', any('riders|receipts|invoices|package-types|ride-types|class-types|schedule|bookings|packages|staff|staff-leave')],
-      ['POST', /^\/bookings\/[^/]+\/payment$/], ['POST', /^\/riders\/[^/]+\/packages$/], ['POST', /^\/receipts\/[^/]+\/adjustments$/, ROLE.MANAGER],
+      ['POST', /^\/bookings\/[^/]+\/(payment|no-refund)$/], ['POST', /^\/riders\/[^/]+\/packages$/], ['POST', /^\/receipts\/[^/]+\/adjustments$/, ROLE.MANAGER],
       ['POST', /^\/adjustments\/[^/]+\/approve$/, ROLE.MANAGER], ['POST PATCH', any('package-types'), ROLE.MANAGER], ['POST', any('staff-leave')],
     ],
   },

@@ -36,9 +36,9 @@ export function Comms() {
 
   return (
     <>
-      <PageHead title="Messages" sub={`${branch?.name ?? ''} · who was told what`} actions={<Btn kind="primary" onClick={sendNow}>Send now</Btn>} />
+      <PageHead title="Communications" sub={`${branch?.name ?? ''} · who was told what`} actions={<Btn kind="primary" onClick={sendNow}>Send now</Btn>} />
       <div className="page">
-        <Tabs tabs={[{ id: 'sent', label: 'Messages' }, { id: 'wording', label: 'Wording' }]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: 'sent', label: 'Sent messages' }, { id: 'wording', label: 'Message templates' }]} value={tab} onChange={setTab} />
         {tab === 'wording' && <TemplatesTab />}
         {tab === 'sent' && <Card flex>
           <p className="sub" style={{ marginTop: 0 }}>

@@ -63,7 +63,7 @@ export function InvoiceDialog({ id, onClose }: { id: string; onClose: () => void
         <div className="print-area">
           <div className="doc-head">
             <div>{i.sellerLogo && <img className="doc-logo" src={i.sellerLogo} alt="" />}<h2 className="card-title" style={{ fontSize: 20 }}>Tax invoice {i.number}</h2><span className="sub">{[i.sellerName, i.branchName, i.sellerAddress, i.sellerPhone, i.sellerEmail].filter(Boolean).join(' · ')}</span><br />
-              <span className="sub">{i.sellerTaxNumber ? `Tax number ${i.sellerTaxNumber}` : <span className="no-print">Add the club’s tax number under Admin &gt; Club.</span>}</span></div>
+              <span className="sub">{i.sellerTaxNumber ? `Tax number ${i.sellerTaxNumber}` : <span className="no-print">Add the club’s tax number under Administration &gt; Club details.</span>}</span></div>
             <Badge value={i.status} />
           </div>
           <dl className="kv">

@@ -1,9 +1,12 @@
-import { Body, Controller, Get, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { CurrentUser, Roles } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import { AttendanceService } from './attendance.service.ts';
 import { BookingsService } from './bookings.service.ts';
+import { ReviewService } from './review.service.ts';
+import { ChangesService } from './changes.service.ts';
+import { SeriesService } from './series.service.ts';
 import { WaitlistService } from './waitlist.service.ts';
 
 const STAFF = [ROLE.RECEPTION, ROLE.MANAGER, ROLE.OWNER] as const;
@@ -15,13 +18,44 @@ export class BookingsController {
   constructor(
     @Inject(BookingsService) private readonly svc: BookingsService,
     @Inject(AttendanceService) private readonly attendance: AttendanceService,
+    @Inject(SeriesService) private readonly series: SeriesService,
+    @Inject(ChangesService) private readonly changes: ChangesService,
+    @Inject(ReviewService) private readonly reviews: ReviewService,
   ) {}
+
+  /** Places held while a rider's papers are checked. */
+  @Get('reviews') @Roles(...STAFF)
+  reviewList(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.reviews.list(query, user); }
+
+  @Post(':id/review') @Roles(...STAFF)
+  review(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.reviews.decide(id, body, user); }
+
+  /** Weekly bookings: look first, then book the chosen dates. */
+  @Post('series/preview') @Roles(...FAMILY_AND_STAFF)
+  previewSeries(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.series.preview(body, user); }
+
+  @Post('series') @Roles(...FAMILY_AND_STAFF)
+  createSeries(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.series.create(body, user); }
+
+  @Get('calendar.ics') @Roles(...FAMILY_AND_STAFF)
+  @Header('Content-Type', 'text/calendar; charset=utf-8') @Header('Content-Disposition', 'attachment; filename="bookings.ics"')
+  calendar(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.svc.calendar(query, user); }
 
   @Post() @Roles(...FAMILY_AND_STAFF)
   create(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.svc.create(body, user); }
 
   @Post(':id/cancel') @Roles(...FAMILY_AND_STAFF)
-  cancel(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.svc.cancel(id, body, user); }
+  cancel(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.changes.cancel(id, body, user); }
+
+  /** Moving a booking to another date or time: look first, then do it. */
+  @Post(':id/reschedule/preview') @Roles(...FAMILY_AND_STAFF)
+  reschedulePreview(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.changes.reschedule(id, body, user, false); }
+
+  @Post(':id/reschedule') @Roles(...FAMILY_AND_STAFF)
+  reschedule(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.changes.reschedule(id, body, user, true); }
+
+  @Get('series/:seriesId') @Roles(...FAMILY_AND_STAFF)
+  seriesDates(@Param('seriesId') id: string, @CurrentUser() user: AuthUser) { return this.changes.series(id, user); }
 
   @Get(':id/cancel-preview') @Roles(...STAFF)
   preview(@Param('id') id: string, @Query() query: unknown, @CurrentUser() user: AuthUser) { return this.svc.cancelPreview(id, query, user); }

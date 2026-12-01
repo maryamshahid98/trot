@@ -19,7 +19,8 @@ const fields = {
   maxRiderWeightKg: z.number().int().min(10).max(250).nullable(),
   bookUntilHours: z.number().int().min(0).max(720).nullable(),
   cancelHours: z.number().int().min(0).max(720).nullable(),
-  horseRequired: z.boolean(),
+  /** Every ride needs a horse. Older clients may still send true; false is refused. */
+  horseRequired: z.literal(true, { error: 'every ride needs a horse' }),
 };
 export const AddRate = z.object({ fromDate: isoDay, priceMinor: fields.priceMinor, durationMinutes: fields.durationMinutes });
 
@@ -60,6 +61,7 @@ export const CreateRide = z.object({
   startsAt: isoTime,
   /** Optional. Never more than the ride type allows. */
   capacity: z.number().int().min(1).optional(),
-  status: z.enum(CREATABLE_OCCURRENCE_STATUSES).default(OCCURRENCE_STATUS.PUBLISHED),
+  /** A ride starts as a draft, because its horses are assigned before it is published. */
+  status: z.enum(CREATABLE_OCCURRENCE_STATUSES).default(OCCURRENCE_STATUS.DRAFT),
   override: z.object({ reason: z.string().trim().min(1, 'a reason is required').max(LIMITS.overrideReasonMax) }).optional(),
 });

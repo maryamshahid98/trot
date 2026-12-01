@@ -1,4 +1,4 @@
-import { LOCALE, STORAGE } from '../constants';
+import { ARABIC_ENABLED, LOCALE, STORAGE } from '../constants';
 import { ar } from './ar';
 import { AR_PHRASES } from './ar-phrases';
 import { en } from './en';
@@ -7,7 +7,7 @@ import type { Messages } from './en';
 export const MESSAGES: Record<string, Messages> = { en, ar };
 
 const stored = (() => { try { return localStorage.getItem(STORAGE.LOCALE); } catch { return null; } })();
-export const locale: string = stored === LOCALE.AR ? LOCALE.AR : LOCALE.EN;
+export const locale: string = ARABIC_ENABLED && stored === LOCALE.AR ? LOCALE.AR : LOCALE.EN;
 export const t: Messages = MESSAGES[locale];
 
 /** A fixed phrase in the chosen language; a phrase with no translation stays as written. */

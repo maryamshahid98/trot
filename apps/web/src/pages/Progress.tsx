@@ -25,7 +25,7 @@ export function Progress() {
   const { branch } = useBranch();
   return (
     <>
-      <PageHead title="Progress" sub={`${branch?.name ?? ''} · levels, skills and assessments`} />
+      <PageHead title="Rider progress" sub={`${branch?.name ?? ''} · levels, skills and assessments`} />
       <div className="page">
         <Tabs tabs={tabs} value={tab} onChange={setTab} />
         {tab === 'riders' && <RidersTab />}

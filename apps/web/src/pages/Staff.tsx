@@ -37,7 +37,7 @@ export function Staff() {
     <>
       <PageHead title="Staff" sub={branch?.name} actions={tab === 'accounts' && manager ? <Btn kind="primary" onClick={() => setF('new')}>New account</Btn> : tab === 'leave' ? <Btn kind="primary" onClick={() => setF('leave')}>Request leave</Btn> : undefined} />
       <div className="page">
-        <Tabs tabs={[...(manager ? [{ id: 'accounts' as const, label: 'Accounts' }] : []), { id: 'leave', label: 'Leave' }]} value={tab} onChange={setTab} />
+        <Tabs tabs={[...(manager ? [{ id: 'accounts' as const, label: 'Staff accounts' }] : []), { id: 'leave', label: 'Leave requests' }]} value={tab} onChange={setTab} />
         {tab === 'accounts' && manager && (
           <Card flex>
             <div className="filters"><input aria-label="Search accounts" placeholder="Search by name or email" value={q} onChange={(e) => setQ(e.target.value)} /></div>

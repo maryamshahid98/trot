@@ -1,4 +1,6 @@
 export interface Occurrence {
+  /** Places on offer once the arena and the assigned horses are counted. */
+  places?: number;
   id: string; title: string; format: string; minLevel: string; status: string; capacity: number; priceMinor: number;
   arenaId: string; arenaName: string; coachId: string; coachName: string; rideTypeId: string | null; minAgeYears: number | null;
   startsAt: string; endsAt: string; seriesId?: string | null; booked: number; horses: string | null;
@@ -10,7 +12,10 @@ export interface RiderDetail extends Rider {
   heightCm: number | null; weightKg: number | null; ridingExperience: string | null; preferences: string | null; restrictions: string | null; phone: string | null; email: string | null;
   restrictedFrom: string | null; restrictedUntil: string | null;
 }
-export interface RosterBooking { number: string; attendance: string | null; horseId: string | null; outcome: string | null; skillIds: string[]; notes: string | null; id: string; status: string; payWith: string; createdAt: string; riderId: string; riderName: string; level: string; source: string; holdExpiresAt: string | null; owedMinor: number | null }
+export interface RosterBooking {
+  seriesId: string | null;
+  inReview?: boolean;
+  payAtSession?: boolean; number: string; attendance: string | null; horseId: string | null; outcome: string | null; skillIds: string[]; notes: string | null; id: string; status: string; payWith: string; createdAt: string; riderId: string; riderName: string; level: string; source: string; holdExpiresAt: string | null; owedMinor: number | null }
 export interface WaitEntry { id: string; status: string; joinedAt: string; offerExpiresAt: string | null; riderId: string; riderName: string }
 export interface Arena {
   id: string; name: string; maxCapacity: number; supportedLevels: string[]; kind: string | null; surface: string | null; activities: string | null;

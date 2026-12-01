@@ -30,7 +30,7 @@ export function People() {
   const list = useQuery<{ total: number; riders: Rider[] }>(branchId ? `/riders${qs({ branchId, q: q.trim(), status, limit: PAGE, offset })}` : null);
   return (
     <>
-      <PageHead title="People" sub={`${branch?.name ?? ''} · riders`} actions={<Btn kind="primary" onClick={() => setAdding(true)}>New rider</Btn>} />
+      <PageHead title="Riders" sub={`${branch?.name ?? ''} · riders`} actions={<Btn kind="primary" onClick={() => setAdding(true)}>New rider</Btn>} />
       <div className="page">
         <Card flex>
           <div className="filters">

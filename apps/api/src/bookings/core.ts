@@ -25,6 +25,7 @@ export const OCC_COLS = `o.id, o.branch_id AS "branchId", o.title, o.format, o.m
 export const toOccurrence = (o: Row): Occurrence => ({ ...(o as Omit<Occurrence, 'startsAt' | 'endsAt'>), startsAt: Number(o.startsAt), endsAt: Number(o.endsAt) });
 export const toBooking = (r: Row): Booking => ({
   id: r.id, riderId: r.riderId, occurrenceId: r.occurrenceId, status: r.status, payWith: r.payWith, packageId: r.packageId ?? undefined, createdAt: Number(r.createdAt),
+  holdExpiresAt: r.holdExpiresAt === null || r.holdExpiresAt === undefined ? undefined : Number(r.holdExpiresAt),
 });
 
 /** Locks the class row so two people asking for the last place are decided one after the other. */
@@ -102,7 +103,7 @@ export async function loadRiderBookings(c: Tx, riderId: string) {
   const rows = (
     await c.query(
       `SELECT b.id AS "bookingId", b.occurrence_id AS "occurrenceId", b.rider_id AS "riderId", b.status AS "bookingStatus", b.pay_with AS "payWith",
-              b.rider_package_id AS "packageId", ${epochMs('b.created_at')} AS "createdAt", ${OCC_COLS}
+              b.rider_package_id AS "packageId", ${epochMs('b.created_at')} AS "createdAt", ${epochMs('b.hold_expires_at')} AS "holdExpiresAt", ${OCC_COLS}
          FROM bookings b JOIN occurrences o ON o.id = b.occurrence_id
         WHERE b.rider_id = $1 AND b.status = ANY($2::booking_status[])`,
       [riderId, LIVE],
@@ -115,7 +116,7 @@ export async function loadRiderBookings(c: Tx, riderId: string) {
 export async function loadClassState(c: Tx, occurrenceId: string, now: number) {
   const inClass = (
     await c.query(
-      `SELECT id, occurrence_id AS "occurrenceId", rider_id AS "riderId", status, pay_with AS "payWith", ${epochMs('created_at')} AS "createdAt"
+      `SELECT id, occurrence_id AS "occurrenceId", rider_id AS "riderId", status, pay_with AS "payWith", ${epochMs('created_at')} AS "createdAt", ${epochMs('hold_expires_at')} AS "holdExpiresAt"
          FROM bookings WHERE occurrence_id = $1 AND status = ANY($2::booking_status[])`,
       [occurrenceId, LIVE],
     )
@@ -163,13 +164,13 @@ export type Evaluation =
 /** Every rule that decides whether this rider may take a place, returned together. Does not write anything. */
 export async function evaluate(
   c: Tx,
-  p: { occ: Occurrence & { branchId: string }; riderId: string; payWith: 'package' | 'office'; packageId?: string; now: number; policy: Policy; ownedBy?: string; ignoreWaitlist?: boolean },
+  p: { occ: Occurrence & { branchId: string }; riderId: string; payWith: 'package' | 'office'; packageId?: string; now: number; policy: Policy; ownedBy?: string; ignoreWaitlist?: boolean; ignoreBookingId?: string },
 ): Promise<Evaluation> {
   const rider = await loadRiderFacts(c, p.riderId, p.now, p.ownedBy);
   if (!rider) return { kind: 'no_rider' };
   if (rider.branchId !== p.occ.branchId) return { kind: 'wrong_branch' };
 
-  const riderBookings = await loadRiderBookings(c, p.riderId);
+  const riderBookings = (await loadRiderBookings(c, p.riderId)).filter((x) => x.booking.id !== p.ignoreBookingId);
   const { inClass, offered } = await loadClassState(c, p.occ.id, p.now);
   const tz = (await c.query(`SELECT time_zone FROM branches WHERE id = $1`, [p.occ.branchId])).rows[0]?.time_zone as string;
 
@@ -202,23 +203,25 @@ export async function evaluate(
 /** Inserts the booking and, for a package, spends one class in the same transaction. The ledger guard refuses to go below zero. */
 export async function insertBooking(
   c: Tx,
-  p: { branchId: string; occurrenceId: string; riderId: string; status: string; payWith: 'package' | 'office'; packageId?: string; source: string; userId: string; now: number; policy: Policy },
+  p: { branchId: string; occurrenceId: string; riderId: string; status: string; payWith: 'package' | 'office'; packageId?: string; source: string; userId: string; now: number; policy: Policy; seriesId?: string; payUntil?: number; reviewUntil?: number },
 ): Promise<{ id: string; holdExpiresAt: string | null }> {
-  const holdExpiresAt = p.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? new Date(p.now + p.policy.officeHoldMinutes * MS.minute).toISOString() : null;
+  // Paying at the session (payUntil) keeps the place until then; otherwise it is the club's short office hold.
+  const inReview = p.reviewUntil !== undefined;
+  const holdExpiresAt = p.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? new Date(p.reviewUntil ?? p.payUntil ?? p.now + p.policy.officeHoldMinutes * MS.minute).toISOString() : null;
   // Lock the package first. Inserting the booking takes a shared lock on it (the foreign key), and the ledger guard then asks for an
   // exclusive one: two bookings on the same package would each hold the shared lock and wait for the other, and the database
   // would end one of them with a deadlock error. Taking the exclusive lock up front makes them queue instead.
-  if (p.payWith === PAY_WITH.PACKAGE) await c.query(`SELECT 1 FROM rider_packages WHERE id = $1 FOR UPDATE`, [p.packageId]);
+  if (p.payWith === PAY_WITH.PACKAGE && !inReview) await c.query(`SELECT 1 FROM rider_packages WHERE id = $1 FOR UPDATE`, [p.packageId]);
   const ins = (
     await c.query(
-      `INSERT INTO bookings (branch_id, occurrence_id, rider_id, status, pay_with, rider_package_id, source, created_by, hold_expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [p.branchId, p.occurrenceId, p.riderId, p.status, p.payWith, p.payWith === PAY_WITH.PACKAGE ? p.packageId : null, p.source, p.userId, holdExpiresAt],
+      `INSERT INTO bookings (branch_id, occurrence_id, rider_id, status, pay_with, rider_package_id, source, created_by, hold_expires_at, series_id, pay_at_session, in_review)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [p.branchId, p.occurrenceId, p.riderId, p.status, p.payWith, p.payWith === PAY_WITH.PACKAGE ? p.packageId : null, p.source, p.userId, holdExpiresAt, p.seriesId ?? null, p.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && p.payUntil !== undefined, inReview],
     )
   ).rows[0];
   // Something to pay at the office: invoice it now. (A free class has nothing to invoice; a package booking was invoiced when the package was sold.)
-  if (p.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT) await ensureBookingInvoice(c, ins.id, p.userId);
-  if (p.payWith === PAY_WITH.PACKAGE) {
+  if (p.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && !inReview) await ensureBookingInvoice(c, ins.id, p.userId);
+  if (p.payWith === PAY_WITH.PACKAGE && !inReview) {
     await c.query(`INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) VALUES ($1,-1,$2,$3,$4,$5)`, [
       p.packageId, LEDGER_REASON.USE, `use:${ins.id}`, ins.id, p.userId,
     ]);

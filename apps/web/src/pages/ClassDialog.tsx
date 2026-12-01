@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api, get, post } from '../api/client';
+import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { BOOKING_STATUS, CANCEL_CAUSES, CANCEL_CAUSES_CLASS, FRONT_DESK, MANAGER_ROLES, OFFICE_METHODS, PAY_WITH, ROLE, RUNNER_ROLES, OCCURRENCE_STATUS } from '../constants';
 import type { Role } from '../constants';
@@ -9,6 +9,8 @@ import { errorText, useQuery, qs } from '../lib/useApi';
 import type { Occurrence, Receipt, Rider, RosterBooking, WaitEntry } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
 import { Badge, Btn, Card, Confirm, Load, Modal, Table, Tabs, useAct, useToast } from '../ui/kit';
+import { BookDialog } from './RepeatBooking';
+import { RescheduleDialog, ScopeChoice } from './Reschedule';
 import { opts } from '../ui/pickers';
 import { ReceiptSheet } from './ReceiptSheet';
 import { attendanceText, BookingPass, LessonRecord } from './BookingExtras';
@@ -24,7 +26,7 @@ interface Customer { id: string; fullName: string; phone: string | null; riders:
 type Dialog =
   | { kind: 'addBooking' } | { kind: 'pay'; b: RosterBooking } | { kind: 'receipt'; id: string } | { kind: 'unpaid'; b: RosterBooking }
   | { kind: 'cancelBooking'; b: RosterBooking } | { kind: 'accept'; w: WaitEntry } | { kind: 'dropWait'; w: WaitEntry }
-  | { kind: 'pass'; b: RosterBooking } | { kind: 'record'; b: RosterBooking } | { kind: 'edit' } | { kind: 'publish' } | { kind: 'complete' } | { kind: 'cancelClass' } | { kind: 'cancelSeries' } | { kind: 'assign' } | { kind: 'unassign'; a: Assignment } | null;
+  | { kind: 'pass'; b: RosterBooking } | { kind: 'move'; b: RosterBooking } | { kind: 'record'; b: RosterBooking } | { kind: 'edit' } | { kind: 'publish' } | { kind: 'complete' } | { kind: 'cancelClass' } | { kind: 'cancelSeries' } | { kind: 'assign' } | { kind: 'unassign'; a: Assignment } | null;
 
 /** Check-in opens this long before the start (the server enforces it). */
 const CHECK_IN_EARLY_MS = 60 * 60_000;
@@ -51,6 +53,9 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
   const checkInOpen = openedAt >= Date.parse(occ.startsAt) - CHECK_IN_EARLY_MS && openedAt < Date.parse(occ.endsAt);
   const mine = role !== ROLE.COACH || occ.coachId === user!.id;
   const noun = occ.rideTypeId ? 'ride' : 'class';
+  // No more places than horses assigned, where a horse is required: the horses tab may just have changed that.
+  const horseCount = occ.rideTypeId && horses.data ? new Set(horses.data.assignments.map((a) => a.horseName)).size : 0;
+  const onOffer = horseCount ? Math.min(occ.capacity, horseCount) : (occ.places ?? occ.capacity);
   // The schedule row this dialog was opened from does not change while it is open; the roster does.
   const taken = roster.data ? roster.data.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED && b.status !== BOOKING_STATUS.NO_SHOW).length : occ.booked;
   const refresh = () => { roster.reload(); horses.reload(); onChanged(); };
@@ -60,15 +65,16 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
 
   const rowActions = (b: RosterBooking) => {
     const pending = b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
-    const owes = pending || (b.owedMinor !== null && b.status !== BOOKING_STATUS.CANCELLED);
+    const owes = (pending && !b.inReview) || (b.owedMinor !== null && b.status !== BOOKING_STATUS.CANCELLED);
     return (
       <span className="actions">
         {owes && front && <Btn small kind="primary" onClick={() => setDlg({ kind: 'pay', b })}>Take payment</Btn>}
-        {pending && manager && <Btn small onClick={() => setDlg({ kind: 'unpaid', b })}>Confirm unpaid</Btn>}
+        {pending && !b.inReview && manager && <Btn small onClick={() => setDlg({ kind: 'unpaid', b })}>Confirm unpaid</Btn>}
         {b.status === BOOKING_STATUS.CONFIRMED && runner && open && checkInOpen && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/check-in`), 'Checked in').then((ok) => ok && refresh())}>Check in</Btn>}
         {(b.status === BOOKING_STATUS.CONFIRMED || pending) && runner && open && started && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/no-show`), 'Marked no-show').then((ok) => ok && refresh())}>No-show</Btn>}
         {runner && mine && started && b.status !== BOOKING_STATUS.CANCELLED && <Btn small onClick={() => setDlg({ kind: 'record', b })}>Lesson record</Btn>}
         <Btn small onClick={() => setDlg({ kind: 'pass', b })}>Pass</Btn>
+        {(pending || b.status === BOOKING_STATUS.CONFIRMED) && front && !started && <Btn small onClick={() => setDlg({ kind: 'move', b })}>Reschedule</Btn>}
         {(pending || b.status === BOOKING_STATUS.CONFIRMED) && front && <Btn small kind="danger" onClick={() => setDlg({ kind: 'cancelBooking', b })}>Cancel</Btn>}
       </span>
     );
@@ -82,7 +88,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
 
   return (
     <Modal title={occ.title} onClose={onClose} wide>
-      <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {money(occ.priceMinor)} · {Math.max(0, occ.capacity - taken)} of {occ.capacity} places free · <Badge value={occ.status} /></p>
+      <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {money(occ.priceMinor)} · {Math.max(0, onOffer - taken)} of {onOffer} places free · <Badge value={occ.status} /></p>
       {draft && <p className="note">This is a draft. Riders cannot be booked until it is published.</p>}
       <div className="actions" style={{ padding: '8px 0 12px' }}>
         {runner && <Tabs tabs={[{ id: 'riders', label: 'Riders' }, { id: 'horses', label: 'Horses' }]} value={tab} onChange={setTab} />}
@@ -99,12 +105,12 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
       {tab === 'riders' && runner && (
         <Load q={roster}>{(r) => (
           <>
-            <Card title={`Booked ${r.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED).length} of ${occ.capacity}`}>
+            <Card title={`Booked ${r.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED).length} of ${onOffer}`}>
               <Table rowKey={(b) => b.id} rows={r.bookings} empty="No riders booked yet." cols={[
                 { head: 'Rider', cell: (b) => <span><b>{b.riderName}</b><br /><span className="sub">{b.number} · {SOURCE_LABEL[b.source] ?? label(b.source)}</span></span> },
                 { head: 'Level', cell: (b) => label(b.level), width: '0.7fr' },
                 { head: 'Paying', cell: (b) => <span>{label(b.payWith)}{b.owedMinor !== null && <><br /><span className="sub">{money(b.owedMinor)} owed</span></>}</span>, width: '0.8fr' },
-                { head: 'Status', cell: (b) => <span><Badge value={b.status} />{b.attendance && <><br /><span className="sub">{attendanceText(b)}</span></>}{b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && b.holdExpiresAt && <><br /><span className="sub">held until {fmtTime(b.holdExpiresAt)}</span></>}</span>, width: '1fr' },
+                { head: 'Status', cell: (b) => <span><Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />{b.attendance && <><br /><span className="sub">{attendanceText(b)}</span></>}{b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && b.holdExpiresAt && <><br /><span className="sub">{b.payAtSession && !b.inReview ? 'pays at the session' : `held until ${fmtDateTime(b.holdExpiresAt)}`}</span></>}</span>, width: '1fr' },
                 { head: '', cell: rowActions, width: '2.4fr', right: true },
               ]} />
             </Card>
@@ -138,6 +144,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
         </Card>
       )}
 
+      {dlg?.kind === 'move' && <RescheduleDialog booking={{ id: dlg.b.id, seriesId: dlg.b.seriesId, riderName: dlg.b.riderName, title: occ.title, startsAt: occ.startsAt }} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'pass' && <BookingPass b={dlg.b} occ={occ} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'record' && <LessonRecord b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'edit' && <EditSessionDialog occ={occ} onClose={() => setDlg(null)} onDone={replaced} />}
@@ -147,7 +154,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
       {dlg?.kind === 'receipt' && <PaidReceipt id={dlg.id} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'unpaid' && (
         <FormDialog title={`Confirm without payment: ${dlg.b.riderName}`} submit="Confirm unpaid" onClose={() => setDlg(null)} onDone={done}
-          fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'The amount stays owed. Take the payment from this list or from Money > Unpaid.' }]} onSubmit={(v) => post(`/bookings/${dlg.b.id}/confirm-unpaid`, { reason: v.reason })} />
+          fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'The amount stays owed. Take the payment from this list or from Finance > Outstanding payments.' }]} onSubmit={(v) => post(`/bookings/${dlg.b.id}/confirm-unpaid`, { reason: v.reason })} />
       )}
       {dlg?.kind === 'cancelBooking' && <CancelBooking b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'accept' && <AcceptOffer w={dlg.w} occ={occ} onClose={() => setDlg(null)} onDone={done} />}
@@ -177,18 +184,30 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
 }
 
 /** Records cash or card taken at the desk, then hands back the receipt. */
-export function TakePayment({ b, amountMinor, onClose, onPaid }: { b: { id: string; riderName: string }; amountMinor: number; onClose: () => void; onPaid: (receiptId: string | null) => void }) {
+export function TakePayment({ b, amountMinor, onClose, onPaid }: { b: { id: string; riderName: string; seriesId?: string | null }; amountMinor: number; onClose: () => void; onPaid: (receiptId: string | null) => void }) {
   const toast = useToast();
   const receiptId = useRef<string | null>(null);
+  const series = useQuery<{ bookings: { dueMinor: number }[]; dueMinor: number }>(b.seriesId ? `/bookings/series/${b.seriesId}` : null);
+  const dates = series.data?.bookings.filter((x) => x.dueMinor > 0).length ?? 0;
+  const [all, setAll] = useState(false);
+  // The amount box is filled in again when the choice changes.
   return (
-    <FormDialog title={`Payment: ${b.riderName}`} submit="Record payment" onClose={onClose} onDone={() => onPaid(receiptId.current)}
+    <FormDialog key={all ? 'all' : 'one'} title={`Payment: ${b.riderName}`} submit="Record payment" onClose={onClose} onDone={() => onPaid(receiptId.current)}
       fields={[
         { name: 'method', label: 'Method', type: 'select', required: true, options: opts(OFFICE_METHODS) },
         { name: 'amount', label: 'Amount (SAR)', type: 'money', required: true, hint: 'Must match the price. A receipt is issued.' },
         { name: 'terminalRef', label: 'Card terminal reference (optional)', type: 'text', showIf: (v) => v.method === 'card_at_desk' },
       ]}
-      initial={{ method: 'cash', amount: fromMinor(amountMinor) }}
+      initial={{ method: 'cash', amount: fromMinor(all && series.data ? series.data.dueMinor : amountMinor) }}
+      extra={dates > 1 && series.data && (
+        <label className="check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />{`Pay all ${dates} dates now: ${money(series.data.dueMinor)} (a receipt for each)`}</label>
+      )}
       onSubmit={async (v) => {
+        if (all) {
+          const whole = await post<{ payments: unknown[] }>(`/booking-series/${b.seriesId}/payment`, { method: v.method, amountMinor: toMinor(String(v.amount)), ...(v.method === 'card_at_desk' && v.terminalRef ? { terminalRef: v.terminalRef } : {}) });
+          toast(`${whole.payments.length} dates paid`);
+          return;
+        }
         const r = await post<{ receipt: { id: string; number: string } | null }>(`/bookings/${b.id}/payment`, { method: v.method, amountMinor: toMinor(String(v.amount)), ...(v.method === 'card_at_desk' && v.terminalRef ? { terminalRef: v.terminalRef } : {}) });
         toast(r.receipt ? `Payment recorded. Receipt ${r.receipt.number}` : 'Booking confirmed');
         receiptId.current = r.receipt?.id ?? null;
@@ -205,6 +224,7 @@ export function PaidReceipt({ id, onClose }: { id: string; onClose: () => void }
 function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [cause, setCause] = useState('customer');
+  const [scope, setScope] = useState<'one' | 'all'>('one');
   const [money_, setMoney] = useState<'' | 'refund' | 'credit' | 'none'>('');
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
@@ -219,15 +239,21 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
     const back = toMinor(amount || fromMinor(left));
     if (left > 0 && money_ !== 'none' && !(back > 0 && back <= left)) { setError(`Enter an amount up to ${money(left)}.`); return; }
     setBusy(true);
+    let many: boolean;
     try {
-      await post(`/bookings/${b.id}/cancel`, { cause });
+      const r = await post<{ results?: unknown[]; cancelled?: number }>(`/bookings/${b.id}/cancel`, { cause, scope });
+      many = !!r.results;
+      if (r.results) toast(`${r.cancelled} of ${r.results.length} dates cancelled. Check refunds on each paid date.`, true);
     } catch (e) { setError(errorText(e)); setBusy(false); return; }
     if (left > 0 && money_ !== 'none' && p?.payment) {
       try {
         await post(`/receipts/${p.payment.receiptId}/adjustments`, { kind: money_, amountMinor: back, reason: `Booking cancelled (${cause})` });
         toast(`Booking cancelled and ${money_ === 'refund' ? 'refund' : 'credit'} of ${money(back)} recorded`);
       } catch (e) { toast(`The booking is cancelled, but the money was not recorded: ${errorText(e)} Add it on receipt ${p.payment.number}.`, true); }
-    } else toast('Booking cancelled');
+    } else if (left > 0 && money_ === 'none') {
+      try { await post(`/bookings/${b.id}/no-refund`, { reason: `Chosen when cancelling (${cause})` }); } catch (e) { toast(errorText(e), true); }
+      if (!many) toast('Booking cancelled');
+    } else if (!many) toast('Booking cancelled');
     onDone();
   }
 
@@ -240,6 +266,7 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
             {CANCEL_CAUSES.map((c) => <option key={c} value={c}>{c === 'customer' ? 'The rider or family' : c === 'club' ? 'The club' : 'Weather'}</option>)}
           </select>
         </div>
+        {b.seriesId && <ScopeChoice value={scope} onChange={setScope} />}
         <Load q={preview}>{(x) => (
           <div className="note" role="status">
             <b>{x.reason}</b><br />
@@ -283,16 +310,13 @@ function AcceptOffer({ w, occ, onClose, onDone }: { w: WaitEntry; occ: Occurrenc
   );
 }
 
-function AddBooking({ occ, onClose, onDone }: { occ: Occurrence; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
+export function AddBooking({ occ, onClose, onDone }: { occ: Occurrence; onClose: () => void; onDone: () => void }) {
   const { branchId } = useBranch();
   const [q, setQ] = useState('');
   const [rider, setRider] = useState<{ id: string; fullName: string } | null>(null);
   const searching = q.trim().length >= 2 && !rider;
   const found = useQuery<{ riders: Rider[] }>(searching ? `/riders${qs({ branchId, q: q.trim(), limit: 8 })}` : null);
   const families = useQuery<{ customers: Customer[] }>(searching ? `/accounts/customers${qs({ branchId, q: q.trim() })}` : null);
-  const pkgs = useQuery<{ packages: Pkg[] }>(rider ? `/riders/${rider.id}/packages` : null);
-  const isRide = occ.rideTypeId !== null;
   if (!rider) {
     return (
       <Modal title="Add a rider" onClose={onClose}>
@@ -306,19 +330,7 @@ function AddBooking({ occ, onClose, onDone }: { occ: Occurrence; onClose: () => 
       </Modal>
     );
   }
-  return (
-    <FormDialog title={`Book ${rider.fullName}`} submit="Book" onClose={onClose} onDone={onDone} initial={{ pay: PAY_WITH.OFFICE }}
-      fields={[{ name: 'pay', label: 'Payment', type: 'select', required: true, options: packageOptions(pkgs.data?.packages ?? [], occ.rideTypeId), blank: 'Choose…', hint: isRide ? 'A ride is paid at the office unless the rider’s package includes this ride.' : `Price ${money(occ.priceMinor)} if paid at the office.` }]}
-      onSubmit={async (v) => {
-        const r = await post<{ status: string; position?: number; holdExpiresAt?: string | null }>('/bookings', { occurrenceId: occ.id, riderId: rider.id, ...paymentBody(String(v.pay)) });
-        if (r.status === 'waitlisted') toast(`Full: ${rider.fullName} is number ${r.position} on the waitlist`);
-        else if (r.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT) {
-          const bookings = await get<Roster>(`/bookings${qs({ occurrenceId: occ.id })}`).catch(() => null);
-          const until = r.holdExpiresAt ?? bookings?.bookings.find((b) => b.riderId === rider.id)?.holdExpiresAt;
-          toast(`Place held for ${rider.fullName}${until ? ` until ${fmtTime(until)}` : ''}. Take payment to confirm.`);
-        } else toast(`${rider.fullName} is booked`);
-      }} />
-  );
+  return <BookDialog occ={occ} rider={rider} onClose={onClose} onDone={onDone} />;
 }
 
 function AssignHorse({ occ, riders, onClose, onDone }: { occ: Occurrence; riders: RosterBooking[]; onClose: () => void; onDone: () => void }) {

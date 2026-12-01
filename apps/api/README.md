@@ -16,6 +16,7 @@ Run these from `apps/api`.
 | `npm run typecheck` | Checks the types without running anything. |
 | `npm run db:migrate` | Applies new migrations from `db/migrations`. |
 | `npm run db:seed` | Loads the demo data and gives the demo accounts their password. Development only. |
+| `npm run db:sample` | Adds example rides and classes for the next four weeks, published and with horses. Development only. |
 | `npm run db:test-setup` | Drops and rebuilds the test database, then migrates and seeds it. `npm test` does this for you. |
 
 ## Endpoints

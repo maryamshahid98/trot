@@ -2,11 +2,11 @@
 export const en = {
   appName: 'Trot',
   nav: {
-    dashboard: 'Dashboard', calendar: 'Calendar', bookings: 'Bookings', people: 'People', horses: 'Horses',
-    staff: 'Staff', money: 'Money', progress: 'Progress', comms: 'Comms', reports: 'Reports', admin: 'Admin', security: 'Security',
+    dashboard: 'Dashboard', calendar: 'Calendar', bookings: 'Bookings', people: 'Riders', horses: 'Horses',
+    staff: 'Staff', money: 'Finance', progress: 'Rider progress', comms: 'Communications', reports: 'Reports', admin: 'Administration', security: 'Account security',
   },
   login: {
-    title: 'Sign in', subtitle: 'Club staff portal', identifier: 'Email or phone', password: 'Password',
+    title: 'Sign in', subtitle: 'For riders, parents and club staff', identifier: 'Email or phone', password: 'Password',
     submit: 'Sign in', working: 'Signing in…', staffOnly: 'This portal is for club staff. Please use the Trot app.',
     failed: 'Sign-in failed. Check your details and try again.', tooMany: 'Too many attempts. Wait a minute and try again.',
     offline: 'Cannot reach the server. Check that the API is running.',

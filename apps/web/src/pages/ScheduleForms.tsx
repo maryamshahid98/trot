@@ -83,16 +83,15 @@ export function NewRideDialog({ onClose, onDone }: { onClose: () => void; onDone
     { name: 'rideTypeId', label: 'Ride type', type: 'select', required: true, options: list.map((t) => ({ value: t.id, label: `${t.name} · ${money(t.priceMinor)} · ${t.durationMinutes} min` })), hint: 'The price, length, level and minimum age come from the ride type and are copied onto the ride.' },
     { name: 'arenaId', label: 'Route or location', type: 'select', required: true, options: arenas.options },
     { name: 'coachId', label: 'Guide', type: 'select', required: true, options: coaches.options },
-    { name: 'startsAt', label: 'Starts', type: 'datetime', required: true, hint: 'The end time is worked out from the ride type’s length.' },
+    { name: 'startsAt', label: 'Starts', type: 'datetime', required: true, hint: 'The end time is worked out from the ride type’s length. The ride is saved as a draft: open it, assign its horses, then publish.' },
     { name: 'capacity', label: 'Riders (optional)', type: 'number', min: 1, hint: 'Can be lowered, never raised above the ride type.' },
-    { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS, hint: 'A ride that needs horses is saved as a draft. Open it, assign the horses, then publish.' },
     OVERRIDE,
   ];
   return (
-    <FormDialog title="New ride" fields={fields} initial={{ status: OCCURRENCE_STATUS.DRAFT }} submit="Check and save" onClose={onClose} onDone={onDone}
+    <FormDialog title="New ride" fields={fields} submit="Save draft" onClose={onClose} onDone={onDone}
       onSubmit={(v) => post('/rides', {
         branchId, rideTypeId: v.rideTypeId, arenaId: v.arenaId, coachId: v.coachId, startsAt: zonedToIso(String(v.startsAt)),
-        ...(v.capacity ? { capacity: Number(v.capacity) } : {}), status: v.status || OCCURRENCE_STATUS.PUBLISHED, ...overrideOf(v),
+        ...(v.capacity ? { capacity: Number(v.capacity) } : {}), ...overrideOf(v),
       })} />
   );
 }

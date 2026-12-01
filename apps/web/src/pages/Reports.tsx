@@ -44,7 +44,7 @@ export function Reports() {
         <input className="chip" type="date" aria-label="To" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
       </>} />
       <div className="page print-area">
-        <Tabs tabs={[{ id: 'revenue', label: 'Revenue' }, { id: 'attendance', label: 'Attendance' }, { id: 'utilisation', label: 'Places filled' }, { id: 'rides', label: 'Rides' }, ...LIST_REPORTS.map(([id, name]) => ({ id: id as string, label: name as string }))]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: 'revenue', label: 'Revenue' }, { id: 'attendance', label: 'Attendance' }, { id: 'utilisation', label: 'Occupancy' }, { id: 'rides', label: 'Rides' }, ...LIST_REPORTS.map(([id, name]) => ({ id: id as string, label: name as string }))]} value={tab} onChange={setTab} />
         {ok && LIST_REPORTS.some(([id]) => id === tab) && <TableReport name={tab} from={dayStartIso(from)} to={dayEndIso(to)} />}
         {tab === 'revenue' && <Load q={rev}>{(d) => <>
           <Row><Stat label="Taken" value={m(d.grossMinor)} sub={`${d.receipts} receipts`} hot /><Stat label="Refunds" value={m(d.refundsMinor)} /><Stat label="Net" value={m(d.netMinor)} /><Stat label="VAT included" value={m(d.vatMinor)} /></Row>

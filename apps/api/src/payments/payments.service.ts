@@ -29,7 +29,7 @@ export class PaymentsService {
     const occ = (await lockOccurrence(c, pre.occurrenceId))!;
     const b = (
       await c.query(
-        `SELECT id, branch_id AS "branchId", rider_id AS "riderId", status, hold_expires_at AS "holdExpiresAt", occurrence_id AS "occurrenceId" FROM bookings WHERE id = $1 FOR UPDATE`,
+        `SELECT id, branch_id AS "branchId", rider_id AS "riderId", status, hold_expires_at AS "holdExpiresAt", in_review AS "inReview", occurrence_id AS "occurrenceId" FROM bookings WHERE id = $1 FOR UPDATE`,
         [id],
       )
     ).rows[0];
@@ -40,6 +40,7 @@ export class PaymentsService {
     if (b.status === BOOKING_STATUS.CONFIRMED || b.status === BOOKING_STATUS.CHECKED_IN || b.status === BOOKING_STATUS.COMPLETED) {
       return problem('This booking is already paid.', PAYMENT_PROBLEM.ALREADY_PAID);
     }
+    if (b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT) return problem('Approve this booking before taking payment.', PAYMENT_PROBLEM.NOT_PENDING_PAYMENT);
     if (b.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT) return problem('This booking is not waiting for payment.', PAYMENT_PROBLEM.NOT_PENDING_PAYMENT);
     if (b.holdExpiresAt && Date.parse(b.holdExpiresAt) <= now) return problem('The hold on this place has run out. Book again.', PAYMENT_PROBLEM.HOLD_EXPIRED);
     return null;
@@ -49,31 +50,57 @@ export class PaymentsService {
   async recordPayment(rawId: string, body: unknown, user: AuthUser) {
     const { id } = parse(IdParam, { id: rawId });
     const b = parse(RecordPayment, body);
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, (c) => this.take(c, id, b, user));
+  }
+
+  /** One payment for every date of a weekly booking that is still owed: all are recorded, each with its receipt, or none. */
+  async recordSeriesPayment(rawId: string, body: unknown, user: AuthUser) {
+    const { id: seriesId } = parse(IdParam, { id: rawId });
+    const b = parse(RecordPayment, body);
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
-      const { b: booking, occ } = await this.lockBooking(c, id);
-      // A rider let in before paying (confirm unpaid) still has an open invoice, and can pay it at any time afterwards.
-      const owes =
-        booking.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT && booking.status !== BOOKING_STATUS.CANCELLED &&
-        ((await c.query(`SELECT 1 FROM invoices i WHERE i.booking_id = $1 AND i.status = 'issued' AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.for_booking_id = $1)`, [id])).rowCount ?? 0) > 0;
-      const bad = owes ? null : this.mustBePending(booking, Date.now());
-      if (bad) throw new ConflictException(bad);
-      const price = occ.priceMinor as number;
-      if (b.amountMinor !== price) throw new UnprocessableEntityException(problem(`The price is ${(price / 100).toFixed(2)}. Enter that amount.`, PAYMENT_PROBLEM.AMOUNT_MISMATCH));
-      // A free class has nothing to receipt.
-      const receipt = price > 0 ? await issueReceipt(c, { branchId: booking.branchId, riderId: booking.riderId, amountMinor: price, method: b.method, terminalRef: b.terminalRef, bookingId: id, userId: user.id }) : null;
-      const status = owes ? (booking.status as string) : BOOKING_STATUS.CONFIRMED;
-      await c.query(`UPDATE bookings SET status = $2, hold_expires_at = NULL WHERE id = $1`, [id, status]);
-      if (receipt) {
-        const invoice = await ensureBookingInvoice(c, id, user.id);
-        if (invoice) await markInvoicePaid(c, invoice.id, receipt.id);
-      }
-      await queueForRider(c, booking.riderId, {
-        event: receipt ? 'payment.received' : 'booking.confirmed', branchId: booking.branchId, occurrenceId: booking.occurrenceId,
-        dedupeKey: `booking:${id}:paid`, data: { receiptNumber: receipt?.number ?? null, amountMinor: price },
-      });
-      await writeAudit(c, user, booking.branchId, AUDIT.PAYMENT_RECORD, ENTITY.BOOKING, id, { amountMinor: price, method: b.method, receipt: receipt?.number ?? null });
-      return { id, status, receipt };
+      const owed = (
+        await c.query(
+          `SELECT b.id, o.price_minor AS "priceMinor" FROM bookings b JOIN occurrences o ON o.id = b.occurrence_id
+            WHERE b.series_id = $1 AND b.pay_with = 'office' AND NOT b.in_review AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.for_booking_id = b.id)
+              AND ((b.status = $2 AND b.hold_expires_at > now()) OR (b.status IN ('confirmed','checked_in','completed','no_show')
+                   AND EXISTS (SELECT 1 FROM invoices i WHERE i.booking_id = b.id AND i.status = 'issued')))
+            ORDER BY lower(o.during), b.id`,
+          [seriesId, BOOKING_STATUS.PENDING_OFFICE_PAYMENT],
+        )
+      ).rows as { id: string; priceMinor: number }[];
+      if (!owed.length) throw new ConflictException(problem('Nothing is owed on this booking.', PAYMENT_PROBLEM.NOT_PENDING_PAYMENT));
+      const total = owed.reduce((n, x) => n + x.priceMinor, 0);
+      if (b.amountMinor !== total) throw new UnprocessableEntityException(problem(`The total is ${(total / 100).toFixed(2)}. Enter that amount.`, PAYMENT_PROBLEM.AMOUNT_MISMATCH));
+      const payments: Awaited<ReturnType<PaymentsService['take']>>[] = [];
+      for (const x of owed) payments.push(await this.take(c, x.id, { ...b, amountMinor: x.priceMinor }, user));
+      return { totalMinor: total, payments };
     });
+  }
+
+  private async take(c: Tx, id: string, b: ReturnType<typeof RecordPayment.parse>, user: AuthUser) {
+    const { b: booking, occ } = await this.lockBooking(c, id);
+    // A rider let in before paying (confirm unpaid) still has an open invoice, and can pay it at any time afterwards.
+    const owes =
+      booking.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT && booking.status !== BOOKING_STATUS.CANCELLED &&
+      ((await c.query(`SELECT 1 FROM invoices i WHERE i.booking_id = $1 AND i.status = 'issued' AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.for_booking_id = $1)`, [id])).rowCount ?? 0) > 0;
+    const bad = owes ? null : this.mustBePending(booking, Date.now());
+    if (bad) throw new ConflictException(bad);
+    const price = occ.priceMinor as number;
+    if (b.amountMinor !== price) throw new UnprocessableEntityException(problem(`The price is ${(price / 100).toFixed(2)}. Enter that amount.`, PAYMENT_PROBLEM.AMOUNT_MISMATCH));
+    // A free class has nothing to receipt.
+    const receipt = price > 0 ? await issueReceipt(c, { branchId: booking.branchId, riderId: booking.riderId, amountMinor: price, method: b.method, terminalRef: b.terminalRef, bookingId: id, userId: user.id }) : null;
+    const status = owes ? (booking.status as string) : BOOKING_STATUS.CONFIRMED;
+    await c.query(`UPDATE bookings SET status = $2, hold_expires_at = NULL WHERE id = $1`, [id, status]);
+    if (receipt) {
+      const invoice = await ensureBookingInvoice(c, id, user.id);
+      if (invoice) await markInvoicePaid(c, invoice.id, receipt.id);
+    }
+    await queueForRider(c, booking.riderId, {
+      event: receipt ? 'payment.received' : 'booking.confirmed', branchId: booking.branchId, occurrenceId: booking.occurrenceId,
+      dedupeKey: `booking:${id}:paid`, data: { receiptNumber: receipt?.number ?? null, amountMinor: price },
+    });
+    await writeAudit(c, user, booking.branchId, AUDIT.PAYMENT_RECORD, ENTITY.BOOKING, id, { amountMinor: price, method: b.method, receipt: receipt?.number ?? null });
+    return { id, status, receipt };
   }
 
   /** A manager lets a rider ride before paying (OD-14). It is recorded with a reason, so unpaid classes can be chased. */

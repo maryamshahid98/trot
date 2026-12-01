@@ -20,6 +20,8 @@ const ALL_STAFF = STAFF_ROLES;
 
 export const THEME = { LIGHT: 'light', DARK: 'dark', SYSTEM: 'system' } as const;
 export type Theme = (typeof THEME)[keyof typeof THEME];
+/** Arabic is hidden until its translation covers every screen. The translation files are kept. */
+export const ARABIC_ENABLED: boolean = false;
 export const LOCALE = { EN: 'en', AR: 'ar' } as const;
 export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
 
@@ -106,7 +108,7 @@ export const INCIDENT_TRANSITIONS: Record<string, readonly string[]> = {
 export const CANCEL_CAUSES_CLASS = ['club', 'weather'] as const;
 export const HORSE_SELECTION_MODES = ['staff_assigns', 'customer_chooses_with_approval'] as const;
 export const POLICY_NUMBERS = [
-  'freeCancelHoursBefore', 'officeHoldMinutes', 'waitlistOfferMinutes', 'maxBookingsPerRiderPerDay', 'guardianRequiredUnderAge',
+  'freeCancelHoursBefore', 'officeHoldMinutes', 'maxUnpaidSessions', 'waitlistOfferMinutes', 'maxBookingsPerRiderPerDay', 'guardianRequiredUnderAge',
   'horseMaxSessionsPerDay', 'horseMaxSessionsPerWeek', 'horseMinRestBetweenMinutes', 'adjustmentManagerThresholdMinor',
 ] as const;
 export const POLICY_FLAGS = ['lateCancelConsumesClass', 'noShowConsumesClass', 'allowManagerUnpaidConfirmation', 'requireMedicalForm', 'requireWaiver'] as const;

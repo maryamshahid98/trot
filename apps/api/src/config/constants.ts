@@ -78,6 +78,10 @@ export const AUDIT = {
   OCCURRENCE_CREATE_OVERRIDE: 'occurrence.create_override',
   BOOKING_CREATE: 'booking.create',
   BOOKING_WAITLIST: 'booking.waitlist',
+  BOOKING_REVIEW_APPROVE: 'booking.review_approve',
+  BOOKING_REVIEW_REJECT: 'booking.review_reject',
+  BOOKING_NO_REFUND: 'booking.no_refund',
+  BOOKING_RESCHEDULE: 'booking.reschedule',
   BOOKING_CANCEL: 'booking.cancel',
   RIDER_CREATE: 'rider.create',
   RIDER_UPDATE: 'rider.update',
@@ -197,6 +201,8 @@ export const LIMITS = {
   mfaTokenSeconds: 300, // after the password is accepted, the code must follow within this time
   mfaRecoveryCodes: 10,
   notificationBatch: 50, // messages sent per branch per run of the sender
+  moneyDueListLimit: 1000, // most rows on the "unpaid" and "refunds due" lists
+  notificationImmediateBatch: 20, // most messages per branch sent while a request is being answered
   notificationLeaseMinutes: 5, // a message claimed by a sender that then died is picked up again after this long
   notificationMaxAttempts: 5,
   reasonMax: 500,
@@ -401,6 +407,7 @@ export const ADMIN_PROBLEM = {
 export const POLICY_BOUNDS = {
   freeCancelHoursBefore: { min: 0, max: 720 },
   officeHoldMinutes: { min: 1, max: 1440 },
+  maxUnpaidSessions: { min: 0, max: 52 },
   waitlistOfferMinutes: { min: 5, max: 2880 },
   maxBookingsPerRiderPerDay: { min: 1, max: 20 },
   guardianRequiredUnderAge: { min: 0, max: 30 },

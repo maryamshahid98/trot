@@ -82,10 +82,16 @@ const RuntimeEnv = z.object({
   // Encrypts the authenticator secrets in the database. Blank = derived from JWT_SECRET (then changing JWT_SECRET makes everyone set it up again).
   MFA_ENCRYPTION_KEY: optionalText(32),
   MFA_ISSUER: text('Trot'), // the name an authenticator app shows
+  // "Sign in with Google" for customers. Blank = the button is not offered. The ID comes from the Google Cloud console.
+  GOOGLE_CLIENT_ID: optionalText(10),
+  // Only for tests: where Google's signing keys are read from. Ignored in production.
+  GOOGLE_KEYS_URL: optionalText(8),
 
   // Messages. "log" writes a line to the log instead of sending (development); "off" sends nothing and records the message as skipped.
   NOTIFY_EMAIL: z.preprocess(blankIsUnset, z.enum(['log', 'smtp', 'off']).default('log')),
   NOTIFY_SMS: z.preprocess(blankIsUnset, z.enum(['log', 'off']).default('off')),
+  // Send a message as soon as the request that queued it is done, rather than only on the background job's next run.
+  NOTIFY_IMMEDIATELY: flag(true),
   SMTP_HOST: optionalText(1),
   SMTP_PORT: int(1, 65535, 587),
   SMTP_SECURE: flag(false), // true for a connection that starts encrypted (usually port 465)
@@ -130,6 +136,7 @@ export interface AppConfig {
     mfaRequiredRoles: string[];
     mfaEncryptionKey: string;
     mfaIssuer: string;
+    google: { clientId: string | null; keysUrl: string };
     maxFailedLogins: number;
     lockoutMinutes: number;
   };
@@ -141,6 +148,7 @@ export interface AppConfig {
   notifications: {
     email: 'log' | 'smtp' | 'off';
     sms: 'log' | 'off';
+    immediate: boolean;
     smtp: { host: string; port: number; secure: boolean; user?: string; pass?: string } | null;
     from: string | null;
     reminderHours: number;
@@ -173,6 +181,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       mfaRequiredRoles: e.MFA_REQUIRED_ROLES.split(',').map((s) => s.trim()).filter(Boolean),
       mfaEncryptionKey: e.MFA_ENCRYPTION_KEY ?? e.JWT_SECRET,
       mfaIssuer: e.MFA_ISSUER,
+      google: { clientId: e.GOOGLE_CLIENT_ID ?? null, keysUrl: (e.NODE_ENV !== 'production' && e.GOOGLE_KEYS_URL) || 'https://www.googleapis.com/oauth2/v3/certs' },
       maxFailedLogins: e.MAX_FAILED_LOGINS,
       lockoutMinutes: e.LOCKOUT_MINUTES,
     },
@@ -190,7 +199,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         : null,
     },
     notifications: {
-      email: e.NOTIFY_EMAIL, sms: e.NOTIFY_SMS,
+      email: e.NOTIFY_EMAIL, sms: e.NOTIFY_SMS, immediate: e.NOTIFY_IMMEDIATELY,
       smtp: e.SMTP_HOST ? { host: e.SMTP_HOST, port: e.SMTP_PORT, secure: e.SMTP_SECURE, user: e.SMTP_USER, pass: e.SMTP_PASS } : null,
       from: e.EMAIL_FROM ?? null,
       reminderHours: e.REMINDER_HOURS, lowBalanceClasses: e.LOW_BALANCE_CLASSES,
