@@ -1,3 +1,4 @@
+import type { FieldDef } from '../ui/FormDialog';
 import { useRef, useState } from 'react';
 import { ReplaceHorse } from './ReplaceHorse';
 import { api, post } from '../api/client';
@@ -10,16 +11,31 @@ import type { Horse } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
 import { Badge, Btn, Card, Load, Modal, PageHead, Table, Tabs } from '../ui/kit';
 import { opts, useArenas } from '../ui/pickers';
-import { CLASS_FORMATS } from '../constants';
-import { asValues, given, numberOrNull, textOrNull } from '../lib/form';
+import { given, numberOrNull, textOrNull } from '../lib/form';
 import type { Values } from '../ui/FormDialog';
 import { HorseRecord } from './HorseRecord';
 import { IncidentDialog, IncidentList, ReportIncident } from './Incidents';
 
-const PROFILE_KEYS = ['owner', 'stable', 'stall', 'maxRiderWeightKg', 'minRiderAge', 'maxSessionsPerDay', 'maxSessionsPerWeek'] as const;
+/** A horse needs its level; a limit of its own only where it differs from the level's. */
+const OWN_FIELDS = [
+  ['maxRiderWeightKg', 'Heaviest rider (kg)'], ['minRiderAge', 'Youngest rider (years)'],
+  ['maxSessionsPerDay', 'Most sessions a day'], ['maxSessionsPerWeek', 'Most sessions a week'],
+] as const;
+const differs = (v: Values) => v.different === true;
+const HORSE_FIELDS: FieldDef[] = [
+  { name: 'name', label: 'Name', type: 'text', required: true },
+  { name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS), hint: 'Its riders and limits come from this level (Administration, Horse levels).' },
+  { name: 'owner', label: 'Owner', type: 'text' }, { name: 'stable', label: 'Stable', type: 'text' },
+  { name: 'different', label: 'Different limit for this horse', type: 'checkbox' },
+  ...OWN_FIELDS.map(([name, text]): FieldDef => ({ name, label: text, type: 'number', min: name === 'minRiderAge' ? 0 : 1, showIf: differs, hint: 'Empty uses the level’s limit.' })),
+];
 const horseBody = (v: Values) => ({
-  owner: textOrNull(v.owner), stable: textOrNull(v.stable), stall: textOrNull(v.stall), maxRiderWeightKg: numberOrNull(v.maxRiderWeightKg), minRiderAge: numberOrNull(v.minRiderAge),
-  maxSessionsPerDay: numberOrNull(v.maxSessionsPerDay), maxSessionsPerWeek: numberOrNull(v.maxSessionsPerWeek), formats: v.formats ?? [],
+  name: v.name, level: v.level, owner: textOrNull(v.owner), stable: textOrNull(v.stable),
+  ...Object.fromEntries(OWN_FIELDS.map(([key]) => [key, differs(v) ? numberOrNull(v[key]) : null])),
+});
+const horseInitial = (h: Horse): Values => ({
+  name: h.name, level: h.level ?? '', owner: h.owner ?? '', stable: h.stable ?? '', different: Object.keys(h.ownLimits ?? {}).length > 0,
+  ...Object.fromEntries(OWN_FIELDS.map(([key]) => [key, h.ownLimits?.[key] === undefined ? '' : String(h.ownLimits[key])])),
 });
 
 
@@ -36,16 +52,6 @@ export function Horses() {
   const becameUnfit = useRef(false); // set by the status form: the horse can no longer work
   const arenaName = (id: string) => arenas.options.find((o) => o.value === id)?.label ?? '';
 
-  const horseFields = [
-    { name: 'name', label: 'Name', type: 'text', required: true },
-    { name: 'suitableLevels', label: 'Suitable levels', type: 'checks', options: opts(LEVELS), required: true },
-    { name: 'arenaIds', label: 'Arenas it may work in', type: 'checks', options: arenas.options },
-    { name: 'owner', label: 'Owner', type: 'text' }, { name: 'stable', label: 'Stable', type: 'text' }, { name: 'stall', label: 'Stall', type: 'text' },
-    { name: 'maxRiderWeightKg', label: 'Heaviest rider (kg)', type: 'number', min: 10 }, { name: 'minRiderAge', label: 'Youngest rider (years)', type: 'number', min: 0 },
-    { name: 'formats', label: 'Kinds of work (none ticked means any)', type: 'checks', options: opts([...CLASS_FORMATS, 'ride']) },
-    { name: 'maxSessionsPerDay', label: 'Most sessions a day', type: 'number', min: 1, hint: 'Empty uses the club rule.' }, { name: 'maxSessionsPerWeek', label: 'Most sessions a week', type: 'number', min: 1, hint: 'Empty uses the club rule.' },
-    { name: 'notes', label: 'Notes', type: 'textarea' },
-  ] as const;
 
   return (
     <>
@@ -58,7 +64,7 @@ export function Horses() {
             <Load q={horses}>{(d) => <Table rowKey={(h) => h.id} rows={d.horses} empty="No horses yet." cols={[
               { head: 'Horse', cell: (h) => <span><b>{h.name}</b>{h.stable || h.stall ? <><br /><span className="sub">{[h.stable, h.stall].filter(Boolean).join(' · ')}</span></> : null}</span> }, { head: 'Status', cell: (h) => <Badge value={h.status} /> },
               { head: 'Limits', cell: (h) => [h.maxRiderWeightKg ? `≤ ${h.maxRiderWeightKg} kg` : null, h.minRiderAge ? `${h.minRiderAge}+ years` : null, h.nextCareDue ? `care due ${h.nextCareDue}` : null].filter(Boolean).join(', ') },
-              { head: 'Levels', cell: (h) => h.suitableLevels.map(label).join(', '), width: '1.4fr' }, { head: 'Arenas', cell: (h) => h.arenaIds.map(arenaName).join(', '), width: '1.4fr' },
+              { head: 'Level', cell: (h) => (h.level ? label(h.level) : '') }, { head: 'May carry', cell: (h) => h.suitableLevels.map(label).join(', '), width: '1.4fr' }, { head: 'Arenas', cell: (h) => h.arenaIds.map(arenaName).join(', '), width: '1.4fr' },
               { head: '', width: '2.2fr', right: true, cell: (h) => (
                 <span className="actions"><Btn small onClick={() => setForm({ record: h })}>Record</Btn><Btn small onClick={() => setForm({ load: h })}>Workload</Btn>{can('POST /horses/:/status') && <Btn small onClick={() => setForm({ status: h })}>Status</Btn>}{can('POST /schedule/:/horses/:/replace') && h.status !== 'available' && <Btn small kind="primary" onClick={() => setForm({ replace: h })}>Replace</Btn>}{can('PATCH /horses/:') && <Btn small onClick={() => setForm({ edit: h })}>Edit</Btn>}</span>
               ) },
@@ -70,9 +76,9 @@ export function Horses() {
         )}
       </div>
 
-      {form === 'new' && <FormDialog title="New horse" onClose={() => setForm(null)} onDone={reload} initial={{ suitableLevels: [LEVELS[0]], arenaIds: [] }} fields={[...horseFields]} onSubmit={(v) => post('/horses', { branchId, name: v.name, suitableLevels: v.suitableLevels, arenaIds: v.arenaIds ?? [], ...given(horseBody(v)), ...(v.notes ? { notes: v.notes } : {}) })} />}
+      {form === 'new' && <FormDialog title="New horse" onClose={() => setForm(null)} onDone={reload} initial={{ level: LEVELS[0] }} fields={HORSE_FIELDS} onSubmit={(v) => post('/horses', { branchId, arenaIds: [], ...given(horseBody(v)) })} />}
       {typeof form === 'object' && form && 'record' in form && <HorseRecord horse={form.record} canAdd={can('POST /horses/:/care')} onClose={() => { setForm(null); horses.reload(); }} />}
-      {typeof form === 'object' && form && 'edit' in form && <FormDialog title={`Edit ${form.edit.name}`} onClose={() => setForm(null)} onDone={reload} initial={{ ...asValues(form.edit, PROFILE_KEYS), formats: form.edit.formats, name: form.edit.name, suitableLevels: form.edit.suitableLevels, arenaIds: form.edit.arenaIds, notes: form.edit.notes ?? '' }} fields={[...horseFields]} onSubmit={(v) => api('PATCH', `/horses/${form.edit.id}`, { ...horseBody(v), name: v.name, suitableLevels: v.suitableLevels, arenaIds: v.arenaIds ?? [], notes: v.notes || null })} />}
+      {typeof form === 'object' && form && 'edit' in form && <FormDialog title={`Edit ${form.edit.name}`} onClose={() => setForm(null)} onDone={reload} initial={horseInitial(form.edit)} fields={HORSE_FIELDS} onSubmit={(v) => api('PATCH', `/horses/${form.edit.id}`, horseBody(v))} />}
       {typeof form === 'object' && form && 'status' in form && <FormDialog title={`Status: ${form.status.name}`} onClose={() => setForm(null)} onDone={() => { const h = form.status; horses.reload(); if (becameUnfit.current && can('POST /schedule/:/horses/:/replace')) setForm({ replace: h }); else reload(); }} initial={{ status: form.status.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(HORSE_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text', hint: 'Needed for medical hold, injury and retirement.' }]} onSubmit={async (v) => { const r = await post<{ affectedClasses: unknown[] }>(`/horses/${form.status.id}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}) }); becameUnfit.current = v.status !== 'available'; return r; }} />}
       {typeof form === 'object' && form && 'replace' in form && <ReplaceHorse horse={form.replace} onClose={reload} />}
       {form === 'incident' && <ReportIncident onClose={() => setForm(null)} onDone={reload} />}

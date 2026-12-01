@@ -30,7 +30,7 @@ export function ForgotPassword({ identifier: first, welcome = false, onBack }: {
       <form className="card" onSubmit={go} noValidate>
         <Logo size={34} />
         <h1 className="title" style={{ fontSize: 26 }}>{tr(welcome ? 'First time here?' : 'Forgot password')}</h1>
-        <span className="sub">{sent ? `${tr('If that account exists, a 6-digit code has been sent to it. It works for')} ${CODE_MINUTES} ${tr('minutes.')}` : tr(welcome ? 'Enter the email you gave the club. We will send you a code to set your password.' : 'Enter your email and we will send you a code.')}</span>
+        <span className="sub">{sent ? `${tr('A 6-digit code has been sent to your email. It works for')} ${CODE_MINUTES} ${tr('minutes.')}` : tr(welcome ? 'Enter the email you gave the club. We will send you a code to set your password.' : 'Enter your email and we will send you a code.')}</span>
         <div className="field"><label htmlFor="fid">{tr('Email')}</label><input id="fid" type="email" autoComplete="username" value={identifier} disabled={sent} onChange={(e) => setIdentifier(e.target.value)} /></div>
         {sent && <>
           <div className="field"><label htmlFor="fcode">{tr('Code')}</label><input id="fcode" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></div>

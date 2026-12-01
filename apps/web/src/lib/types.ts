@@ -23,6 +23,7 @@ export interface Arena { coachId: string | null; coachName: string | null; horse
 }
 export interface Staff { id: string; fullName: string; role: string }
 export interface Horse {
+  level: string | null; ownLimits: Partial<Record<'maxRiderWeightKg' | 'minRiderAge' | 'maxSessionsPerDay' | 'maxSessionsPerWeek', number>>;
   id: string; name: string; status: string; suitableLevels: string[]; arenaIds: string[]; notes: string | null; owner: string | null; stable: string | null; stall: string | null;
   maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; formats: string[]; nextCareDue: string | null;
 }

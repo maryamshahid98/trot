@@ -1,3 +1,4 @@
+import { emailProblem, NO_PASSWORD_YET, NOT_REGISTERED } from './unknown-email.ts';
 import { BadRequestException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import type pg from 'pg';
 import { errorMessage } from '../common/errors.ts';
@@ -69,6 +70,10 @@ export class AuthService {
       [input.identifier],
     );
     const a = r.rows[0];
+    if (!this.config.auth.customerSelfService && input.identifier.includes('@')) {
+      if (!a) throw new UnauthorizedException(emailProblem('EMAIL_NOT_REGISTERED', NOT_REGISTERED));
+      if (a.status === ACCOUNT_STATUS.ACTIVE && a.role === ROLE.CUSTOMER && !a.password_hash) throw new UnauthorizedException(emailProblem('NO_PASSWORD_YET', NO_PASSWORD_YET));
+    }
     if (!a || a.status !== ACCOUNT_STATUS.ACTIVE || !a.password_hash || a.is_locked) {
       await verifyPassword(input.password, await dummyHash()); // same effort as a real check
       throw invalid();

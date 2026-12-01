@@ -20,6 +20,8 @@ const profile = {
   owner: label_, stable: label_, stall: label_,
   maxRiderWeightKg: whole(10, 250), minRiderAge: whole(0, 99), maxSessionsPerDay: whole(1, 20), maxSessionsPerWeek: whole(1, 100),
   formats: z.array(z.enum(FORMATS)).optional(),
+  /** The horse's level: its riders and limits then come from the club's settings for that level. */
+  level: z.enum(LEVELS).optional(),
 };
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date such as 2026-12-01');
 export const CARE_KINDS = ['health', 'vaccination', 'farrier', 'medication', 'care'] as const;
@@ -28,7 +30,9 @@ export const AddCare = z.object({ kind: z.enum(CARE_KINDS), happenedOn: day, due
 export const IdParam = z.object({ id: uuid });
 export const AssignmentParams = z.object({ id: uuid, assignmentId: uuid });
 
-export const CreateHorse = z.object({ ...profile, branchId: uuid.optional(), name: fields.name, suitableLevels: levels, arenaIds: arenaIds.default([]), notes: fields.notes.optional() });
+export const CreateHorse = z
+  .object({ ...profile, branchId: uuid.optional(), name: fields.name, suitableLevels: levels.optional(), arenaIds: arenaIds.default([]), notes: fields.notes.optional() })
+  .refine((v) => v.level !== undefined || v.suitableLevels !== undefined, { message: 'choose the horse level', path: ['level'] });
 export const UpdateHorse = z
   .object({ ...fields, ...profile })
   .partial()

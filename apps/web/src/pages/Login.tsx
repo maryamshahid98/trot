@@ -48,6 +48,8 @@ export function Login() {
       setMfaToken(await signIn(identifier.trim(), password));
     } catch (err) {
       if (err instanceof NotStaffError) setError(t.login.staffOnly);
+      // An email the club does not know, or one with no password yet, is said so in the server's own words.
+      else if (err instanceof ApiError && err.problems.some((p) => p.field === 'identifier')) setError(err.message);
       else if (err instanceof ApiError) setError(err.status === TOO_MANY ? t.login.tooMany : t.login.failed);
       else setError(t.login.offline);
     } finally {
