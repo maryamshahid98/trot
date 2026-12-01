@@ -62,3 +62,34 @@ INSERT INTO package_types (id, branch_id, name, classes, price_minor, valid_days
   ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000b1', '20 group classes',  20, 190000, 180, '{group}'),
   ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000b1', '5 private lessons',  5, 125000,  90, '{private}')
 ON CONFLICT DO NOTHING;
+
+-- ---------- More default data. Names, prices and limits are made up: the club replaces them with its own. ----------
+UPDATE arenas SET kind = 'arena', surface = 'sand' WHERE branch_id = '00000000-0000-0000-0000-0000000000b1' AND name LIKE 'Arena %' AND kind IS NULL;
+
+INSERT INTO horses (id, branch_id, name, suitable_levels, max_rider_weight_kg, min_rider_age) VALUES
+  ('00000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-0000000000b1', 'Sahra', '{beginner,intermediate}',           85, 6),
+  ('00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000b1', 'Najm',  '{intermediate,advanced}',           95, 12),
+  ('00000000-0000-0000-0000-0000000000d6', '00000000-0000-0000-0000-0000000000b1', 'Rami',  '{beginner,intermediate,advanced}', 100, 8),
+  ('00000000-0000-0000-0000-0000000000d7', '00000000-0000-0000-0000-0000000000b1', 'Luna',  '{beginner}',                        60, 5),
+  ('00000000-0000-0000-0000-0000000000d8', '00000000-0000-0000-0000-0000000000b1', 'Zain',  '{intermediate,advanced}',           90, 14)
+ON CONFLICT DO NOTHING;
+-- Where each new horse may work (c1-c3 arenas, c4 beach, c5 desert).
+INSERT INTO horse_arenas (horse_id, arena_id)
+SELECT ('00000000-0000-0000-0000-0000000000' || h)::uuid, ('00000000-0000-0000-0000-0000000000' || a)::uuid
+  FROM (VALUES ('d4','c1'), ('d4','c2'), ('d4','c4'), ('d5','c1'), ('d5','c4'), ('d5','c5'), ('d6','c1'), ('d6','c2'), ('d6','c3'), ('d6','c4'), ('d6','c5'),
+               ('d7','c2'), ('d7','c3'), ('d8','c1'), ('d8','c5')) AS v(h, a)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO class_types (id, branch_id, name, format, duration_minutes, capacity, min_level, min_age_years, price_minor, single_visit) VALUES
+  ('00000000-0000-0000-0000-000000000101', '00000000-0000-0000-0000-0000000000b1', 'Trial lesson',        'trial',        30, 1, 'beginner',      6, 12000, true),
+  ('00000000-0000-0000-0000-000000000102', '00000000-0000-0000-0000-0000000000b1', 'Private lesson',      'private',      45, 1, 'beginner',      6, 28000, false),
+  ('00000000-0000-0000-0000-000000000103', '00000000-0000-0000-0000-0000000000b1', 'Semi-private lesson', 'semi_private', 45, 2, 'beginner',      7, 20000, false),
+  ('00000000-0000-0000-0000-000000000104', '00000000-0000-0000-0000-0000000000b1', 'Beginner group',      'group',        60, 6, 'beginner',      7, 13000, false),
+  ('00000000-0000-0000-0000-000000000105', '00000000-0000-0000-0000-0000000000b1', 'Intermediate group',  'group',        60, 6, 'intermediate',  9, 14000, false),
+  ('00000000-0000-0000-0000-000000000106', '00000000-0000-0000-0000-0000000000b1', 'Open riding',         'open_riding',  60, 4, 'advanced',     14,  9000, false),
+  ('00000000-0000-0000-0000-000000000107', '00000000-0000-0000-0000-0000000000b1', 'Assessment',          'assessment',   30, 1, 'beginner',      6, 10000, false)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO package_types (id, branch_id, name, classes, price_minor, valid_days, class_formats, ride_type_ids) VALUES
+  ('00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000b1', '5 beach rides', 5, 135000, 120, '{}', '{00000000-0000-0000-0000-0000000000e1}')
+ON CONFLICT DO NOTHING;

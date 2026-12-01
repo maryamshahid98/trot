@@ -23,7 +23,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
   const when = (x: Owed) => (x.status !== 'pending_office_payment' ? 'Now: already let in or marked absent' : x.payAtSession ? 'When the rider arrives' : x.holdExpiresAt ? `By ${fmtDateTime(x.holdExpiresAt)}` : '');
 
   return (
-    <Card flex title={view === 'unpaid' ? 'Unpaid bookings' : 'Refunds to decide'}>
+    <Card flex title={view === 'unpaid' ? 'Outstanding payments' : 'Pending refunds'}>
       <Load q={q}>{(d) => view === 'unpaid' ? (
         <>
           <p>{tr('Still to collect')}: <b>{money(d.unpaidMinor, currency)}</b></p>

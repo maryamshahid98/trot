@@ -76,7 +76,7 @@ export function MyRiders() {
   const [open, setOpen] = useState<FamilyRider | null>(null);
   return (
     <>
-      <PageHead title="My riders" actions={<Btn kind="primary" onClick={() => setAdding(true)}>Add rider</Btn>} />
+      <PageHead title="Riders" actions={<Btn kind="primary" onClick={() => setAdding(true)}>Add rider</Btn>} />
       <div className="page">
         <Card flex>
           <Load q={q}>{(d) => (

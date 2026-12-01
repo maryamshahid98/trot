@@ -19,7 +19,7 @@ export function Reviews({ branchId, onChanged }: { branchId: string | null; onCh
   const refresh = () => { q.reload(); onChanged(); };
   if (!list.length) return null;
   return (
-    <Card title="Waiting for review">
+    <Card title="Pending approvals">
       <p className="sub">{tr('Open the rider, check the documents and set the rider to active. Then approve. A place is released if nobody decides in time.')}</p>
       <Table rowKey={(r) => r.id} rows={list} cols={[
         { head: 'Rider', cell: (r) => <span><b>{r.riderName}</b><br /><Badge value={r.riderStatus} /></span> },

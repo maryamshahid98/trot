@@ -154,7 +154,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
       {dlg?.kind === 'receipt' && <PaidReceipt id={dlg.id} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'unpaid' && (
         <FormDialog title={`Confirm without payment: ${dlg.b.riderName}`} submit="Confirm unpaid" onClose={() => setDlg(null)} onDone={done}
-          fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'The amount stays owed. Take the payment from this list or from Money > Unpaid.' }]} onSubmit={(v) => post(`/bookings/${dlg.b.id}/confirm-unpaid`, { reason: v.reason })} />
+          fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'The amount stays owed. Take the payment from this list or from Finance > Outstanding payments.' }]} onSubmit={(v) => post(`/bookings/${dlg.b.id}/confirm-unpaid`, { reason: v.reason })} />
       )}
       {dlg?.kind === 'cancelBooking' && <CancelBooking b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'accept' && <AcceptOffer w={dlg.w} occ={occ} onClose={() => setDlg(null)} onDone={done} />}

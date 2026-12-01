@@ -119,14 +119,15 @@ export function Login() {
           <input id="identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
         </div>
         <div className="field">
-          <label htmlFor="password">{t.login.password}</label>
+          <div className="label-row">
+            <label htmlFor="password">{t.login.password}</label>
+            <button type="button" className="link-btn" onClick={() => { setForgot(true); setNotice(null); }}>{tr('Forgot password?')}</button>
+          </div>
           <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </div>
         {error && <div className="error" role="alert">{error}</div>}
         {notice && <div className="note" role="status">{notice}</div>}
         <button className="btn" type="submit" disabled={busy || !identifier || !password}>{busy ? t.login.working : t.login.submit}</button>
-        <button type="button" className="btn2 small" onClick={() => { setForgot(true); setNotice(null); }}>{tr('Forgot password')}</button>
-        <button type="button" className="btn2 small" onClick={() => { setSigningUp(true); setNotice(null); }}>{tr('New rider or parent? Create an account')}</button>
         {needsBranch && (
           <div className="field">
             <label htmlFor="gbranch">{tr('Welcome. Which branch will you ride at?')}</label>
@@ -136,7 +137,15 @@ export function Login() {
             </select>
           </div>
         )}
-        {options.data?.googleClientId && <GoogleButton clientId={options.data.googleClientId} onCredential={(c) => void google(c)} />}
+        {options.data?.googleClientId && (
+          <>
+            <div className="or"><span>{tr('or')}</span></div>
+            <GoogleButton clientId={options.data.googleClientId} onCredential={(c) => void google(c)} />
+          </>
+        )}
+        <p className="signup">
+          {tr('New rider or parent?')} <button type="button" className="link-btn" onClick={() => { setSigningUp(true); setNotice(null); }}>{tr('Create an account')}</button>
+        </p>
         <LanguageButton />
       </form>
     </main>

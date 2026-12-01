@@ -31,7 +31,7 @@ export function Security() {
 
   return (
     <>
-      <PageHead title="Security" sub="Two-step sign-in" />
+      <PageHead title="Account security" sub="Two-step sign-in" />
       <div className="page">
         {forced && (
           <Card title="Set this up to continue">

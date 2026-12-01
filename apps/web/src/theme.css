@@ -286,3 +286,28 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .portal { height: 100%; }
 .portal > .portal-tabs { flex: none; flex-direction: row; flex-wrap: wrap; gap: 8px; padding-block: 16px 0; }
 .portal-tabs a { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Light mode: every button looks the same: white, black lettering, light grey border. */
+[data-theme='light'] .btn,
+[data-theme='light'] .btn2,
+[data-theme='light'] .btn2.primary,
+[data-theme='light'] .btn2.danger,
+[data-theme='light'] button.chip { background: #FFFFFF; border: 1px solid #B9B4AA; color: #111114; }
+[data-theme='light'] .btn2:not(:disabled):hover,
+[data-theme='light'] button.chip:hover,
+[data-theme='light'] .btn:not(:disabled):hover { filter: brightness(0.96); }
+
+/* sign-in page: one main button, Google beside it as the other way in, and the rest as quiet links */
+.login .card .btn { height: 40px; flex: none; }
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.link-btn { border: none; background: none; padding: 0; color: var(--link); font-size: 13px; font-weight: 600; }
+.link-btn:hover { text-decoration: underline; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+/* Google draws inside a frame of its own: a fixed height stops the page jumping when it arrives. */
+.google-slot { height: 40px; display: flex; justify-content: center; color-scheme: light; }
+.signup { margin: 4px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
+/* The page's one column may be narrower than Google's frame was last drawn; it shrinks and the button is drawn again. */
+.login { grid-template-columns: minmax(0, 1fr); }
+.login .card { justify-self: center; width: min(420px, 100%); }
+.google-slot { min-width: 0; overflow: hidden; }

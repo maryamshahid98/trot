@@ -25,7 +25,7 @@ export function Slots() {
 
   return (
     <>
-      <PageHead title="Book a slot" sub={`${fmtDay(dayStartIso(from))} – ${fmtDay(dayStartIso(addDays(from, DAYS - 1)))}`} actions={
+      <PageHead title="Book a session" sub={`${fmtDay(dayStartIso(from))} – ${fmtDay(dayStartIso(addDays(from, DAYS - 1)))}`} actions={
         <>
           <Btn disabled={from <= todayLocal()} onClick={() => setFrom(addDays(from, -DAYS) < todayLocal() ? todayLocal() : addDays(from, -DAYS))}>‹ Earlier</Btn>
           <input className="chip" type="date" aria-label={tr('From')} min={todayLocal()} value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
@@ -37,7 +37,7 @@ export function Slots() {
           <div className="note"><b>{tr('Step 1: add who is riding.')}</b> {tr('Then send their documents and book.')} <Link to="/my-riders">{tr('Add a rider')}</Link></div>
         )}
         {riders.data?.riders.some((r) => r.status === 'pending_review') && (
-          <div className="note">{tr('A rider is waiting for the club’s approval. Send the medical form and accept the waiver, then you can book and the place is held for you.')} <Link to="/my-riders">{tr('My riders')}</Link></div>
+          <div className="note">{tr('A rider is waiting for the club’s approval. Send the medical form and accept the waiver, then you can book and the place is held for you.')} <Link to="/my-riders">{tr('Riders')}</Link></div>
         )}
         <Card title="Choose a class or ride" flex>
           <Load q={q}>{(list) => (
@@ -57,7 +57,7 @@ export function Slots() {
       {picked && !rider && (
         <Modal title="Who is riding?" onClose={close}>
           <Load q={riders}>{(d) => (
-            <Table rowKey={(r) => r.id} rows={d.riders} empty="Add a rider first, under My riders." onRow={setRider}
+            <Table rowKey={(r) => r.id} rows={d.riders} empty="Add a rider first, under Riders." onRow={setRider}
               cols={[{ head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Level', cell: (r) => label(r.level) }]} />
           )}</Load>
         </Modal>

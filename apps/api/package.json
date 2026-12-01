@@ -13,6 +13,7 @@
     "test": "npm run db:test-setup && tsx --env-file-if-exists=../../.env --test test/*.test.ts",
     "db:migrate": "tsx --env-file-if-exists=../../.env scripts/migrate.ts migrate",
     "db:seed": "tsx --env-file-if-exists=../../.env scripts/migrate.ts seed",
+    "db:sample": "tsx --env-file-if-exists=../../.env scripts/migrate.ts sample",
     "storage:check": "tsx --env-file-if-exists=../../.env scripts/storage.ts check",
     "storage:create-bucket": "tsx --env-file-if-exists=../../.env scripts/storage.ts create-bucket",
     "storage:copy-to-s3": "tsx --env-file-if-exists=../../.env scripts/storage.ts copy-to-s3",

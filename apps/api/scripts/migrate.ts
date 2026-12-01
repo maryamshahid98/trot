@@ -1,6 +1,7 @@
 // Database scripts. They connect as the superuser (ADMIN_DATABASE_URL), never as the API's limited role.
 //   npm run db:migrate      apply pending db/migrations/*.sql, once each, recorded in schema_migrations
 //   npm run db:seed         load demo data from db/seed/*.sql and give the demo accounts SEED_PASSWORD (development only)
+//   npm run db:sample       add example rides and classes for the coming weeks from db/sample/*.sql (development only)
 //   npm run db:test-setup   drop and rebuild the separate test database, then migrate and seed it, so every run starts clean
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import type { AdminConfig } from '../src/config/env.ts';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.resolve(here, '../../../db/migrations');
 const seedDir = path.resolve(here, '../../../db/seed');
+const sampleDir = path.resolve(here, '../../../db/sample');
 const APP_ROLE = 'trot_app'; // created by 0002_app_role_and_scope.sql
 const DEMO_EMAIL_DOMAIN = '@example.test'; // the seed's demo accounts all use this domain
 
@@ -51,6 +53,15 @@ async function migrate(client: pg.Client, cfg: AdminConfig) {
   }
 }
 
+/** Dated examples, kept apart from the seed so the tests start with an empty calendar. */
+async function sample(client: pg.Client, cfg: AdminConfig) {
+  if (cfg.isProduction) throw new ConfigError('Refusing to add sample data: NODE_ENV is production.');
+  for (const f of sqlFiles(sampleDir)) {
+    await client.query(readFileSync(path.join(sampleDir, f), 'utf8'));
+    console.log(`added    ${f}`);
+  }
+}
+
 async function seed(client: pg.Client, cfg: AdminConfig) {
   if (cfg.isProduction) throw new ConfigError('Refusing to seed: NODE_ENV is production. The seed is demo data for development only.');
   if (!cfg.seedPassword) throw new ConfigError('Invalid script configuration:\n  - SEED_PASSWORD: is required to seed (the password given to the demo accounts, at least 10 characters)\nSet it in the .env file at the project root (see .env.example).');
@@ -83,7 +94,7 @@ async function withClient(url: string, fn: (c: pg.Client) => Promise<void>) {
 
 async function main() {
   const mode = process.argv[2] ?? 'migrate';
-  if (!['migrate', 'seed', 'test-setup'].includes(mode)) throw new ConfigError(`Unknown command "${mode}". Use: migrate, seed or test-setup.`);
+  if (!['migrate', 'seed', 'sample', 'test-setup'].includes(mode)) throw new ConfigError(`Unknown command "${mode}". Use: migrate, seed, sample or test-setup.`);
   const cfg = loadAdminConfig(mode === 'test-setup' ? 'test' : 'dev');
 
   if (mode === 'test-setup') {
@@ -102,7 +113,7 @@ async function main() {
     return;
   }
 
-  await withClient(cfg.databaseUrl, (c) => (mode === 'seed' ? seed(c, cfg) : migrate(c, cfg)));
+  await withClient(cfg.databaseUrl, (c) => (mode === 'seed' ? seed(c, cfg) : mode === 'sample' ? sample(c, cfg) : migrate(c, cfg)));
 }
 
 main().catch((e) => {

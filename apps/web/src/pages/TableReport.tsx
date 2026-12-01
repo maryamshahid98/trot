@@ -6,7 +6,7 @@ import { Btn, Card, Load, Table } from '../ui/kit';
 
 export const LIST_REPORTS = [
   ['daily', 'Daily operations'], ['class-occupancy', 'Class occupancy'], ['instructors', 'Instructors'], ['horse-welfare', 'Horse welfare'], ['progression', 'Rider progress'],
-  ['package-liability', 'Package liability'], ['walk-ins', 'Walk-ins'], ['receivables', 'Sales and owed'], ['reconciliation', 'Reconciliation'], ['incidents', 'Incidents'],
+  ['package-liability', 'Package liability'], ['walk-ins', 'Walk-ins'], ['receivables', 'Sales and receivables'], ['reconciliation', 'Reconciliation'], ['incidents', 'Incidents'],
 ] as const;
 
 interface Data { title: string; columns: { head: string; kind: 'text' | 'money' | 'when' }[]; rows: (string | number | null)[][] }

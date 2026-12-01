@@ -8,9 +8,9 @@ import { MyRiders } from './MyRiders';
 import { Slots } from './Slots';
 
 const TABS = [
-  { path: '/', label: 'Book a slot' },
+  { path: '/', label: 'Book a session' },
   { path: '/my-bookings', label: 'My bookings' },
-  { path: '/my-riders', label: 'My riders' },
+  { path: '/my-riders', label: 'Riders' },
 ];
 
 /** What a parent or rider sees. One narrow bar across the top, so it works on a phone. */

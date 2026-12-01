@@ -60,9 +60,9 @@ export function Money() {
 
   return (
     <>
-      <PageHead title="Money" sub={branch?.name} actions={manager && tab === 'packages' ? <Btn kind="primary" onClick={() => setF('newPkg')}>New package</Btn> : manager && tab === 'rides' ? <Btn kind="primary" onClick={() => setF('newRide')}>New ride type</Btn> : undefined} />
+      <PageHead title="Finance" sub={branch?.name} actions={manager && tab === 'packages' ? <Btn kind="primary" onClick={() => setF('newPkg')}>New package</Btn> : manager && tab === 'rides' ? <Btn kind="primary" onClick={() => setF('newRide')}>New ride type</Btn> : undefined} />
       <div className="page">
-        <Tabs tabs={[{ id: 'receipts', label: 'Receipts' }, { id: 'invoices', label: 'Invoices' }, { id: 'packages', label: 'Packages' }, { id: 'classes', label: 'Class types' }, { id: 'rides', label: 'Ride types' }, { id: 'unpaid' as const, label: 'Unpaid' }, { id: 'refunds' as const, label: 'Refunds due' }]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: 'receipts', label: 'Receipts' }, { id: 'invoices', label: 'Invoices' }, { id: 'packages', label: 'Packages' }, { id: 'classes', label: 'Class types' }, { id: 'rides', label: 'Ride types' }, { id: 'unpaid' as const, label: 'Outstanding payments' }, { id: 'refunds' as const, label: 'Pending refunds' }]} value={tab} onChange={setTab} />
         {tab === 'receipts' && <Card flex>
           <div className="filters"><select aria-label="Method" value={method} onChange={(e) => { setMethod(e.target.value); setOffset(0); }}><option value="">Any method</option>{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{label(m)}</option>)}</select></div>
           <Load q={receipts}>{(d) => <>
