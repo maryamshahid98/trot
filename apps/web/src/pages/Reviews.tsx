@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { post } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { tr } from '../i18n';
 import { fmtDateTime } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
@@ -12,7 +13,8 @@ interface Review { id: string; number: string; riderId: string; riderName: strin
 /** Places held while a rider's papers are checked. Open the rider, check the documents and activate them, then approve. */
 export function Reviews({ branchId, onChanged }: { branchId: string | null; onChanged: () => void }) {
   const act = useAct();
-  const q = useQuery<{ reviews: Review[] }>(branchId ? `/bookings/reviews${qs({ branchId })}` : null);
+  const { can } = useAuth();
+  const q = useQuery<{ reviews: Review[] }>(branchId && can('GET /bookings/reviews') ? `/bookings/reviews${qs({ branchId })}` : null);
   const [rider, setRider] = useState<string | null>(null);
   const [reject, setReject] = useState<Review | null>(null);
   const list = q.data?.reviews ?? [];
@@ -28,8 +30,8 @@ export function Reviews({ branchId, onChanged }: { branchId: string | null; onCh
         { head: '', right: true, width: '2fr', cell: (r) => (
           <span className="actions">
             <Btn small onClick={() => setRider(r.riderId)}>Open rider</Btn>
-            <Btn small kind="primary" onClick={() => void act(() => post(`/bookings/${r.id}/review`, { decision: 'approve' }), 'Approved').then(refresh)}>Approve</Btn>
-            <Btn small kind="danger" onClick={() => setReject(r)}>Reject</Btn>
+            {can('POST /bookings/:/review') && <Btn small kind="primary" onClick={() => void act(() => post(`/bookings/${r.id}/review`, { decision: 'approve' }), 'Approved').then(refresh)}>Approve</Btn>}
+            {can('POST /bookings/:/review') && <Btn small kind="danger" onClick={() => setReject(r)}>Reject</Btn>}
           </span>
         ) },
       ]} />

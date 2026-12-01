@@ -166,16 +166,19 @@ export class ScheduleService {
 
       const places = (
         await c.query(
-          `SELECT a.id, a.name, a.shared_use AS shared, EXISTS (SELECT 1 FROM arena_closures x WHERE x.arena_id = a.id AND x.during && tstzrange($2::timestamptz, $3::timestamptz)) AS closed
-             FROM arenas a WHERE a.branch_id = $1 ORDER BY a.name`,
+          `SELECT a.id, a.name, a.coach_id AS "coachId", a.shared_use AS shared, a.supported_levels::text[] AS levels, to_char(a.opens_at, 'HH24:MI') AS "opensAt", to_char(a.closes_at, 'HH24:MI') AS "closesAt", EXISTS (SELECT 1 FROM arena_closures x WHERE x.arena_id = a.id AND x.during && tstzrange($2::timestamptz, $3::timestamptz)) AS closed
+             FROM arenas a WHERE a.branch_id = $1 AND a.removed_at IS NULL ORDER BY a.name`,
           [branchId, from, to],
         )
-      ).rows as { id: string; name: string; shared: boolean; closed: boolean }[];
+      ).rows as { id: string; name: string; shared: boolean; closed: boolean; levels: string[]; opensAt: string | null; closesAt: string | null; coachId: string | null }[];
+      const level = q.minLevel ?? cur?.minLevel;
       const arenas = places.map((a) => {
         // A shared arena takes several sessions at once; its limit is checked by places when saving.
         const reasons = a.shared ? [] : busy.filter((b) => b.arenaId === a.id).map((b) => `Used by ${b.title} at ${b.at}.`);
         if (a.closed) reasons.push('Closed at this time.');
-        return { id: a.id, name: a.name, free: reasons.length === 0, reasons };
+        if (a.opensAt && a.closesAt && (local.from < a.opensAt || local.to > a.closesAt)) reasons.push(`Open ${a.opensAt} to ${a.closesAt} only.`);
+        if (level && !a.levels.includes(level)) reasons.push(`Not for ${level} riders.`);
+        return { id: a.id, name: a.name, free: reasons.length === 0, reasons, coachId: a.coachId };
       });
       return { coaches, arenas };
     });
@@ -391,7 +394,7 @@ export class ScheduleService {
    * Validates one session and, unless it is only a check, saves it. Runs inside the caller's transaction, so a whole series
    * can be placed in one go. Throws UnprocessableEntityException (with the reasons) when the session cannot be scheduled.
    */
-  private async place(
+  async place(
     c: Tx, branchId: string, input: OccurrenceSpec, user: AuthUser,
     override: { reason: string; byRole: 'reception' | 'manager' | 'owner'; byUserId: string } | undefined,
     prepareRide?: PrepareRide, extra: { seriesId?: string; dryRun?: boolean; replacing?: string } = {},
@@ -414,7 +417,8 @@ export class ScheduleService {
 
     // The arena and the coach must belong to this branch (row-level security hides other branches' arenas).
     const arena = (
-      await c.query(`SELECT max_capacity AS "maxCapacity", supported_levels::text[] AS levels, shared_use AS shared, to_char(opens_at, 'HH24:MI') AS "opensAt", to_char(closes_at, 'HH24:MI') AS "closesAt" FROM arenas WHERE id = $1 AND branch_id = $2`, [b.arenaId, branchId])
+      await c.query(`SELECT max_capacity AS "maxCapacity", supported_levels::text[] AS levels, shared_use AS shared, to_char(opens_at, 'HH24:MI') AS "opensAt", to_char(closes_at, 'HH24:MI') AS "closesAt",
+              coach_id AS "coachId", (SELECT s.full_name FROM accounts s WHERE s.id = arenas.coach_id) AS "coachName" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
     ).rows[0];
     if (!arena) throw new BadRequestException('Unknown arena for this branch.');
     const coach = await c.query(
@@ -482,6 +486,7 @@ export class ScheduleService {
       copied = { class_type_id: b.classTypeId, max_age_years: t.maxAge, cancel_hours: t.cancelHours, single_visit: t.singleVisit };
     }
     const formatReasons: Reason[] = [];
+    if (arena.coachId && arena.coachId !== b.coachId) formatReasons.push({ code: 'ARENA_COACH', message: `${arena.coachName} is the coach for this arena.` });
     if (b.format === 'private' && b.capacity > 1) formatReasons.push({ code: 'FORMAT_CAPACITY', message: 'A private class takes one rider.' });
     if (b.format === 'semi_private' && b.capacity > 3) formatReasons.push({ code: 'FORMAT_CAPACITY', message: 'A semi-private class takes at most three riders.' });
     if (typeCapacity !== undefined && b.capacity > typeCapacity) formatReasons.push({ code: 'CLASS_TYPE_CAPACITY', message: `This class type takes at most ${typeCapacity} riders.` });

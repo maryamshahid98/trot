@@ -84,6 +84,8 @@ const RuntimeEnv = z.object({
   MFA_ISSUER: text('Trot'), // the name an authenticator app shows
   // "Sign in with Google" for customers. Blank = the button is not offered. The ID comes from the Google Cloud console.
   GOOGLE_CLIENT_ID: optionalText(10),
+  /** 'true' lets customers create accounts (also with Google), add riders and book by themselves. Off unless set. */
+  CUSTOMER_SELF_SERVICE: z.preprocess((v) => v === 'true', z.boolean()),
   // Only for tests: where Google's signing keys are read from. Ignored in production.
   GOOGLE_KEYS_URL: optionalText(8),
 
@@ -137,6 +139,7 @@ export interface AppConfig {
     mfaEncryptionKey: string;
     mfaIssuer: string;
     google: { clientId: string | null; keysUrl: string };
+    customerSelfService: boolean;
     maxFailedLogins: number;
     lockoutMinutes: number;
   };
@@ -181,6 +184,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       mfaRequiredRoles: e.MFA_REQUIRED_ROLES.split(',').map((s) => s.trim()).filter(Boolean),
       mfaEncryptionKey: e.MFA_ENCRYPTION_KEY ?? e.JWT_SECRET,
       mfaIssuer: e.MFA_ISSUER,
+      customerSelfService: e.CUSTOMER_SELF_SERVICE,
       google: { clientId: e.GOOGLE_CLIENT_ID ?? null, keysUrl: (e.NODE_ENV !== 'production' && e.GOOGLE_KEYS_URL) || 'https://www.googleapis.com/oauth2/v3/certs' },
       maxFailedLogins: e.MAX_FAILED_LOGINS,
       lockoutMinutes: e.LOCKOUT_MINUTES,

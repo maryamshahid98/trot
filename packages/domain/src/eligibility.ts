@@ -41,6 +41,9 @@ export interface EligibilityResult {
   reasons: Reason[];
 }
 
+/** A club that asks for no papers has nothing to check before a rider is approved. */
+const asksNoPapers = (policy: Policy) => !policy.requireMedicalForm && !policy.requireWaiver;
+
 /**
  * The required documents that will not be valid for this class (BR-023). Used when booking and again at check-in,
  * because a medical clearance can expire, or a new waiver be published, in between.
@@ -63,7 +66,8 @@ export function checkEligibility(i: EligibilityInput): EligibilityResult {
   const reasons: Reason[] = [];
   const add = (code: string, message: string) => reasons.push({ code, message });
 
-  if (rider.status !== "active") add("RIDER_NOT_ACTIVE", "This rider is not approved yet.");
+  // Where no papers are asked for, waiting for staff to check them stops nothing; a suspended or switched-off rider is still refused.
+  if (rider.status !== "active" && !(asksNoPapers(policy) && rider.status === "pending_review")) add("RIDER_NOT_ACTIVE", "This rider is not approved yet.");
   if (occ.status !== "published") add("CLASS_NOT_BOOKABLE", "This class is not open for booking.");
   if (occ.startsAt <= now) add("CLASS_STARTED", "This class has already started.");
 

@@ -19,7 +19,7 @@ export const LIVE = [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFI
 
 export const OCC_COLS = `o.id, o.branch_id AS "branchId", o.title, o.format, o.min_level AS "minLevel", o.status, o.capacity,
   o.min_age_years AS "minAgeYears", o.max_age_years AS "maxAgeYears", o.max_rider_weight_kg AS "maxRiderWeightKg", o.book_until_hours AS "bookUntilHours",
-  o.cancel_hours AS "cancelHours", o.horse_required AS "horseRequired", o.single_visit AS "singleVisit", o.ride_type_id AS "rideTypeId", o.price_minor AS "priceMinor", o.arena_id AS "arenaId", o.coach_id AS "coachId",
+  o.cancel_hours AS "cancelHours", o.horse_required AS "horseRequired", o.single_visit AS "singleVisit", o.ride_type_id AS "rideTypeId", coalesce((SELECT t.trial FROM ride_types t WHERE t.id = o.ride_type_id), false) AS "isTrial", o.price_minor AS "priceMinor", o.arena_id AS "arenaId", o.coach_id AS "coachId",
   ${epochMs('lower(o.during)')} AS "startsAt", ${epochMs('upper(o.during)')} AS "endsAt"`;
 
 export const toOccurrence = (o: Row): Occurrence => ({ ...(o as Omit<Occurrence, 'startsAt' | 'endsAt'>), startsAt: Number(o.startsAt), endsAt: Number(o.endsAt) });
@@ -200,6 +200,17 @@ export async function evaluate(
   }
   if ((p.occ as { horseRequired?: boolean }).horseRequired && !(await c.query(`SELECT 1 FROM horse_assignments WHERE occurrence_id = $1 LIMIT 1`, [p.occ.id])).rowCount) {
     problems.push({ code: 'NO_HORSE_ASSIGNED', message: 'No horse is assigned yet. Assign the horses first.' });
+  }
+  if ((p.occ as { isTrial?: boolean }).isTrial) {
+    // A rider gets one trial ride. A cancelled one, or a hold that ran out, does not count.
+    const had = await c.query(
+      `SELECT 1 FROM bookings k JOIN occurrences o ON o.id = k.occurrence_id JOIN ride_types t ON t.id = o.ride_type_id
+        WHERE k.rider_id = $1 AND t.trial AND o.status <> 'cancelled' AND k.occurrence_id <> $2 AND ($3::uuid IS NULL OR k.id <> $3)
+          AND (k.status IN ('confirmed', 'checked_in', 'completed', 'no_show') OR (k.status = 'pending_office_payment' AND k.hold_expires_at > now())) LIMIT 1`,
+      [p.riderId, p.occ.id, p.ignoreBookingId ?? null],
+    );
+    if (had.rowCount) problems.push({ code: 'TRIAL_ALREADY_TAKEN', message: 'This rider has already had their trial ride.' });
+    if (p.payWith === PAY_WITH.PACKAGE) problems.push({ code: 'SINGLE_VISIT_NO_PACKAGE', message: 'A trial ride is not taken from a package.' });
   }
   const e = checkEligibility({ rider, occurrence: p.occ, now: p.now, policy: p.policy, payWith: p.payWith, packageBalance, riderBookings, dayKeyOf: dayKeyFor(tz), rideCovered });
   // A missing package already has its own, clearer reason.

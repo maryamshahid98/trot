@@ -53,6 +53,7 @@ export class ArenasController {
   @Get() @Roles(...STAFF) list(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.arenas.list(q, u); }
   @Post() @Roles(...MANAGERS) create(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.arenas.create(b, u); }
   @Patch(':id') @Roles(...MANAGERS) update(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.arenas.update(id, b, u); }
+  @Delete(':id') @Roles(...MANAGERS) remove(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.arenas.remove(id, u); }
   @Get(':id/closures') @Roles(...STAFF) closures(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.arenas.listClosures(id, u); }
   @Post(':id/closures') @Roles(...MANAGERS) closure(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.arenas.createClosure(id, b, u); }
   @Delete(':id/closures/:closureId') @Roles(...MANAGERS) removeClosure(@Param('id') id: string, @Param('closureId') closureId: string, @CurrentUser() u: AuthUser) { return this.arenas.deleteClosure(id, closureId, u); }

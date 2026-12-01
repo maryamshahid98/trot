@@ -23,6 +23,7 @@ process.env.JOBS_INTERVAL_SECONDS = '0'; // the tests run the background job by 
 process.env.NOTIFY_IMMEDIATELY = 'false'; // tests look at what was queued; the send-now test switches it on
 process.env.NOTIFY_EMAIL = 'log'; // a test run never sends real email, whatever .env says
 process.env.NOTIFY_SMS = 'off';
+process.env.CUSTOMER_SELF_SERVICE = 'true'; // the tests cover self-service too; one test file section switches it off
 process.env.UPLOAD_DIR = path.join(os.tmpdir(), `trot-test-uploads-${process.pid}`); // uploaded files go to a throwaway folder
 process.env.UPLOAD_MAX_BYTES = '100000'; // small, so the size-limit test does not have to send megabytes
 process.env.RATE_LIMIT_KEY_PREFIX = `test-${process.pid}|`; // test files run side by side on one database: each keeps its own counters

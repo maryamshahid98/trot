@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
-import { CurrentUser, Roles } from '../auth/decorators.ts';
+import { CurrentUser, Roles, SelfService } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import type { ApiRequest } from '../common/http.ts';
@@ -16,7 +16,7 @@ export class RidersController {
     @Inject(DocumentsService) private readonly docs: DocumentsService,
   ) {}
 
-  @Post() @Roles(...FAMILY_AND_STAFF)
+  @SelfService() @Post() @Roles(...FAMILY_AND_STAFF)
   create(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.create(body, user); }
 
   /** Declared before ':id' so "mine" is never read as an id. */

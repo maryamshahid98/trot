@@ -7,7 +7,7 @@ import { Logo } from '../ui/Logo';
 import { isEmail } from '../constants';
 import { CODE_MINUTES, ResendCode } from './ResendCode';
 
-export interface SignInOptions { googleClientId: string | null; branches: { id: string; name: string }[] }
+export interface SignInOptions { googleClientId: string | null; selfSignup?: boolean; branches: { id: string; name: string }[] }
 
 /** A new parent or rider: say who you are, then use the code we send to choose a password. */
 export function SignUp({ options, onBack }: { options: SignInOptions | null; onBack: (message?: string, identifier?: string) => void }) {

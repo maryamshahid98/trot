@@ -1,3 +1,4 @@
+import { useAuth } from '../auth/AuthContext';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { tr } from '../i18n';
@@ -13,6 +14,7 @@ interface Due { unpaid: Owed[]; unpaidMinor: number; refunds: Refund[]; refundMi
 
 /** The desk's two money lists: what to collect, and what may have to be given back. */
 export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refunds'; branchId: string | null; currency: string }) {
+  const { can } = useAuth();
   const q = useQuery<Due>(branchId ? `/bookings/money-due${qs({ branchId })}` : null);
   const [pay, setPay] = useState<Owed | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
           <Table rowKey={(x) => x.bookingId} rows={d.unpaid} empty="Nothing is waiting to be paid." cols={[
             { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Class or ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
             { head: 'Amount', cell: (x) => money(x.priceMinor, currency) }, { head: 'Status', cell: (x) => <Badge value={x.status} /> }, { head: 'Pay', cell: when, width: '1.3fr' },
-            { head: '', right: true, cell: (x) => <Btn small kind="primary" onClick={() => setPay(x)}>Take payment</Btn> },
+            { head: '', right: true, cell: (x) => (can('POST /bookings/:/payment') ? <Btn small kind="primary" onClick={() => setPay(x)}>Take payment</Btn> : null) },
           ]} />
         </>
       ) : (
@@ -40,7 +42,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
             { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Class or ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
             { head: 'Cancelled', cell: (x) => <span>{x.cause === 'customer' ? 'By the family' : label(x.cause)}{x.late && <><br /><Badge value="Late" /></>}</span> },
             { head: 'Receipt', cell: (x) => x.receiptNumber }, { head: 'To decide', cell: (x) => <span><b>{money(x.dueMinor, currency)}</b>{x.returnedMinor > 0 && <><br /><span className="sub">{money(x.returnedMinor, currency)} returned</span></>}</span> },
-            { head: '', right: true, width: '1.8fr', cell: (x) => <span className="actions"><Btn small kind="primary" onClick={() => setRefund(x)}>Refund or credit</Btn><Btn small onClick={() => setKeep(x)}>No refund</Btn></span> },
+            { head: '', right: true, width: '1.8fr', cell: (x) => <span className="actions">{can('POST /receipts/:/adjustments') && <Btn small kind="primary" onClick={() => setRefund(x)}>Refund or credit</Btn>}{can('POST /bookings/:/no-refund') && <Btn small onClick={() => setKeep(x)}>No refund</Btn>}</span> },
           ]} />
         </>
       )}</Load>

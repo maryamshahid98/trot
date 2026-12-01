@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { MANAGER_ROLES } from '../constants';
-import type { Role } from '../constants';
 import { useBranch } from '../lib/branch';
 import { dayEndIso, dayStartIso, fmtTime, label, money, pct, todayLocal } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
@@ -14,23 +12,23 @@ interface Util { classes: number; places: number; filled: number; utilisation: n
 interface Unpaid { unpaid: unknown[]; owedMinor: number }
 
 export function Dashboard() {
-  const { user } = useAuth();
+  const { can } = useAuth();
   const { branchId, branch, currency } = useBranch();
   const [open, setOpen] = useState<Occurrence | null>(null);
   const day = todayLocal();
   const range = { branchId, from: dayStartIso(day), to: dayEndIso(day) };
-  const manager = MANAGER_ROLES.includes(user!.role as Role);
+  const figures = can('GET /reports/revenue');
   const today = useQuery<Occurrence[]>(branchId ? `/schedule${qs(range)}` : null);
-  const rev = useQuery<Revenue>(branchId && manager ? `/reports/revenue${qs(range)}` : null);
-  const util = useQuery<Util>(branchId && manager ? `/reports/utilisation${qs(range)}` : null);
-  const unpaid = useQuery<Unpaid>(branchId && manager ? `/reports/unpaid${qs({ branchId })}` : null);
+  const rev = useQuery<Revenue>(branchId && figures ? `/reports/revenue${qs(range)}` : null);
+  const util = useQuery<Util>(branchId && figures ? `/reports/utilisation${qs(range)}` : null);
+  const unpaid = useQuery<Unpaid>(branchId && figures ? `/reports/unpaid${qs({ branchId })}` : null);
   const live = (today.data ?? []).filter((o) => o.status !== 'cancelled');
 
   return (
     <>
       <PageHead title="Dashboard" sub={`${branch?.name ?? ''} · today`} />
       <div className="page">
-        {manager && (
+        {figures && (
           <Row>
             <Stat label="Taken today" value={rev.data ? money(rev.data.netMinor, currency) : '—'} sub={rev.data ? `${rev.data.receipts} receipts` : undefined} hot />
             <Stat label="Places filled" value={util.data ? pct(util.data.utilisation) : '—'} sub={util.data ? `${util.data.filled} of ${util.data.places} places` : undefined} />

@@ -3,6 +3,9 @@ import type { Role } from '../config/constants.ts';
 
 export const IS_PUBLIC = 'trot:isPublic';
 export const ALLOW_WITHOUT_MFA = 'trot:allowWithoutMfa';
+/** Something a customer may do only where the club lets customers serve themselves. */
+export const SELF_SERVICE = 'trot:selfService';
+export const SelfService = () => SetMetadata(SELF_SERVICE, true);
 export const ROLES_KEY = 'trot:roles';
 
 export interface AuthUser {

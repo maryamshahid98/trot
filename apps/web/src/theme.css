@@ -276,8 +276,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .tabs .tab { white-space: nowrap; }
 .doc-logo { max-height: 56px; max-width: 200px; }
 
-/* An auditor reads and exports; buttons that change things are not offered (the server refuses them in any case). */
-.read-only .btn2.primary, .read-only .btn2.danger, .read-only input[type='file'] { display: none; }
 
 /* The wordmark is a name: it keeps its own direction on a right-to-left page. */
 [dir='rtl'] .brand, [dir='rtl'] .mobile-logo, [dir='rtl'] .login .card > :first-child, [dir='rtl'] .boot { direction: ltr; }

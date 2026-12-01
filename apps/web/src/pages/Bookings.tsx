@@ -8,8 +8,7 @@ import { ClassDialog } from './ClassDialog';
 import { NewBooking, useOpenSessions } from './NewBooking';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { FRONT_DESK, PATH } from '../constants';
-import type { Role } from '../constants';
+import { PATH } from '../constants';
 import { Reviews } from './Reviews';
 import { tr } from '../i18n';
 
@@ -19,10 +18,9 @@ export function Bookings() {
   const [day, setDay] = useState(todayLocal());
   const [open, setOpen] = useState<Occurrence | null>(null);
   const [adding, setAdding] = useState(false);
-  const { user } = useAuth();
-  const front = FRONT_DESK.includes(user!.role as Role);
+  const { can } = useAuth();
   const sessions = useOpenSessions(branchId);
-  const canBook = front && sessions.list.length > 0;
+  const canBook = can('POST /bookings') && sessions.list.length > 0;
   const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(day), to: dayEndIso(day) })}` : null);
   return (
     <>
@@ -37,8 +35,8 @@ export function Bookings() {
       } />
       <div className="page">
         <Reviews branchId={branchId} onChanged={q.reload} />
-        {front && sessions.ready && !sessions.list.length && (
-          <div className="note">{tr('There is nothing to book yet. First add a class or ride on the Calendar, assign its horses and publish it.')} <Link to={PATH.CALENDAR}>{tr('Open the Calendar')}</Link></div>
+        {can('POST /schedule') && sessions.ready && !sessions.list.length && (
+          <div className="note">{tr('There is nothing to book yet. First use “Create classes and rides” on the Calendar.')} <Link to={PATH.CALENDAR}>{tr('Open the Calendar')}</Link></div>
         )}
         <Card title="Classes and rides on this day (click one to see its riders)" flex>
           <Load q={q}>{(list) => (

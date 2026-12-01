@@ -27,7 +27,7 @@ export class HorsesService {
 
   private async arenasInBranch(c: Tx, branchId: string, arenaIds: string[]) {
     if (arenaIds.length === 0) return;
-    const n = (await c.query(`SELECT count(*)::int AS n FROM arenas WHERE branch_id = $1 AND id = ANY($2::uuid[])`, [branchId, arenaIds])).rows[0].n;
+    const n = (await c.query(`SELECT count(*)::int AS n FROM arenas WHERE branch_id = $1 AND removed_at IS NULL AND id = ANY($2::uuid[])`, [branchId, arenaIds])).rows[0].n;
     if (n !== arenaIds.length) throw new UnprocessableEntityException(problem('One of those arenas does not belong to this branch.', HORSE_PROBLEM.ARENA_NOT_IN_BRANCH));
   }
 

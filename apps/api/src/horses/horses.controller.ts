@@ -14,6 +14,10 @@ const PLANNERS = [ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, ...MANAGERS] as 
 export class HorsesController {
   constructor(@Inject(HorsesService) private readonly horses: HorsesService, @Inject(AssignmentsService) private readonly assignments: AssignmentsService) {}
 
+  /** Declared before ':id' so "free" is never read as an id. */
+  @Get('free') @Roles(ROLE.RECEPTION, ...MANAGERS)
+  free(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.assignments.freeFor(q, u); }
+
   /** What the horse is still down for, so it can be replaced. */
   @Get(':id/upcoming') @Roles(...PLANNERS)
   upcoming(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.assignments.upcoming(id, u); }

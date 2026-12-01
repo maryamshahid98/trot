@@ -26,7 +26,7 @@ const PAGES: Record<string, ReactElement> = {
 };
 
 export function App() {
-  const { user, ready } = useAuth();
+  const { user, ready, can } = useAuth();
   if (!ready) return <div className="boot" role="status" aria-label={t.shell.loading}><Logo size={34} /><span className="spinner" aria-hidden="true" /></div>;
   if (user?.role === ROLE.CUSTOMER) {
     return (
@@ -38,7 +38,7 @@ export function App() {
   }
   // When the club requires two-step sign-in and it is not set up yet, the Security screen is the only one there is.
   const mustSetUp = user?.mfaEnrollmentRequired === true;
-  const allowed = (user ? menuFor(user.role, user.title) : []).filter((n) => !mustSetUp || n.key === 'security');
+  const allowed = (user ? menuFor(user.role, user.title, can) : []).filter((n) => !mustSetUp || n.key === 'security');
   return (
     <Routes>
       <Route path={PATH.LOGIN} element={<Login />} />

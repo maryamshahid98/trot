@@ -4,6 +4,7 @@ import { ChangePasswordBody, ForgotBody, GoogleBody, LoginBody, RefreshBody, Reg
 import { ResetService } from './reset.service.ts';
 import { SignupService } from './signup.service.ts';
 import { MfaService } from './mfa.service.ts';
+import { PermissionsService } from './permissions.service.ts';
 import { AuthService } from './auth.service.ts';
 import { AllowWithoutMfa, CurrentUser, Public } from './decorators.ts';
 import type { AuthUser } from './decorators.ts';
@@ -22,6 +23,7 @@ export class AuthController {
     @Inject(MfaService) private readonly mfa: MfaService,
     @Inject(ResetService) private readonly resets: ResetService,
     @Inject(SignupService) private readonly signup: SignupService,
+    @Inject(PermissionsService) private readonly allowed: PermissionsService,
   ) {}
 
   /** The website gets its refresh token as a cookie only; everyone else gets it in the body. */
@@ -120,6 +122,10 @@ export class AuthController {
     const { title, source: _source, ...rest } = user;
     return { ...rest, role: title ?? user.role, actsAs: user.role === 'manager' && title === 'auditor' ? 'manager' : title === 'director' ? 'manager' : title === 'finance' || title === 'scheduler' ? 'reception' : user.role };
   }
+
+  /** Everything this person may ask for, so the screens show only what will work. */
+  @Get('permissions') @AllowWithoutMfa()
+  permissions(@CurrentUser() user: AuthUser) { return { can: this.allowed.forTitle(user.title ?? user.role) }; }
 
   @Post('change-password')
   @HttpCode(200)

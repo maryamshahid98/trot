@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { fetchFile, post } from '../api/client';
 import { BOOKING_STATUS, PAY_WITH } from '../constants';
 import { useBranch } from '../lib/branch';
-import { fmtDateTime, fmtTime, money } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtTime, money } from '../lib/format';
 import { errorText, useQuery } from '../lib/useApi';
 import { RescheduleDialog, ScopeChoice } from '../pages/Reschedule';
 import { Badge, Btn, Card, Load, Modal, PageHead, Table, useAct, useToast } from '../ui/kit';
@@ -18,6 +18,23 @@ async function addToCalendar(bookingId?: string) {
   a.download = 'bookings.ics';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+interface Mine { id: string; fullName: string }
+interface Pack { id: string; name: string; balance: number; status: string; validUntil: string }
+
+function RiderPackages({ rider }: { rider: Mine }) {
+  const q = useQuery<{ packages: Pack[] }>(`/riders/${rider.id}/packages`);
+  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active').map((p) => (
+    <div key={p.id}><b>{rider.fullName}</b> · {p.name}: <b>{p.balance}</b> left · valid until {fmtDate(p.validUntil)}</div>
+  ))}</>;
+}
+
+/** What is left in each rider's packages. */
+function ClassesLeft() {
+  const q = useQuery<{ riders: Mine[] }>('/riders/mine');
+  if (!q.data?.riders.length) return null;
+  return <div className="note">{q.data.riders.map((r) => <RiderPackages key={r.id} rider={r} />)}</div>;
 }
 
 /** Cancelling asks which dates when the booking is a weekly one. */
@@ -72,6 +89,8 @@ export function MyBookings() {
     <>
       <PageHead title="My bookings" actions={<Btn onClick={() => void act(() => addToCalendar())}>Add all to calendar</Btn>} />
       <div className="page">
+        {/* read again whenever a booking changes, so the number left is never stale */}
+        <ClassesLeft key={(q.data?.bookings ?? []).map((b) => b.id + b.status).join()} />
         <Load q={q}>{(d) => (
           <>
             <Card title="Coming up">
@@ -95,18 +114,12 @@ export function MyBookings() {
                   { head: 'Status', cell: (w) => <span><Badge value={w.status} />{w.offerExpiresAt && <><br /><span className="sub">Answer by {fmtDateTime(w.offerExpiresAt)}</span></>}</span> },
                   { head: '', right: true, width: '1.6fr', cell: (w) => (
                     <span className="actions">
-                      {w.status === 'offered' && <Btn small kind="primary" onClick={() => void act(() => post(`/waitlist/${w.id}/accept`, { payWith: PAY_WITH.OFFICE }), 'Place taken. Pay at the office.').then(q.reload)}>Take the place</Btn>}
                       <Btn small kind="danger" onClick={() => void act(() => post(`/waitlist/${w.id}/leave`), 'Removed from the waitlist').then(q.reload)}>Leave</Btn>
                     </span>
                   ) },
                 ]} />
               </Card>
             )}
-            <Card title="Past and cancelled">
-              <Table rowKey={(b) => b.id} rows={d.bookings.filter((b) => !upcoming(b))} empty="Nothing yet." cols={[
-                { head: 'When', cell: (b) => fmtDateTime(b.startsAt) }, { head: 'Class or ride', cell: (b) => b.title }, { head: 'Rider', cell: (b) => b.riderName }, { head: 'Status', width: '1.6fr', cell: (b) => (b.reviewNote ? <span><Badge value="not_approved" /><br /><span className="sub">{b.reviewNote}</span></span> : <Badge value={b.status} />) }, { head: 'Receipt', cell: (b) => b.receiptNumber ?? '' },
-              ]} />
-            </Card>
           </>
         )}</Load>
       </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, ApiError, get, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { LEVELS, MANAGER_ROLES, ROLE } from '../constants';
+import { LEVELS, MANAGER_ROLES } from '../constants';
 import type { Role } from '../constants';
 import { useBranch } from '../lib/branch';
 import { fmtDate, label } from '../lib/format';
@@ -17,11 +17,11 @@ type Tab = 'riders' | 'assessments' | 'skills';
 const STATUSES = ['submitted', 'draft', 'needs_more', 'approved', 'rejected'];
 
 export function Progress() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const role = user!.role as Role;
   const manager = MANAGER_ROLES.includes(role);
   const [tab, setTab] = useState<Tab>('riders');
-  const tabs: { id: Tab; label: string }[] = [{ id: 'riders', label: 'Riders' }, { id: 'assessments', label: 'Assessments' }, ...(manager ? [{ id: 'skills' as Tab, label: 'Skills' }] : [])];
+  const tabs: { id: Tab; label: string }[] = [{ id: 'riders', label: 'Riders' }, { id: 'assessments', label: 'Assessments' }, ...(manager && can('GET /skills') ? [{ id: 'skills' as Tab, label: 'Skills' }] : [])];
   const { branch } = useBranch();
   return (
     <>
@@ -37,8 +37,7 @@ export function Progress() {
 }
 
 function RidersTab() {
-  const { user } = useAuth();
-  const role = user!.role as Role;
+  const { can } = useAuth();
   const { branchId } = useBranch();
   const act = useAct();
   const toast = useToast();
@@ -48,7 +47,7 @@ function RidersTab() {
   const [open, setOpen] = useState<string | null>(null);
   const list = useQuery<{ total: number; riders: Rider[] }>(branchId ? `/riders${qs({ branchId, q: q.trim(), status: 'active', limit: 50 })}` : null);
   const rows = (list.data?.riders ?? []).filter((r) => !level || r.level === level);
-  const manager = MANAGER_ROLES.includes(role);
+  const corrects = can('POST /riders/:/level');
 
   const assess = (r: Rider) => void act(async () => {
     try {
@@ -67,7 +66,7 @@ function RidersTab() {
 
   return (
     <Card flex>
-      <p className="sub" style={{ marginTop: 0 }}>A level changes only when an assessment is approved by a manager or owner other than the assessor. {manager ? 'To fix a mistake, use "Correct level" and say why.' : ''}</p>
+      <p className="sub" style={{ marginTop: 0 }}>A level changes only when an assessment is approved by a manager or owner other than the assessor. {corrects ? 'To fix a mistake, use "Correct level" and say why.' : ''}</p>
       <div className="filters">
         <input aria-label="Search riders" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Any level</option>{LEVELS.map((l) => <option key={l} value={l}>{label(l)}</option>)}</select>
@@ -77,8 +76,8 @@ function RidersTab() {
           { head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Level', cell: (r) => <Badge value={r.level} /> },
           { head: '', right: true, width: '1.6fr', cell: (r) => (
             <span className="actions">
-              {(role === ROLE.COACH || manager) && <Btn small kind="primary" onClick={() => assess(r)}>Assess</Btn>}
-              {manager && <Btn small onClick={() => setCorrect(r)}>Correct level</Btn>}
+              {can('POST /assessments') && <Btn small kind="primary" onClick={() => assess(r)}>Assess</Btn>}
+              {corrects && <Btn small onClick={() => setCorrect(r)}>Correct level</Btn>}
             </span>
           ) },
         ]} />
@@ -130,12 +129,13 @@ function AssessmentsTab() {
 }
 
 function SkillsTab() {
+  const { can } = useAuth();
   const { branchId } = useBranch();
   const [adding, setAdding] = useState(false);
   const [edit, setEdit] = useState<Skill | null>(null);
   const list = useQuery<{ skills: Skill[] }>(branchId ? `/skills${qs({ branchId, includeInactive: true })}` : null);
   return (
-    <Card flex title="Skills a rider must show to reach each level" actions={<Btn small kind="primary" onClick={() => setAdding(true)}>Add a skill</Btn>}>
+    <Card flex title="Skills a rider must show to reach each level" actions={can('POST /skills') ? <Btn small kind="primary" onClick={() => setAdding(true)}>Add a skill</Btn> : undefined}>
       <p className="sub" style={{ marginTop: 0 }}>A promotion to a level needs every skill listed for that level rated at 3 ("Competent") or better. If a level has no skills, the assessor's written notes are required instead.</p>
       <Load q={list}>{(d) => (
         <Table rowKey={(s) => s.id} rows={d.skills} empty="No skills yet." cols={[
@@ -143,7 +143,7 @@ function SkillsTab() {
           { head: 'Skill', cell: (s) => <span><b>{s.name}</b>{s.description && <><br /><span className="sub">{s.description}</span></>}</span>, width: '2fr' },
           { head: 'Status', cell: (s) => <Badge value={s.active ? 'active' : 'inactive'} /> },
           { head: '', right: true, cell: (s) => (
-            <Btn small onClick={() => setEdit(s)}>Edit</Btn>
+            can('PATCH /skills/:') ? <Btn small onClick={() => setEdit(s)}>Edit</Btn> : null
           ) },
         ]} />
       )}</Load>

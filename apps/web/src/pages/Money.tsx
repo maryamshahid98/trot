@@ -21,10 +21,14 @@ import { InvoicesTab } from './Invoices';
 interface Adj { id: string; kind: string; amountMinor: number; reason: string; approvedBy: string | null; createdAt?: string }
 type F = null | 'newPkg' | 'newRide' | { editPkg: PackageType } | { editRide: RideType } | { receipt: Receipt } | { ratesFor: RideType } | { paid: string };
 
+/** What the server must let a person read for each tab to be worth showing. */
+const TAB_NEEDS: Record<string, string> = { receipts: 'GET /receipts', invoices: 'GET /invoices', packages: 'GET /package-types', classes: 'GET /class-types', rides: 'GET /ride-types', unpaid: 'GET /bookings/money-due', refunds: 'GET /bookings/money-due' };
+
 export function Money() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { branchId, branch, currency } = useBranch();
   const manager = MANAGER_ROLES.includes(user!.role as Role);
+  const approves = can('POST /adjustments/:/approve');
   const [tab, setTab] = useState<'receipts' | 'invoices' | 'packages' | 'classes' | 'rides' | 'unpaid' | 'refunds'>('receipts');
   const [method, setMethod] = useState('');
   const [offset, setOffset] = useState(0);
@@ -37,7 +41,7 @@ export function Money() {
   const arenas = useArenas();
   const allRides = useQuery<{ rideTypes: RideType[] }>(branchId && tab === 'packages' ? `/ride-types${qs({ branchId })}` : null);
   const pkgLimits = (v: Values) => ({ rideTypeIds: v.rideTypeIds ?? [], arenaIds: v.arenaIds ?? [], levels: v.levels ?? [], fromTime: textOrNull(v.fromTime), toTime: textOrNull(v.toTime), family: v.family === true });
-  const rideRules = (v: Values) => ({ arenaId: textOrNull(v.arenaId), maxRiderWeightKg: numberOrNull(v.maxRiderWeightKg), bookUntilHours: numberOrNull(v.bookUntilHours), cancelHours: numberOrNull(v.cancelHours), activeFrom: textOrNull(v.activeFrom), activeTo: textOrNull(v.activeTo) });
+  const rideRules = (v: Values) => ({ trial: v.trial === true, arenaId: textOrNull(v.arenaId), maxRiderWeightKg: numberOrNull(v.maxRiderWeightKg), bookUntilHours: numberOrNull(v.bookUntilHours), cancelHours: numberOrNull(v.cancelHours), activeFrom: textOrNull(v.activeFrom), activeTo: textOrNull(v.activeTo) });
   const pkgFields = [
     { name: 'name', label: 'Name', type: 'text', required: true }, { name: 'classes', label: 'Number of classes', type: 'number', required: true, min: 1 }, { name: 'price', label: 'Price (SAR, VAT included)', type: 'money', required: true },
     { name: 'validDays', label: 'Valid for (days)', type: 'number', required: true, min: 1 }, { name: 'classFormats', label: 'Class types it covers', type: 'checks', options: opts(CLASS_FORMATS) },
@@ -53,16 +57,17 @@ export function Money() {
     { name: 'minLevel', label: 'Minimum level', type: 'select', options: opts(LEVELS), required: true }, { name: 'minAgeYears', label: 'Minimum age (years)', type: 'number', min: 0 },
     { name: 'arenaId', label: 'Usual route or location', type: 'select', options: arenas.options, blank: 'Chosen when scheduling' },
     { name: 'maxRiderWeightKg', label: 'Heaviest rider (kg)', type: 'number', min: 10 },
+    { name: 'trial', label: 'Trial ride: runs in any arena at that arena’s level, one per rider. Set the price to 0 to make it free.', type: 'checkbox' },
     { name: 'activeFrom', label: 'Offered from', type: 'date' }, { name: 'activeTo', label: 'Offered until', type: 'date' },
     { name: 'bookUntilHours', label: 'Booking closes (hours before)', type: 'number', min: 0 }, { name: 'cancelHours', label: 'Free cancellation (hours before)', type: 'number', min: 0, hint: 'Empty uses the club rule. Weather cancellations never cost the rider.' },
   ] as const;
-  const RIDE_KEYS = ['arenaId', 'maxRiderWeightKg', 'activeFrom', 'activeTo', 'bookUntilHours', 'cancelHours'] as const;
+  const RIDE_KEYS = ['trial', 'arenaId', 'maxRiderWeightKg', 'activeFrom', 'activeTo', 'bookUntilHours', 'cancelHours'] as const;
 
   return (
     <>
-      <PageHead title="Finance" sub={branch?.name} actions={manager && tab === 'packages' ? <Btn kind="primary" onClick={() => setF('newPkg')}>New package</Btn> : manager && tab === 'rides' ? <Btn kind="primary" onClick={() => setF('newRide')}>New ride type</Btn> : undefined} />
+      <PageHead title="Finance" sub={branch?.name} actions={can('POST /package-types') && tab === 'packages' ? <Btn kind="primary" onClick={() => setF('newPkg')}>New package</Btn> : can('POST /ride-types') && tab === 'rides' ? <Btn kind="primary" onClick={() => setF('newRide')}>New ride type</Btn> : undefined} />
       <div className="page">
-        <Tabs tabs={[{ id: 'receipts', label: 'Receipts' }, { id: 'invoices', label: 'Invoices' }, { id: 'packages', label: 'Packages' }, { id: 'classes', label: 'Class types' }, { id: 'rides', label: 'Ride types' }, { id: 'unpaid' as const, label: 'Outstanding payments' }, { id: 'refunds' as const, label: 'Pending refunds' }]} value={tab} onChange={setTab} />
+        <Tabs tabs={([{ id: 'receipts', label: 'Receipts' }, { id: 'invoices', label: 'Invoices' }, { id: 'packages', label: 'Packages' }, { id: 'classes', label: 'Class types' }, { id: 'rides', label: 'Ride types' }, { id: 'unpaid' as const, label: 'Outstanding payments' }, { id: 'refunds' as const, label: 'Pending refunds' }] as { id: typeof tab; label: string }[]).filter((t) => can(TAB_NEEDS[t.id]!))} value={tab} onChange={setTab} />
         {tab === 'receipts' && <Card flex>
           <div className="filters"><select aria-label="Method" value={method} onChange={(e) => { setMethod(e.target.value); setOffset(0); }}><option value="">Any method</option>{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{label(m)}</option>)}</select></div>
           <Load q={receipts}>{(d) => <>
@@ -70,9 +75,9 @@ export function Money() {
             <div className="actions" style={{ paddingTop: 12 }}><Btn small disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 25))}>‹ Previous</Btn><span className="sub">{d.total === 0 ? 0 : offset + 1}–{Math.min(offset + 25, d.total)} of {d.total}</span><Btn small disabled={offset + 25 >= d.total} onClick={() => setOffset(offset + 25)}>Next ›</Btn></div>
           </>}</Load></Card>}
         {tab === 'invoices' && <InvoicesTab />}
-        {tab === 'classes' && <ClassTypesTab manager={manager} />}
-        {tab === 'packages' && <Card flex><Load q={pkgs}>{(d) => <Table rowKey={(p) => p.id} rows={d.packageTypes} empty="No packages." cols={[{ head: 'Package', cell: (p) => <b>{p.name}</b> }, { head: 'Classes', cell: (p) => p.classes }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Valid days', cell: (p) => p.validDays }, { head: 'Covers', cell: (p) => [...p.classFormats.map(label), p.rideTypeIds.length ? `${p.rideTypeIds.length} ride type(s)` : null, p.family ? 'family' : null, p.arenaIds.length ? 'some arenas' : null, p.levels.length ? p.levels.map(label).join('/') : null, p.fromTime || p.toTime ? `${p.fromTime ?? ''}–${p.toTime ?? ''}` : null].filter(Boolean).join(', ') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => manager ? <Btn small onClick={() => setF({ editPkg: p })}>Edit</Btn> : null }]} />}</Load></Card>}
-        {tab === 'rides' && <Card flex><Load q={rides}>{(d) => <Table rowKey={(p) => p.id} rows={d.rideTypes} empty="No ride types." cols={[{ head: 'Ride', cell: (p) => <b>{p.name}</b> }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Minutes', cell: (p) => p.durationMinutes }, { head: 'Riders', cell: (p) => p.capacity }, { head: 'Level', cell: (p) => label(p.minLevel) }, { head: 'Min age', cell: (p) => p.minAgeYears ?? '' }, { head: 'Rules', cell: (p) => [p.maxRiderWeightKg ? `≤ ${p.maxRiderWeightKg} kg` : null, p.bookUntilHours !== null ? `closes ${p.bookUntilHours} h before` : null].filter(Boolean).join(', ') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => <span className="actions"><Btn small onClick={() => setF({ ratesFor: p })}>Rates</Btn>{manager ? <Btn small onClick={() => setF({ editRide: p })}>Edit</Btn> : null}</span> }]} />}</Load></Card>}
+        {tab === 'classes' && <ClassTypesTab manager={can('POST /class-types')} />}
+        {tab === 'packages' && <Card flex><Load q={pkgs}>{(d) => <Table rowKey={(p) => p.id} rows={d.packageTypes} empty="No packages." cols={[{ head: 'Package', cell: (p) => <b>{p.name}</b> }, { head: 'Classes', cell: (p) => p.classes }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Valid days', cell: (p) => p.validDays }, { head: 'Covers', cell: (p) => [...p.classFormats.map(label), p.rideTypeIds.length ? `${p.rideTypeIds.length} ride type(s)` : null, p.family ? 'family' : null, p.arenaIds.length ? 'some arenas' : null, p.levels.length ? p.levels.map(label).join('/') : null, p.fromTime || p.toTime ? `${p.fromTime ?? ''}–${p.toTime ?? ''}` : null].filter(Boolean).join(', ') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => can('PATCH /package-types/:') ? <Btn small onClick={() => setF({ editPkg: p })}>Edit</Btn> : null }]} />}</Load></Card>}
+        {tab === 'rides' && <Card flex><Load q={rides}>{(d) => <Table rowKey={(p) => p.id} rows={d.rideTypes} empty="No ride types." cols={[{ head: 'Ride', cell: (p) => <b>{p.name}</b> }, { head: 'Price', cell: (p) => money(p.priceMinor, currency) }, { head: 'Minutes', cell: (p) => p.durationMinutes }, { head: 'Riders', cell: (p) => p.capacity }, { head: 'Level', cell: (p) => label(p.minLevel) }, { head: 'Min age', cell: (p) => p.minAgeYears ?? '' }, { head: 'Rules', cell: (p) => [p.maxRiderWeightKg ? `≤ ${p.maxRiderWeightKg} kg` : null, p.bookUntilHours !== null ? `closes ${p.bookUntilHours} h before` : null].filter(Boolean).join(', ') }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => <span className="actions"><Btn small onClick={() => setF({ ratesFor: p })}>Rates</Btn>{can('PATCH /ride-types/:') ? <Btn small onClick={() => setF({ editRide: p })}>Edit</Btn> : null}</span> }]} />}</Load></Card>}
         {(tab === 'unpaid' || tab === 'refunds') && <MoneyDue view={tab} branchId={branchId} currency={currency} />}
       </div>
 
@@ -80,8 +85,8 @@ export function Money() {
       {typeof f === 'object' && f && 'editPkg' in f && <FormDialog title={`Edit ${f.editPkg.name}`} onClose={() => setF(null)} onDone={reload} initial={{ ...asValues(f.editPkg, ['rideTypeIds', 'arenaIds', 'levels', 'fromTime', 'toTime', 'family']), name: f.editPkg.name, classes: String(f.editPkg.classes), price: fromMinor(f.editPkg.priceMinor), validDays: String(f.editPkg.validDays), classFormats: f.editPkg.classFormats, active: f.editPkg.active }} fields={[...pkgFields, { name: 'active', label: 'On sale', type: 'checkbox' } as const]} onSubmit={(v) => api('PATCH', `/package-types/${f.editPkg.id}`, { name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), validDays: Number(v.validDays), classFormats: v.classFormats, active: v.active === true, ...pkgLimits(v) })} />}
       {f === 'newRide' && <FormDialog title="New ride type" onClose={() => setF(null)} onDone={reload} initial={{ minLevel: LEVELS[0] }} fields={[...rideFields]} onSubmit={(v) => post('/ride-types', { branchId, name: v.name, ...(v.description ? { description: v.description } : {}), priceMinor: toMinor(String(v.price)), durationMinutes: Number(v.durationMinutes), capacity: Number(v.capacity), minLevel: v.minLevel, ...(v.minAgeYears ? { minAgeYears: Number(v.minAgeYears) } : {}), ...rideRules(v) })} />}
       {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} initial={{ ...asValues(f.editRide, RIDE_KEYS), name: f.editRide.name, description: f.editRide.description ?? '', price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), capacity: String(f.editRide.capacity), minLevel: f.editRide.minLevel, minAgeYears: f.editRide.minAgeYears === null ? '' : String(f.editRide.minAgeYears), active: f.editRide.active }} fields={[...rideFields, { name: 'active', label: 'Available to schedule', type: 'checkbox' } as const]} onSubmit={(v) => api('PATCH', `/ride-types/${f.editRide.id}`, { name: v.name, description: v.description || null, priceMinor: toMinor(String(v.price)), durationMinutes: Number(v.durationMinutes), capacity: Number(v.capacity), minLevel: v.minLevel, minAgeYears: v.minAgeYears ? Number(v.minAgeYears) : null, active: v.active === true, ...rideRules(v) })} />}
-      {typeof f === 'object' && f && 'ratesFor' in f && <RatesDialog ride={f.ratesFor} manager={manager} onClose={() => setF(null)} onChanged={rides.reload} />}
-      {typeof f === 'object' && f && 'receipt' in f && <ReceiptDialog r={f.receipt} manager={manager} onClose={() => setF(null)} />}
+      {typeof f === 'object' && f && 'ratesFor' in f && <RatesDialog ride={f.ratesFor} manager={can('POST /ride-types/:/rates')} onClose={() => setF(null)} onChanged={rides.reload} />}
+      {typeof f === 'object' && f && 'receipt' in f && <ReceiptDialog r={f.receipt} manager={manager || approves} onClose={() => setF(null)} />}
       {typeof f === 'object' && f && 'paid' in f && <PaidReceipt id={f.paid} onClose={() => setF(null)} />}
     </>
   );
@@ -90,13 +95,14 @@ export function Money() {
 function ReceiptDialog({ r, manager, onClose }: { r: Receipt; manager: boolean; onClose: () => void }) {
   const { currency } = useBranch();
   const [adding, setAdding] = useState(false);
+  const { can } = useAuth();
   const act = useAct();
   const q = useQuery<Receipt & { adjustments: Adj[] }>(`/receipts/${r.id}`);
   return (
     <Modal title={`Receipt ${r.number}`} onClose={onClose}>
       <Load q={q}>{(d) => <ReceiptSheet r={d} />}</Load>
-      <Card title="Refunds and corrections" actions={<Btn small kind="primary" onClick={() => setAdding(true)}>Add</Btn>}>
-        <Load q={q}>{(d) => <Table rowKey={(a) => a.id} rows={d.adjustments} empty="None." cols={[{ head: 'Kind', cell: (a) => label(a.kind) }, { head: 'Amount', cell: (a) => money(a.amountMinor, currency) }, { head: 'Reason', cell: (a) => a.reason }, { head: 'Status', cell: (a) => <Badge value={a.approvedBy ? 'approved' : 'awaiting_approval'} /> }, { head: '', right: true, cell: (a) => (manager && !a.approvedBy ? <Btn small kind="primary" onClick={() => void act(() => post(`/adjustments/${a.id}/approve`), 'Approved').then((ok) => ok && q.reload())}>Approve</Btn> : null) }]} />}</Load>
+      <Card title="Refunds and corrections" actions={can('POST /receipts/:/adjustments') ? <Btn small kind="primary" onClick={() => setAdding(true)}>Add</Btn> : undefined}>
+        <Load q={q}>{(d) => <Table rowKey={(a) => a.id} rows={d.adjustments} empty="None." cols={[{ head: 'Kind', cell: (a) => label(a.kind) }, { head: 'Amount', cell: (a) => money(a.amountMinor, currency) }, { head: 'Reason', cell: (a) => a.reason }, { head: 'Status', cell: (a) => <Badge value={a.approvedBy ? 'approved' : 'awaiting_approval'} /> }, { head: '', right: true, cell: (a) => (can('POST /adjustments/:/approve') && !a.approvedBy ? <Btn small kind="primary" onClick={() => void act(() => post(`/adjustments/${a.id}/approve`), 'Approved').then((ok) => ok && q.reload())}>Approve</Btn> : null) }]} />}</Load>
       </Card>
       {adding && <FormDialog title="Refund or correction" onClose={() => setAdding(false)} onDone={() => { setAdding(false); q.reload(); }} initial={{ kind: ADJUSTMENT_KINDS[0] }} fields={[{ name: 'kind', label: 'Kind', type: 'select', required: true, options: opts(ADJUSTMENT_KINDS) }, { name: 'amount', label: 'Amount (SAR)', type: 'money', required: true, hint: manager ? undefined : 'Above the manager limit, a manager must approve it.' }, { name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/receipts/${r.id}/adjustments`, { kind: v.kind, amountMinor: toMinor(String(v.amount)), reason: v.reason })} />}
     </Modal>

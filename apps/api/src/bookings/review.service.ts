@@ -1,3 +1,4 @@
+import { isFreeTrial } from '@trot/domain';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/decorators.ts';
 import { writeAudit } from '../common/audit.ts';
@@ -79,13 +80,14 @@ export class ReviewService {
           if (pk.problems.length) throw cannotBook(pk.problems);
           await c.query(`INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) VALUES ($1,-1,$2,$3,$4,$5)`, [b.packageId, LEDGER_REASON.USE, `use:${id}`, id, user.id]);
         }
-        const status = withPackage ? BOOKING_STATUS.CONFIRMED : BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
+        const settled = withPackage || isFreeTrial(occ); // nothing left to pay
+        const status = settled ? BOOKING_STATUS.CONFIRMED : BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
         // The family is not at the desk, so the place is kept for a day to pay (or to the session, if they chose that).
-        const hold = withPackage ? null : new Date(b.payAtSession ? occ.endsAt : reviewDeadline(now, occ.startsAt)).toISOString();
+        const hold = settled ? null : new Date(b.payAtSession ? occ.endsAt : reviewDeadline(now, occ.startsAt)).toISOString();
         await c.query(`UPDATE bookings SET status = $2, in_review = false, hold_expires_at = $3 WHERE id = $1`, [id, status, hold]);
         if (!withPackage) await ensureBookingInvoice(c, id, user.id);
         await queueForRider(c, b.riderId, {
-          event: withPackage ? 'booking.confirmed' : 'booking.approved', branchId: occ.branchId, occurrenceId: occ.id,
+          event: settled ? 'booking.confirmed' : 'booking.approved', branchId: occ.branchId, occurrenceId: occ.id,
           dedupeKey: `booking:${id}:approved`, data: { amountMinor: occ.priceMinor, payBy: hold, payAtSession: b.payAtSession },
         });
         await writeAudit(c, user, occ.branchId, AUDIT.BOOKING_REVIEW_APPROVE, ENTITY.BOOKING, id, {});

@@ -1,3 +1,4 @@
+import { useAuth } from '../auth/AuthContext';
 import { useState } from 'react';
 import { api } from '../api/client';
 import { useBranch } from '../lib/branch';
@@ -12,6 +13,7 @@ interface Template { event: string; kind: 'essential' | 'reminder'; subject: str
 /** The club's own wording for each message. Without it the built-in wording is sent. */
 export function TemplatesTab() {
   const { branchId } = useBranch();
+  const { can } = useAuth();
   const q = useQuery<{ placeholders: string[]; templates: Template[] }>(branchId ? `/notifications/templates${qs({ branchId })}` : null);
   const [edit, setEdit] = useState<Template | null>(null);
   return (
@@ -19,7 +21,7 @@ export function TemplatesTab() {
       <Load q={q}>{(d) => <>
         <Table rowKey={(t) => t.event} rows={d.templates} cols={[
           { head: 'Message', cell: (t) => <b>{label(t.event.replace(/\./g, '_'))}</b> }, { head: 'Sent', cell: (t) => (t.kind === 'essential' ? 'Always' : 'Only if the person accepts reminders') },
-          { head: 'Wording', cell: (t) => t.subject ?? 'Built-in', width: '2fr' }, { head: '', right: true, cell: (t) => <Btn small onClick={() => setEdit(t)}>Edit</Btn> },
+          { head: 'Wording', cell: (t) => t.subject ?? 'Built-in', width: '2fr' }, { head: '', right: true, cell: (t) => (can('PUT /notifications/templates') ? <Btn small onClick={() => setEdit(t)}>Edit</Btn> : null) },
         ]} />
         {edit && <FormDialog wide title={`Wording: ${label(edit.event.replace(/\./g, '_'))}`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); q.reload(); }} initial={asValues(edit, ['subject', 'body'])}
           fields={[{ name: 'subject', label: 'Subject', type: 'text', hint: `You can use ${d.placeholders.map((p) => `{${p}}`).join(' ')}` }, { name: 'body', label: 'Message', type: 'textarea', hint: 'Leave both empty to use the built-in wording.' }]}

@@ -4,6 +4,7 @@ import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import { ClassTypesService } from './class-types.service.ts';
 import { RidesService } from './rides.service.ts';
+import { GenerateService } from './generate.service.ts';
 
 const MANAGERS = [ROLE.MANAGER, ROLE.OWNER] as const;
 const SCHEDULERS = [ROLE.RECEPTION, ROLE.MANAGER, ROLE.OWNER] as const;
@@ -12,7 +13,7 @@ const READERS = [ROLE.CUSTOMER, ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, RO
 
 @Controller()
 export class RidesController {
-  constructor(@Inject(RidesService) private readonly svc: RidesService, @Inject(ClassTypesService) private readonly catalogue: ClassTypesService) {}
+  constructor(@Inject(GenerateService) private readonly generator: GenerateService, @Inject(RidesService) private readonly svc: RidesService, @Inject(ClassTypesService) private readonly catalogue: ClassTypesService) {}
 
   // ----- the ride catalogue -----
   @Get('ride-types') @Roles(...READERS)
@@ -43,6 +44,14 @@ export class RidesController {
 
   @Patch('class-types/:id') @Roles(...MANAGERS)
   changeClassType(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.catalogue.update(id, body, user); }
+
+  /** Fills an arena or route with classes and rides for a range of dates. */
+  @Post('schedule/generate') @Roles(...SCHEDULERS)
+  generate(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.generator.generate(b, u); }
+
+  /** One session at a chosen time, with a horse. */
+  @Post('schedule/session') @Roles(...SCHEDULERS)
+  session(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.generator.one(b, u); }
 
   @Post('rides') @Roles(...SCHEDULERS)
   schedule(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.svc.schedule(b, u); }

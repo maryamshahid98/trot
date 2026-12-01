@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { BOOKING_STATUS, CANCEL_CAUSES, CANCEL_CAUSES_CLASS, FRONT_DESK, MANAGER_ROLES, OFFICE_METHODS, PAY_WITH, ROLE, RUNNER_ROLES, OCCURRENCE_STATUS } from '../constants';
+import { BOOKING_STATUS, CANCEL_CAUSES, CANCEL_CAUSES_CLASS, MANAGER_ROLES, OFFICE_METHODS, PAY_WITH, ROLE, OCCURRENCE_STATUS } from '../constants';
 import type { Role } from '../constants';
 import { useBranch } from '../lib/branch';
 import { fmtDateTime, fmtTime, fromMinor, label, money, toMinor } from '../lib/format';
@@ -33,18 +33,17 @@ const CHECK_IN_EARLY_MS = 60 * 60_000;
 const SOURCE_LABEL: Record<string, string> = { walk_in: 'Walk-in', staff_portal: 'Front desk', customer_app: 'App', imported: 'Imported' };
 
 export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onClose: () => void; onChanged: () => void }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const role = user!.role as Role;
   const act = useAct();
   const toast = useToast();
-  const front = FRONT_DESK.includes(role);
   const manager = MANAGER_ROLES.includes(role);
-  const runner = RUNNER_ROLES.includes(role);
-  const horseTeam = front || role === ROLE.COACH || role === ROLE.STABLE_HAND;
-  const [tab, setTab] = useState<'riders' | 'horses'>(runner ? 'riders' : 'horses');
+  const seesRiders = can('GET /bookings');
+  const seesHorses = can('GET /schedule/:/horses');
+  const [tab, setTab] = useState<'riders' | 'horses'>(seesRiders ? 'riders' : 'horses');
   const [dlg, setDlg] = useState<Dialog>(null);
-  const roster = useQuery<Roster>(runner ? `/bookings${qs({ occurrenceId: occ.id })}` : null);
-  const horses = useQuery<{ assignments: Assignment[] }>(tab === 'horses' ? `/schedule/${occ.id}/horses` : null);
+  const roster = useQuery<Roster>(seesRiders ? `/bookings${qs({ occurrenceId: occ.id })}` : null);
+  const horses = useQuery<{ assignments: Assignment[] }>(tab === 'horses' && seesHorses ? `/schedule/${occ.id}/horses` : null);
   // Horses can be assigned to a draft too: some rides need them before they can be published.
   const draft = occ.status === OCCURRENCE_STATUS.DRAFT;
   const open = occ.status === OCCURRENCE_STATUS.PUBLISHED || occ.status === OCCURRENCE_STATUS.IN_PROGRESS;
@@ -69,14 +68,14 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
     const owes = (pending && !b.inReview) || (b.owedMinor !== null && b.status !== BOOKING_STATUS.CANCELLED);
     return (
       <span className="actions">
-        {owes && front && <Btn small kind="primary" onClick={() => setDlg({ kind: 'pay', b })}>Take payment</Btn>}
-        {pending && !b.inReview && manager && <Btn small onClick={() => setDlg({ kind: 'unpaid', b })}>Confirm unpaid</Btn>}
-        {b.status === BOOKING_STATUS.CONFIRMED && runner && open && checkInOpen && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/check-in`), 'Checked in').then((ok) => ok && refresh())}>Check in</Btn>}
-        {(b.status === BOOKING_STATUS.CONFIRMED || pending) && runner && open && started && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/no-show`), 'Marked no-show').then((ok) => ok && refresh())}>No-show</Btn>}
-        {runner && mine && started && b.status !== BOOKING_STATUS.CANCELLED && <Btn small onClick={() => setDlg({ kind: 'record', b })}>Lesson record</Btn>}
+        {owes && can('POST /bookings/:/payment') && <Btn small kind="primary" onClick={() => setDlg({ kind: 'pay', b })}>Take payment</Btn>}
+        {pending && !b.inReview && manager && can('POST /bookings/:/confirm-unpaid') && <Btn small onClick={() => setDlg({ kind: 'unpaid', b })}>Confirm unpaid</Btn>}
+        {b.status === BOOKING_STATUS.CONFIRMED && can('POST /bookings/:/check-in') && open && checkInOpen && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/check-in`), 'Checked in').then((ok) => ok && refresh())}>Check in</Btn>}
+        {(b.status === BOOKING_STATUS.CONFIRMED || pending) && can('POST /bookings/:/no-show') && open && started && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/no-show`), 'Marked no-show').then((ok) => ok && refresh())}>No-show</Btn>}
+        {can('PUT /bookings/:/record') && mine && started && b.status !== BOOKING_STATUS.CANCELLED && <Btn small onClick={() => setDlg({ kind: 'record', b })}>Lesson record</Btn>}
         <Btn small onClick={() => setDlg({ kind: 'pass', b })}>Pass</Btn>
-        {(pending || b.status === BOOKING_STATUS.CONFIRMED) && front && !started && <Btn small onClick={() => setDlg({ kind: 'move', b })}>Reschedule</Btn>}
-        {(pending || b.status === BOOKING_STATUS.CONFIRMED) && front && <Btn small kind="danger" onClick={() => setDlg({ kind: 'cancelBooking', b })}>Cancel</Btn>}
+        {(pending || b.status === BOOKING_STATUS.CONFIRMED) && can('POST /bookings/:/reschedule') && !started && <Btn small onClick={() => setDlg({ kind: 'move', b })}>Reschedule</Btn>}
+        {(pending || b.status === BOOKING_STATUS.CONFIRMED) && can('POST /bookings/:/cancel') && <Btn small kind="danger" onClick={() => setDlg({ kind: 'cancelBooking', b })}>Cancel</Btn>}
       </span>
     );
   };
@@ -92,18 +91,18 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
       <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {money(occ.priceMinor)} · {Math.max(0, onOffer - taken)} of {onOffer} places free · <Badge value={occ.status} /></p>
       {draft && <p className="note">This is a draft. Riders cannot be booked until it is published.</p>}
       <div className="actions" style={{ padding: '8px 0 12px' }}>
-        {runner && <Tabs tabs={[{ id: 'riders', label: 'Riders' }, { id: 'horses', label: 'Horses' }]} value={tab} onChange={setTab} />}
+        {seesRiders && seesHorses && <Tabs tabs={[{ id: 'riders', label: 'Riders' }, { id: 'horses', label: 'Horses' }]} value={tab} onChange={setTab} />}
         <span style={{ flex: 1 }} />
-        {front && draft && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'publish' })}>Publish</Btn>}
-        {front && (draft || occ.status === OCCURRENCE_STATUS.PUBLISHED) && !started && <Btn onClick={() => setDlg({ kind: 'edit' })}>Change time, place or coach</Btn>}
-        {front && open && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'addBooking' })}>Add rider</Btn>}
-        {front && open && !started && (roster.data?.waitlist.length ?? 0) > 0 && <Btn onClick={offerPlaces}>Offer free places</Btn>}
-        {runner && mine && open && started && <Btn onClick={() => setDlg({ kind: 'complete' })}>Finish {noun}</Btn>}
-        {manager && (open || draft) && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelClass' })}>Cancel {noun}</Btn>}
-        {manager && open && occ.seriesId && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelSeries' })}>Cancel series</Btn>}
+        {can('POST /schedule/:/publish') && draft && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'publish' })}>Publish</Btn>}
+        {can('PATCH /schedule/:') && (draft || occ.status === OCCURRENCE_STATUS.PUBLISHED) && !started && <Btn onClick={() => setDlg({ kind: 'edit' })}>Change time, place or coach</Btn>}
+        {can('POST /bookings') && open && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'addBooking' })}>Add rider</Btn>}
+        {can('POST /schedule/:/waitlist/refresh') && open && !started && (roster.data?.waitlist.length ?? 0) > 0 && <Btn onClick={offerPlaces}>Offer free places</Btn>}
+        {can('POST /schedule/:/complete') && mine && open && started && <Btn onClick={() => setDlg({ kind: 'complete' })}>Finish {noun}</Btn>}
+        {can('POST /schedule/:/cancel') && (open || draft) && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelClass' })}>Cancel {noun}</Btn>}
+        {can('POST /schedule/series/:/cancel') && open && occ.seriesId && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelSeries' })}>Cancel series</Btn>}
       </div>
 
-      {tab === 'riders' && runner && (
+      {tab === 'riders' && seesRiders && (
         <Load q={roster}>{(r) => (
           <>
             <Card title={`Booked ${r.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED).length} of ${onOffer}`}>
@@ -120,12 +119,12 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
                 <Table rowKey={(w) => w.id} rows={r.waitlist.map((w, i) => ({ ...w, position: i + 1 }))} cols={[
                   { head: 'Place', cell: (w) => w.position, width: '0.4fr' }, { head: 'Rider', cell: (w) => <b>{w.riderName}</b> }, { head: 'Status', cell: (w) => <Badge value={w.status} /> },
                   { head: 'Offer ends', cell: (w) => (w.offerExpiresAt ? fmtDateTime(w.offerExpiresAt) : '') },
-                  { head: '', right: true, width: '1.8fr', cell: (w) => front ? (
+                  { head: '', right: true, width: '1.8fr', cell: (w) => (
                     <span className="actions">
-                      {w.status === 'offered' && <Btn small kind="primary" onClick={() => setDlg({ kind: 'accept', w })}>Accept offer</Btn>}
-                      <Btn small kind="danger" onClick={() => setDlg({ kind: 'dropWait', w })}>{w.status === 'offered' ? 'Decline' : 'Remove'}</Btn>
+                      {w.status === 'offered' && can('POST /waitlist/:/accept') && <Btn small kind="primary" onClick={() => setDlg({ kind: 'accept', w })}>Accept offer</Btn>}
+                      {can('POST /waitlist/:/leave') && <Btn small kind="danger" onClick={() => setDlg({ kind: 'dropWait', w })}>{w.status === 'offered' ? 'Decline' : 'Remove'}</Btn>}
                     </span>
-                  ) : null },
+                  ) },
                 ]} />
               </Card>
             )}
@@ -133,13 +132,13 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
         )}</Load>
       )}
 
-      {tab === 'horses' && (
-        <Card title={`Horses for this ${noun}`} actions={horseTeam && mine && (open || draft) ? <Btn small kind="primary" onClick={() => setDlg({ kind: 'assign' })}>Assign horse</Btn> : undefined}>
+      {tab === 'horses' && seesHorses && (
+        <Card title={`Horses for this ${noun}`} actions={can('POST /schedule/:/horses') && mine && (open || draft) ? <Btn small kind="primary" onClick={() => setDlg({ kind: 'assign' })}>Assign horse</Btn> : undefined}>
           <Load q={horses}>{(h) => (
             <Table rowKey={(a) => a.id} rows={h.assignments} empty="No horses assigned yet." cols={[
               { head: 'Horse', cell: (a) => <b>{a.horseName}</b> }, { head: 'Rider', cell: (a) => a.riderName ?? `Whole ${noun}` },
               { head: 'Horse status', cell: (a) => <Badge value={a.horseStatus} /> },
-              { head: '', cell: (a) => (horseTeam && mine) ? <Btn small kind="danger" onClick={() => setDlg({ kind: 'unassign', a })}>Remove</Btn> : null, right: true, width: '0.8fr' },
+              { head: '', cell: (a) => (can('DELETE /schedule/:/horses/:') && mine) ? <Btn small kind="danger" onClick={() => setDlg({ kind: 'unassign', a })}>Remove</Btn> : null, right: true, width: '0.8fr' },
             ]} />
           )}</Load>
         </Card>

@@ -31,7 +31,8 @@ export class SignupService {
   /** What the sign-in screen may offer. Public. */
   async options() {
     const branches = (await this.db.query(`SELECT id, name FROM branches ORDER BY name`)).rows as { id: string; name: string }[];
-    return { googleClientId: this.config.auth.google.clientId, branches };
+    const selfSignup = this.config.auth.customerSelfService;
+    return { googleClientId: selfSignup ? this.config.auth.google.clientId : null, selfSignup, branches };
   }
 
   private async createCustomer(c: pg.PoolClient, p: { fullName: string; email: string | null; phone: string | null; branchId?: string; via: string }): Promise<void> {
@@ -51,6 +52,7 @@ export class SignupService {
    * The answer is always the same, so nobody can find out which addresses have accounts.
    */
   async register(b: { fullName: string; email?: string; phone?: string; branchId?: string }) {
+    if (!this.config.auth.customerSelfService) throw new NotFoundException('Ask the club to add you: there is no signing up online.');
     const identifier = (b.email ?? b.phone) as string;
     await this.db.tx(async (c) => {
       // Two requests for the same address are handled one after the other.
@@ -64,7 +66,7 @@ export class SignupService {
   /** Signs a customer in with the ID token Google gave the browser. Staff always use their password. */
   async google(b: { credential: string; branchId?: string }, userAgent?: string) {
     const { clientId } = this.config.auth.google;
-    if (!clientId) throw new NotFoundException('Google sign-in is not set up.');
+    if (!clientId || !this.config.auth.customerSelfService) throw new NotFoundException('Google sign-in is not set up.');
     let claims: Record<string, unknown>;
     try {
       claims = (await jwtVerify(b.credential, this.googleKeys, { issuer: GOOGLE_ISSUERS, audience: clientId, algorithms: ['RS256'], requiredClaims: ['exp'] })).payload;
