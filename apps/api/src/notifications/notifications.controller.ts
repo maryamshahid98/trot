@@ -1,8 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Module, Param, Post, Put, Query } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { CurrentUser, Roles } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import { NotificationsService } from './notifications.service.ts';
+import { SendNowInterceptor } from './send-now.interceptor.ts';
 
 const MANAGERS = [ROLE.MANAGER, ROLE.OWNER] as const;
 
@@ -41,5 +43,5 @@ export class NotificationsController {
   retry(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.retry(id, u); }
 }
 
-@Module({ controllers: [NotificationsController], providers: [NotificationsService], exports: [NotificationsService] })
+@Module({ controllers: [NotificationsController], providers: [NotificationsService, { provide: APP_INTERCEPTOR, useClass: SendNowInterceptor }], exports: [NotificationsService] })
 export class NotificationsModule {}

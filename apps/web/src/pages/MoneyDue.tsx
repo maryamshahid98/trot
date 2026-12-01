@@ -1,0 +1,64 @@
+import { useState } from 'react';
+import { post } from '../api/client';
+import { tr } from '../i18n';
+import { fmtDateTime, fromMinor, label, money, toMinor } from '../lib/format';
+import { qs, useQuery } from '../lib/useApi';
+import { Badge, Btn, Card, Load, Table } from '../ui/kit';
+import { FormDialog } from '../ui/FormDialog';
+import { PaidReceipt, TakePayment } from './ClassDialog';
+
+interface Owed { bookingId: string; riderName: string; title: string; startsAt: string; priceMinor: number; status: string; payAtSession: boolean; holdExpiresAt: string | null; seriesId: string | null }
+interface Refund { bookingId: string; riderName: string; title: string; startsAt: string; cause: string | null; late: boolean; paidMinor: number; returnedMinor: number; dueMinor: number; receiptId: string; receiptNumber: string }
+interface Due { unpaid: Owed[]; unpaidMinor: number; refunds: Refund[]; refundMinor: number }
+
+/** The desk's two money lists: what to collect, and what may have to be given back. */
+export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refunds'; branchId: string | null; currency: string }) {
+  const q = useQuery<Due>(branchId ? `/bookings/money-due${qs({ branchId })}` : null);
+  const [pay, setPay] = useState<Owed | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [refund, setRefund] = useState<Refund | null>(null);
+  const [keep, setKeep] = useState<Refund | null>(null);
+  const done = () => { setRefund(null); setKeep(null); q.reload(); };
+
+  const when = (x: Owed) => (x.status !== 'pending_office_payment' ? 'Now: already let in or marked absent' : x.payAtSession ? 'When the rider arrives' : x.holdExpiresAt ? `By ${fmtDateTime(x.holdExpiresAt)}` : '');
+
+  return (
+    <Card flex title={view === 'unpaid' ? 'Unpaid bookings' : 'Refunds to decide'}>
+      <Load q={q}>{(d) => view === 'unpaid' ? (
+        <>
+          <p>{tr('Still to collect')}: <b>{money(d.unpaidMinor, currency)}</b></p>
+          <Table rowKey={(x) => x.bookingId} rows={d.unpaid} empty="Nothing is waiting to be paid." cols={[
+            { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Class or ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
+            { head: 'Amount', cell: (x) => money(x.priceMinor, currency) }, { head: 'Status', cell: (x) => <Badge value={x.status} /> }, { head: 'Pay', cell: when, width: '1.3fr' },
+            { head: '', right: true, cell: (x) => <Btn small kind="primary" onClick={() => setPay(x)}>Take payment</Btn> },
+          ]} />
+        </>
+      ) : (
+        <>
+          <p>{tr('Paid for cancelled bookings and not yet returned')}: <b>{money(d.refundMinor, currency)}</b></p>
+          <Table rowKey={(x) => x.bookingId} rows={d.refunds} empty="No refunds are waiting." cols={[
+            { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Class or ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
+            { head: 'Cancelled', cell: (x) => <span>{x.cause === 'customer' ? 'By the family' : label(x.cause)}{x.late && <><br /><Badge value="Late" /></>}</span> },
+            { head: 'Receipt', cell: (x) => x.receiptNumber }, { head: 'To decide', cell: (x) => <span><b>{money(x.dueMinor, currency)}</b>{x.returnedMinor > 0 && <><br /><span className="sub">{money(x.returnedMinor, currency)} returned</span></>}</span> },
+            { head: '', right: true, width: '1.8fr', cell: (x) => <span className="actions"><Btn small kind="primary" onClick={() => setRefund(x)}>Refund or credit</Btn><Btn small onClick={() => setKeep(x)}>No refund</Btn></span> },
+          ]} />
+        </>
+      )}</Load>
+      {pay && <TakePayment b={{ id: pay.bookingId, riderName: pay.riderName, seriesId: pay.seriesId }} amountMinor={pay.priceMinor} onClose={() => setPay(null)} onPaid={(id) => { setPay(null); setReceipt(id); q.reload(); }} />}
+      {receipt && <PaidReceipt id={receipt} onClose={() => setReceipt(null)} />}
+      {refund && (
+        <FormDialog title={`Refund: ${refund.riderName}`} submit="Record it" onClose={() => setRefund(null)} onDone={done} initial={{ kind: 'refund', amount: fromMinor(refund.dueMinor), reason: 'Booking cancelled' }}
+          fields={[
+            { name: 'kind', label: 'What happens to the money', type: 'select', required: true, options: [{ value: 'refund', label: 'Refund it' }, { value: 'credit', label: 'Keep as account credit' }] },
+            { name: 'amount', label: 'Amount (SAR)', type: 'money', required: true, hint: 'Hand the money back at the desk, then record it here.' },
+            { name: 'reason', label: 'Reason', type: 'text', required: true },
+          ]}
+          onSubmit={(v) => post(`/receipts/${refund.receiptId}/adjustments`, { kind: v.kind, amountMinor: toMinor(String(v.amount)), reason: v.reason })} />
+      )}
+      {keep && (
+        <FormDialog title={`No refund: ${keep.riderName}`} submit="Record no refund" onClose={() => setKeep(null)} onDone={done}
+          fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For example: cancelled late, under the club rules.' }]} onSubmit={(v) => post(`/bookings/${keep.bookingId}/no-refund`, { reason: v.reason })} />
+      )}
+    </Card>
+  );
+}

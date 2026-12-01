@@ -167,7 +167,7 @@ export class RidesService {
       if (b.capacity !== undefined && b.capacity > t.capacity) {
         throw new UnprocessableEntityException(problem(`This ride type takes at most ${t.capacity} riders.`, RIDE_PROBLEM.CAPACITY_OVER_TYPE, 'capacity'));
       }
-      // Horses are assigned to a ride that exists, so a ride that needs them starts as a draft (RIDE-003).
+      // Every ride needs a horse, and horses are assigned to a ride that exists, so it starts as a draft (RIDE-003).
       if (t.horseRequired && b.status === OCCURRENCE_STATUS.PUBLISHED) {
         throw new UnprocessableEntityException(problem('Save this ride as a draft, assign its horses, then publish it.', 'HORSE_REQUIRED', 'status'));
       }

@@ -7,12 +7,20 @@ import { PATH, SIGNIN_PHOTO } from '../constants';
 import { t, tr } from '../i18n';
 import { LanguageButton } from '../ui/LanguageButton';
 import { ForgotPassword } from './ForgotPassword';
+import { SignUp } from './SignUp';
+import type { SignInOptions } from './SignUp';
+import { useQuery } from '../lib/useApi';
+import { GoogleButton } from '../ui/GoogleButton';
 import { Logo } from '../ui/Logo';
 
 const TOO_MANY = 429;
 
 export function Login() {
-  const { user, signIn, signInWithCode } = useAuth();
+  const { user, signIn, signInWithGoogle, signInWithCode } = useAuth();
+  const options = useQuery<SignInOptions>('/auth/options');
+  const [signingUp, setSigningUp] = useState(false);
+  // Google's token, held while a new customer of a club with several branches chooses one.
+  const [needsBranch, setNeedsBranch] = useState<string | null>(null);
   // Set when the password was right and a code from the authenticator app is still needed.
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -46,6 +54,17 @@ export function Login() {
     }
   }
 
+  async function google(credential: string, branchId?: string) {
+    setError(null);
+    try {
+      setMfaToken(await signInWithGoogle(credential, branchId));
+      setNeedsBranch(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.problems.some((p) => p.field === 'branchId')) setNeedsBranch(credential);
+      else setError(err instanceof ApiError ? err.message : t.login.offline);
+    }
+  }
+
   async function submitCode(e: FormEvent) {
     e.preventDefault();
     if (!mfaToken) return;
@@ -65,6 +84,8 @@ export function Login() {
   }
 
   if (forgot) return <ForgotPassword identifier={identifier} onBack={(message) => { setForgot(false); setNotice(message ?? null); setPassword(''); setError(null); }} />;
+
+  if (signingUp) return <SignUp options={options.data} onBack={(message, who) => { setSigningUp(false); setNotice(message ?? null); if (who) setIdentifier(who); setPassword(''); setError(null); }} />;
 
   if (mfaToken) {
     return (
@@ -105,6 +126,17 @@ export function Login() {
         {notice && <div className="note" role="status">{notice}</div>}
         <button className="btn" type="submit" disabled={busy || !identifier || !password}>{busy ? t.login.working : t.login.submit}</button>
         <button type="button" className="btn2 small" onClick={() => { setForgot(true); setNotice(null); }}>{tr('Forgot password')}</button>
+        <button type="button" className="btn2 small" onClick={() => { setSigningUp(true); setNotice(null); }}>{tr('New rider or parent? Create an account')}</button>
+        {needsBranch && (
+          <div className="field">
+            <label htmlFor="gbranch">{tr('Welcome. Which branch will you ride at?')}</label>
+            <select id="gbranch" value="" onChange={(e) => e.target.value && void google(needsBranch, e.target.value)}>
+              <option value="">{tr('Choose…')}</option>
+              {options.data?.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+        )}
+        {options.data?.googleClientId && <GoogleButton clientId={options.data.googleClientId} onCredential={(c) => void google(c)} />}
         <LanguageButton />
       </form>
     </main>

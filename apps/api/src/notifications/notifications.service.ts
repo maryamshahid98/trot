@@ -45,7 +45,7 @@ export class NotificationsService {
    * so nothing is lost (it may rarely be sent twice, which is the safe way round for a booking confirmation).
    * A failure is retried with a growing delay (2, 4, 8 and 16 minutes) and then marked failed for a person to look at.
    */
-  async dispatchBranch(branchId: string, limit: number = LIMITS.notificationBatch): Promise<DispatchResult> {
+  async dispatchBranch(branchId: string, limit: number = LIMITS.notificationBatch, justQueued = false): Promise<DispatchResult> {
     const scope = { branchIds: [branchId], role: ROLE.OWNER };
     const claimed = await this.db.scoped(scope, async (c) =>
       (
@@ -54,9 +54,10 @@ export class NotificationsService {
             WHERE id IN (
               SELECT id FROM notification_outbox
                WHERE branch_id = $1 AND ((status = 'queued' AND next_attempt_at <= now()) OR (status = 'sending' AND lease_until <= now()))
-               ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)
+                 AND ($4::boolean = false OR (attempts = 0 AND created_at > now() - interval '2 minutes'))
+               ORDER BY CASE WHEN $4 THEN -id ELSE id END LIMIT $2 FOR UPDATE SKIP LOCKED)
             RETURNING id, channel, to_address AS "to", subject, body, attempts`,
-          [branchId, limit, LIMITS.notificationLeaseMinutes],
+          [branchId, limit, LIMITS.notificationLeaseMinutes, justQueued],
         )
       ).rows,
     );
@@ -86,6 +87,12 @@ export class NotificationsService {
       }
     }
     return out;
+  }
+
+  /** Sends only what was queued a moment ago, newest first. Older messages and retries are left to the background job. */
+  async dispatchFresh(): Promise<void> {
+    const branches = (await this.db.query(`SELECT id FROM branches`)).rows as { id: string }[];
+    for (const b of branches) await this.dispatchBranch(b.id, LIMITS.notificationImmediateBatch, true);
   }
 
   /** Sends now, for the branches the person works in. */

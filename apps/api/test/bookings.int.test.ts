@@ -178,13 +178,16 @@ describe('POST /bookings: the rules', () => {
     assert.equal((await book(tb, { occurrenceId: occ, riderId: rb, payWith: 'office' })).status, 201);
   });
 
-  test('a rider who is not approved is refused', async () => {
+  test('a rider who is not approved is held for review, not booked outright; the desk is still refused', async () => {
     const acct = await makeAccount({ role: 'customer' });
     const token = await tokenFor(acct);
     const rider = await makeRider({ accountId: acct.id, status: 'pending_review' });
     await verifyDocs(rider);
-    const r = await book(token, { occurrenceId: await makeClass({ startsAt: future() }), riderId: rider, payWith: 'office' });
-    assert.deepEqual(codes(r), ['RIDER_NOT_ACTIVE']);
+    const occurrenceId = await makeClass({ startsAt: future() });
+    const desk = await book((await staff()).token, { occurrenceId, riderId: rider, payWith: 'office' });
+    assert.deepEqual(codes(desk), ['RIDER_NOT_ACTIVE']);
+    const family = await book(token, { occurrenceId, riderId: rider, payWith: 'office' });
+    assert.deepEqual([family.status, family.body.status], [201, 'in_review'], family.text);
   });
 
   test('a draft or cancelled class: customers get a 404, staff get the reason', async () => {

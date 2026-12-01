@@ -11,6 +11,8 @@ export interface Policy {
   noShowConsumesClass: boolean;
   /** OD-04: how long a pay-at-office booking holds the place. */
   officeHoldMinutes: number;
+  /** How many dates one family may hold unpaid with "pay at each session". 0 switches that choice off. */
+  maxUnpaidSessions: number;
   /** OD-14: whether an unpaid pay-at-office booking can be confirmed by a manager. */
   allowManagerUnpaidConfirmation: boolean;
   /** Waitlist offer lifetime. */
@@ -37,6 +39,7 @@ export const DEFAULT_POLICY: Policy = {
   lateCancelConsumesClass: true,
   noShowConsumesClass: true,
   officeHoldMinutes: 10,
+  maxUnpaidSessions: 4,
   allowManagerUnpaidConfirmation: true,
   waitlistOfferMinutes: 120,
   maxBookingsPerRiderPerDay: 2,

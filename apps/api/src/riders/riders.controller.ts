@@ -85,7 +85,8 @@ export class DocumentsController {
 @Controller('waiver-versions')
 export class WaiversController {
   constructor(@Inject(WaiversService) private readonly waivers: WaiversService) {}
-  @Get() @Roles(...STAFF)
+  /** Families read the waiver they are asked to accept. */
+  @Get() @Roles(...FAMILY_AND_STAFF)
   list(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.waivers.list(query, user); }
   @Post() @Roles(ROLE.MANAGER, ROLE.OWNER)
   publish(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.waivers.publish(body, user); }

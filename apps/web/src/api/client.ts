@@ -84,6 +84,16 @@ export async function login(identifier: string, password: string): Promise<Login
   return { user: d.user };
 }
 
+/** Sign in with the token Google's button hands back (customers only). */
+export async function loginWithGoogle(credential: string, branchId?: string): Promise<LoginOutcome> {
+  const res = await raw('POST', '/auth/google', { credential, ...(branchId ? { branchId } : {}) }, null);
+  if (!res.ok) throw await toError(res);
+  const d = (await res.json()) as LoginResult & { mfaRequired?: boolean; mfaToken?: string };
+  if (d.mfaRequired && d.mfaToken) return { mfaToken: d.mfaToken };
+  accessToken = d.accessToken;
+  return { user: d.user };
+}
+
 /** The second step: a code from the app, or a recovery code. */
 export async function loginWithCode(mfaToken: string, entry: { code?: string; recoveryCode?: string }): Promise<SessionUser> {
   const res = await raw('POST', '/auth/mfa/verify', { mfaToken, ...entry }, null);

@@ -3,6 +3,7 @@ import { CurrentUser, Roles } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import { PackagesService } from './packages.service.ts';
+import { MoneyDueService } from './money-due.service.ts';
 import { PaymentsService } from './payments.service.ts';
 
 const STAFF = [ROLE.RECEPTION, ROLE.MANAGER, ROLE.OWNER] as const;
@@ -12,6 +13,7 @@ const MANAGERS = [ROLE.MANAGER, ROLE.OWNER] as const;
 @Controller()
 export class PaymentsController {
   constructor(
+    @Inject(MoneyDueService) private readonly due: MoneyDueService,
     @Inject(PackagesService) private readonly packages: PackagesService,
     @Inject(PaymentsService) private readonly payments: PaymentsService,
   ) {}
@@ -45,6 +47,16 @@ export class PaymentsController {
   // ----- paying for a booking at the desk -----
   @Post('bookings/:id/payment') @Roles(...STAFF)
   pay(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.payments.recordPayment(id, b, u); }
+
+  /** What is still to be collected, and what may have to be given back. */
+  @Get('bookings/money-due') @Roles(...STAFF)
+  moneyDue(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.due.list(q, u); }
+
+  @Post('bookings/:id/no-refund') @Roles(...STAFF)
+  noRefund(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.due.noRefund(id, b, u); }
+
+  @Post('booking-series/:id/payment') @Roles(...STAFF)
+  paySeries(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.payments.recordSeriesPayment(id, b, u); }
 
   @Post('bookings/:id/confirm-unpaid') @Roles(...STAFF)
   confirmUnpaid(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.payments.confirmUnpaid(id, b, u); }

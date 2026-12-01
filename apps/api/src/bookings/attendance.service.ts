@@ -66,6 +66,7 @@ export class AttendanceService {
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const { id, row, occ } = await this.load(c, rawId, user);
       if (row.status !== BOOKING_STATUS.CONFIRMED && row.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT) throw new ConflictException(problem('Only a booking that was not attended can be a no-show.', FLOW_PROBLEM.NOT_NO_SHOWABLE));
+      if ((await c.query(`SELECT 1 FROM bookings WHERE id = $1 AND in_review`, [id])).rowCount) throw new ConflictException(problem('This booking was never approved.', FLOW_PROBLEM.NOT_NO_SHOWABLE));
       if (now < occ.startsAt) throw new ConflictException(problem('The class has not started yet.', FLOW_PROBLEM.NO_SHOW_TOO_EARLY));
       // A package class was already spent when the booking was made; an unpaid office booking spent nothing.
       const consumed = decideNoShow(toBooking(row), await loadPolicy(c, row.branchId)).consumesClass && row.payWith === PAY_WITH.PACKAGE;

@@ -460,9 +460,10 @@ describe('documents', () => {
       const d = await submit(c.token, riderId, { kind, expiresAt: kind === 'medical_form' ? `${LONG_LIVED_UNTIL}T00:00:00Z` : undefined });
       assert.equal((await post(`/documents/${d.body.id}/verify`, rec.token)).status, 201);
     }
-    assert.deepEqual(codes(await post('/bookings', c.token, body)), ['RIDER_NOT_ACTIVE']);
+    const held = await post('/bookings', c.token, body);
+    assert.equal(held.body.status, 'in_review', held.text);
     assert.equal((await post(`/riders/${riderId}/status`, rec.token, { status: 'active' })).status, 201);
-    const ok = await post('/bookings', c.token, body);
+    const ok = await post(`/bookings/${held.body.id}/review`, rec.token, { decision: 'approve' });
     assert.equal(ok.status, 201, ok.text);
   });
 });

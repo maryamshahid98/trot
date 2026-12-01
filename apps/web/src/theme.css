@@ -272,7 +272,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 }
 
 /* Many tabs scroll sideways instead of squeezing. */
-.tabs { overflow-x: auto; flex-wrap: nowrap; }
+.tabs { overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; }
 .tabs .tab { white-space: nowrap; }
 .doc-logo { max-height: 56px; max-width: 200px; }
 
@@ -281,3 +281,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 
 /* The wordmark is a name: it keeps its own direction on a right-to-left page. */
 [dir='rtl'] .brand, [dir='rtl'] .mobile-logo, [dir='rtl'] .login .card > :first-child, [dir='rtl'] .boot { direction: ltr; }
+
+/* the customer's pages */
+.portal { height: 100%; }
+.portal > .portal-tabs { flex: none; flex-direction: row; flex-wrap: wrap; gap: 8px; padding-block: 16px 0; }
+.portal-tabs a { text-decoration: none; display: inline-flex; align-items: center; }

@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
-import { ACCOUNT_STATUS, AUDIT, ENTITY } from '../config/constants.ts';
+import { ACCOUNT_STATUS, AUDIT, ENTITY, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { queueForAccounts } from '../notifications/outbox.ts';
 import { hashPassword } from './password.ts';
@@ -19,8 +19,8 @@ export class ResetService {
     return (
       await this.db.query(
         `SELECT a.id, a.role, (SELECT ab.branch_id::text FROM account_branches ab WHERE ab.account_id = a.id LIMIT 1) AS "branchId"
-           FROM accounts a WHERE (lower(a.email) = lower($1) OR a.phone = $1) AND a.status = $2 AND a.password_hash IS NOT NULL LIMIT 1`,
-        [identifier, ACCOUNT_STATUS.ACTIVE],
+           FROM accounts a WHERE (lower(a.email) = lower($1) OR a.phone = $1) AND a.status = $2 AND (a.password_hash IS NOT NULL OR a.role = $3) LIMIT 1`,
+        [identifier, ACCOUNT_STATUS.ACTIVE, ROLE.CUSTOMER],
       )
     ).rows[0] as { id: string; role: string; branchId: string | null } | undefined;
   }

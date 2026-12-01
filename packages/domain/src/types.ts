@@ -63,6 +63,8 @@ export interface Booking {
   payWith: PayWith;
   packageId?: Id;
   createdAt: number;
+  /** When an unpaid place is released. Missing means the club's usual office hold, counted from when it was booked. */
+  holdExpiresAt?: number;
 }
 
 export interface Horse {

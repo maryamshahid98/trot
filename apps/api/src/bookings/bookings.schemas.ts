@@ -5,14 +5,28 @@ import { uuid } from '../schedule/schedule.schemas.ts';
 export const IdParam = z.object({ id: uuid });
 
 /** How a booking is paid. A package is named when paying with one, and never when paying at the office. */
-const payment = { payWith: z.enum(PAY_WITH_VALUES), packageId: uuid.optional() };
+// payAtSession: pay for each date when it comes, rather than now. It only means something when paying at the office.
+const payment = { payWith: z.enum(PAY_WITH_VALUES), packageId: uuid.optional(), payAtSession: z.boolean().default(false) };
 const packageMatchesPayWith = (v: { payWith: string; packageId?: string }, ctx: z.RefinementCtx) => {
   if (v.payWith === PAY_WITH.PACKAGE && !v.packageId) ctx.addIssue({ code: 'custom', path: ['packageId'], message: 'is required when paying with a package' });
   if (v.payWith === PAY_WITH.OFFICE && v.packageId) ctx.addIssue({ code: 'custom', path: ['packageId'], message: 'must not be given when paying at the office' });
 };
 
 export const CreateBooking = z.object({ occurrenceId: uuid, riderId: uuid, ...payment }).superRefine(packageMatchesPayWith);
-export const CancelBooking = z.object({ cause: z.enum(CANCEL_CAUSES).optional() });
+export const MAX_REPEAT_WEEKS = 12;
+export const SeriesPreview = z.object({ occurrenceId: uuid, riderId: uuid, weeks: z.number().int().min(2).max(MAX_REPEAT_WEEKS), ...payment }).superRefine(packageMatchesPayWith);
+export const SeriesCreate = z
+  .object({ occurrenceIds: z.array(uuid).min(1).max(MAX_REPEAT_WEEKS).refine((v) => new Set(v).size === v.length, 'must not repeat a date'), riderId: uuid, ...payment })
+  .superRefine(packageMatchesPayWith);
+export const CalendarQuery = z.object({ bookingIds: z.string().transform((s) => s.split(',')).pipe(z.array(uuid).min(1).max(50)).optional() });
+const scope = z.enum(['one', 'all']).default('one'); // this date, or every coming date of a weekly booking
+export const CancelBooking = z.object({ cause: z.enum(CANCEL_CAUSES).optional(), scope });
+export const Reschedule = z.object({ occurrenceId: uuid, scope });
+export const ReviewQuery = z.object({ branchId: uuid.optional() });
+export const ReviewDecision = z
+  .object({ decision: z.enum(['approve', 'reject']), reason: z.string().trim().min(1).max(LIMITS.reasonMax).optional() })
+  .refine((v) => v.decision === 'approve' || !!v.reason, { message: 'a reason is required', path: ['reason'] });
+export const SeriesParam = z.object({ seriesId: uuid });
 export const RosterQuery = z.object({ occurrenceId: uuid });
 
 export const AcceptOffer = z.object(payment).superRefine(packageMatchesPayWith);

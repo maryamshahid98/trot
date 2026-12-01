@@ -233,10 +233,10 @@ describe('lessons, rides and packages', () => {
   test('a ride that needs a horse is drafted, given one, then published', async () => {
     const m = await staff('manager');
     const arenaId = await arena();
-    const rideTypeId = await rideType(m, { horseRequired: true });
+    const rideTypeId = await rideType(m);
     const body = { branchId: BRANCH, rideTypeId, arenaId, coachId: (await staff('coach')).id, startsAt: iso(slot()) };
-    assert.deepEqual(codes(await post('/rides', m.token, body)), ['HORSE_REQUIRED']);
-    const draft = await post('/rides', m.token, { ...body, status: 'draft' });
+    assert.deepEqual(codes(await post('/rides', m.token, { ...body, status: 'published' })), ['HORSE_REQUIRED']);
+    const draft = await post('/rides', m.token, body);
     assert.equal(draft.status, 201, draft.text);
     assert.deepEqual(codes(await post(`/schedule/${draft.body.id}/publish`, m.token, {})), ['HORSE_REQUIRED']);
     const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA ride horse ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId] });
@@ -249,8 +249,12 @@ describe('lessons, rides and packages', () => {
     const rideTypeId = await rideType(m);
     const start = slot();
     assert.equal((await post(`/ride-types/${rideTypeId}/rates`, m.token, { fromDate: iso(start - 10 * DAY).slice(0, 10), priceMinor: 33000, durationMinutes: 90 })).status, 201);
-    const ride = await post('/rides', m.token, { branchId: BRANCH, rideTypeId, arenaId: await arena(), coachId: (await staff('coach')).id, startsAt: iso(start) });
+    const arenaId = await arena();
+    const ride = await post('/rides', m.token, { branchId: BRANCH, rideTypeId, arenaId, coachId: (await staff('coach')).id, startsAt: iso(start) });
     assert.equal(ride.status, 201, ride.text);
+    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA package horse ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId] });
+    assert.equal((await post(`/schedule/${ride.body.id}/horses`, m.token, { horseId: horse.body.id })).status, 201);
+    assert.equal((await post(`/schedule/${ride.body.id}/publish`, m.token, {})).status, 201);
     const saved = (await ctx.admin.query('SELECT price_minor, extract(epoch FROM upper(during) - lower(during))::int AS s FROM occurrences WHERE id = $1', [ride.body.id])).rows[0];
     assert.deepEqual([saved.price_minor, saved.s], [33000, 5400]);
     const riderId = await readyRider();

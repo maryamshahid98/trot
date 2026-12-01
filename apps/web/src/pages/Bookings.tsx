@@ -5,6 +5,12 @@ import { qs, useQuery } from '../lib/useApi';
 import type { Occurrence } from '../lib/types';
 import { Badge, Btn, Card, Load, PageHead, Table } from '../ui/kit';
 import { ClassDialog } from './ClassDialog';
+import { NewBooking, useOpenSessions } from './NewBooking';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+import { FRONT_DESK, PATH } from '../constants';
+import type { Role } from '../constants';
+import { Reviews } from './Reviews';
 import { tr } from '../i18n';
 
 /** The day sheet: pick a day, open a class or ride, and handle its riders, payments and check-in. */
@@ -12,6 +18,11 @@ export function Bookings() {
   const { branchId, branch } = useBranch();
   const [day, setDay] = useState(todayLocal());
   const [open, setOpen] = useState<Occurrence | null>(null);
+  const [adding, setAdding] = useState(false);
+  const { user } = useAuth();
+  const front = FRONT_DESK.includes(user!.role as Role);
+  const sessions = useOpenSessions(branchId);
+  const canBook = front && sessions.list.length > 0;
   const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(day), to: dayEndIso(day) })}` : null);
   return (
     <>
@@ -21,19 +32,25 @@ export function Bookings() {
           <input className="chip" type="date" aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
           <Btn onClick={() => setDay(todayLocal())}>Today</Btn>
           <Btn onClick={() => setDay(addDays(day, 1))}>Day ›</Btn>
+          {canBook && <Btn kind="primary" onClick={() => setAdding(true)}>New booking</Btn>}
         </>
       } />
       <div className="page">
-        <Card title="Open a class or ride to see its riders" flex>
+        <Reviews branchId={branchId} onChanged={q.reload} />
+        {front && sessions.ready && !sessions.list.length && (
+          <div className="note">{tr('There is nothing to book yet. First add a class or ride on the Calendar, assign its horses and publish it.')} <Link to={PATH.CALENDAR}>{tr('Open the Calendar')}</Link></div>
+        )}
+        <Card title="Classes and rides on this day (click one to see its riders)" flex>
           <Load q={q}>{(list) => (
             <Table rowKey={(o) => o.id} rows={[...list].sort((a, b) => a.startsAt.localeCompare(b.startsAt))} empty="Nothing is scheduled this day." onRow={setOpen} cols={[
               { head: 'Time', cell: (o) => `${fmtTime(o.startsAt)}–${fmtTime(o.endsAt)}`, width: '0.9fr' }, { head: 'Class or ride', cell: (o) => <b>{o.title}</b>, width: '1.6fr' },
               { head: 'Where', cell: (o) => o.arenaName }, { head: 'Coach', cell: (o) => o.coachName }, { head: 'Horses', cell: (o) => o.horses || <span className="sub">{o.status === 'cancelled' ? '—' : tr('Not assigned')}</span> }, { head: 'Price', cell: (o) => money(o.priceMinor), width: '0.8fr' },
-              { head: 'Free', cell: (o) => `${Math.max(0, o.capacity - o.booked)} of ${o.capacity}`, width: '0.6fr' }, { head: 'Level', cell: (o) => label(o.minLevel), width: '0.8fr' }, { head: 'Status', cell: (o) => <Badge value={o.status} />, width: '0.9fr' },
+              { head: 'Places left', cell: (o) => `${Math.max(0, (o.places ?? o.capacity) - o.booked)} of ${o.places ?? o.capacity}`, width: '0.6fr' }, { head: 'Level', cell: (o) => label(o.minLevel), width: '0.8fr' }, { head: 'Status', cell: (o) => <Badge value={o.status} />, width: '0.9fr' },
             ]} />
           )}</Load>
         </Card>
       </div>
+      {adding && <NewBooking sessions={sessions.list} onClose={() => setAdding(false)} onDone={() => { setAdding(false); q.reload(); sessions.reload(); }} />}
       {open && <ClassDialog occ={open} onClose={() => setOpen(null)} onChanged={q.reload} />}
     </>
   );

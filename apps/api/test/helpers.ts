@@ -20,6 +20,9 @@ if (need('TEST_DATABASE_URL') === process.env.DATABASE_URL) throw new Error('TES
 process.env.DATABASE_URL = need('TEST_DATABASE_URL');
 process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
 process.env.JOBS_INTERVAL_SECONDS = '0'; // the tests run the background job by hand, never on a timer
+process.env.NOTIFY_IMMEDIATELY = 'false'; // tests look at what was queued; the send-now test switches it on
+process.env.NOTIFY_EMAIL = 'log'; // a test run never sends real email, whatever .env says
+process.env.NOTIFY_SMS = 'off';
 process.env.UPLOAD_DIR = path.join(os.tmpdir(), `trot-test-uploads-${process.pid}`); // uploaded files go to a throwaway folder
 process.env.UPLOAD_MAX_BYTES = '100000'; // small, so the size-limit test does not have to send megabytes
 process.env.RATE_LIMIT_KEY_PREFIX = `test-${process.pid}|`; // test files run side by side on one database: each keeps its own counters

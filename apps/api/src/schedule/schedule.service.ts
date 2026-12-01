@@ -82,6 +82,10 @@ export class ScheduleService {
       const r = await c.query(
         `SELECT o.id, o.title, o.format, o.min_level AS "minLevel", o.status, o.capacity,
                 o.price_minor AS "priceMinor", o.arena_id AS "arenaId", a.name AS "arenaName",
+                -- The places really on offer: no more than the arena takes, or than the horses assigned where a horse is required.
+                LEAST(o.capacity,
+                      CASE WHEN EXISTS (SELECT 1 FROM occurrence_overrides v WHERE v.occurrence_id = o.id AND 'ARENA_CAPACITY' = ANY(v.codes)) THEN o.capacity ELSE a.max_capacity END,
+                      CASE WHEN o.horse_required THEN coalesce(nullif((SELECT count(DISTINCT h.horse_id)::int FROM horse_assignments h WHERE h.occurrence_id = o.id), 0), o.capacity) ELSE o.capacity END) AS places,
                 o.coach_id AS "coachId", ac.full_name AS "coachName",
                 o.ride_type_id AS "rideTypeId", o.min_age_years AS "minAgeYears", o.series_id AS "seriesId",
                 ${sessionHorses('o.id')} AS horses,

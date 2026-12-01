@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { decideCancellation, place, spotsLeft } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
@@ -10,11 +10,14 @@ import {
 } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
-import { CancelBooking, CreateBooking, IdParam, RosterQuery } from './bookings.schemas.ts';
+import { calendarFile } from './calendar.ts';
+import { CalendarQuery, CancelBooking, CreateBooking, IdParam, RosterQuery } from './bookings.schemas.ts';
 import {
   evaluate, expireStaleHolds, insertBooking, LIVE, lockOccurrence, policyFor, promoteWaitlist, returnPackageClass, toBooking, toOccurrence,
 } from './core.ts';
 import { pgErrorCode } from '../common/errors.ts';
+import { limitReason, unpaidRoom } from './unpaid-limit.ts';
+import { canWaitForReview, reviewDeadline, tellReviewers } from './review.ts';
 
 const isStaff = (u: AuthUser) => u.role === ROLE.RECEPTION || u.role === ROLE.MANAGER || u.role === ROLE.OWNER;
 export const cannotBook = (reasons: unknown[]) => new UnprocessableEntityException({ message: 'This booking cannot be made.', problems: reasons });
@@ -23,7 +26,8 @@ export const cannotBook = (reasons: unknown[]) => new UnprocessableEntityExcepti
 export class BookingsService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
-  async create(body: unknown, user: AuthUser) {
+  /** seriesId is set only by the weekly booking, never taken from the request. */
+  async create(body: unknown, user: AuthUser, seriesId?: string) {
     const b = parse(CreateBooking, body);
     const now = Date.now();
     const customer = user.role === ROLE.CUSTOMER;
@@ -41,7 +45,14 @@ export class BookingsService {
         const ev = await evaluate(c, { occ, riderId: b.riderId, payWith: b.payWith, packageId: b.packageId, now, policy, ownedBy: customer ? user.id : undefined });
         if (ev.kind === 'no_rider') throw new NotFoundException('Rider not found.');
         if (ev.kind === 'wrong_branch') throw cannotBook([{ code: PROBLEM.RIDER_WRONG_BRANCH, message: 'This rider belongs to a different branch.' }]);
-        if (ev.reasons.length > 0) throw cannotBook(ev.reasons);
+        if (customer && b.payAtSession) {
+          // One family's requests are counted one after the other, so two quick clicks cannot both take the last unpaid date.
+          await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`unpaid:${user.id}`]);
+          if ((await unpaidRoom(c, user.id, policy.maxUnpaidSessions)) < 1) ev.reasons.push(limitReason(policy.maxUnpaidSessions));
+        }
+        // A family whose papers are sent but unchecked may hold the place while staff look. Staff decide at the desk, so not for them.
+        const inReview = customer && ev.reasons.length > 0 && (await canWaitForReview(c, b.riderId, ev.reasons));
+        if (ev.reasons.length > 0 && !inReview) throw cannotBook(ev.reasons);
 
         const walkIn = !customer && (await c.query(`SELECT 1 FROM riders WHERE id = $1 AND is_walk_in`, [b.riderId])).rowCount;
         const source = customer ? BOOKING_SOURCE.CUSTOMER_APP : walkIn ? BOOKING_SOURCE.WALK_IN : BOOKING_SOURCE.STAFF_PORTAL;
@@ -49,10 +60,16 @@ export class BookingsService {
         // Places promised to people with an open waitlist offer are not free for newcomers.
         if (placement !== 'waitlisted' && ev.offered >= spotsLeft(occ, ev.inClass, now, policy)) placement = 'waitlisted';
 
+        if (inReview) {
+          // The waitlist offers places only to approved riders, so a full session is simply refused.
+          if (placement === 'waitlisted') throw cannotBook(ev.reasons);
+          placement = BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
+        }
+
         if (placement === 'waitlisted') {
           // clock_timestamp(), not the default now(): now() is when this transaction began, which can be earlier than
           // another request that queued on the class lock first. The place in line is the order the lock was won.
-          const w = (await c.query(`INSERT INTO waitlist_entries (occurrence_id, rider_id, joined_at) VALUES ($1,$2,clock_timestamp()) RETURNING id`, [b.occurrenceId, b.riderId])).rows[0];
+          const w = (await c.query(`INSERT INTO waitlist_entries (occurrence_id, rider_id, joined_at, series_id) VALUES ($1,$2,clock_timestamp(),$3) RETURNING id`, [b.occurrenceId, b.riderId, seriesId ?? null])).rows[0];
           const position = (
             await c.query(
               `SELECT count(*)::int AS n FROM waitlist_entries WHERE occurrence_id = $1 AND status = $2 AND (joined_at, id) <= (SELECT joined_at, id FROM waitlist_entries WHERE id = $3)`,
@@ -63,11 +80,20 @@ export class BookingsService {
           return { status: 'waitlisted' as const, waitlistEntryId: w.id as string, position: position as number };
         }
 
-        const ins = await insertBooking(c, { branchId: occ.branchId, occurrenceId: occ.id, riderId: b.riderId, status: placement, payWith: b.payWith, packageId: b.packageId, source, userId: user.id, now, policy });
+        const ins = await insertBooking(c, { branchId: occ.branchId, occurrenceId: occ.id, riderId: b.riderId, status: placement, payWith: b.payWith, packageId: b.packageId, source, userId: user.id, now, policy, seriesId, payUntil: b.payAtSession && !inReview ? occ.endsAt : undefined, reviewUntil: inReview ? reviewDeadline(now, occ.startsAt) : undefined });
+        if (inReview) {
+          // The choice of when to pay is kept for the day the booking is approved.
+          if (b.payAtSession) await c.query(`UPDATE bookings SET pay_at_session = true WHERE id = $1`, [ins.id]);
+          await writeAudit(c, user, occ.branchId, AUDIT.BOOKING_CREATE, ENTITY.BOOKING, ins.id, { occurrenceId: b.occurrenceId, riderId: b.riderId, payWith: b.payWith, status: 'in_review' });
+          await queueForRider(c, b.riderId, { event: 'booking.in_review', branchId: occ.branchId, occurrenceId: occ.id, dedupeKey: `booking:${ins.id}:created`, data: { decideBy: ins.holdExpiresAt } });
+          await tellReviewers(c, { branchId: occ.branchId, occurrenceId: occ.id, bookingId: ins.id, riderId: b.riderId, until: ins.holdExpiresAt! });
+          const held = (await c.query(`SELECT number FROM bookings WHERE id = $1`, [ins.id])).rows[0].number as string;
+          return { id: ins.id, number: held, status: 'in_review' as string, holdExpiresAt: ins.holdExpiresAt };
+        }
         await writeAudit(c, user, occ.branchId, AUDIT.BOOKING_CREATE, ENTITY.BOOKING, ins.id, { occurrenceId: b.occurrenceId, riderId: b.riderId, payWith: b.payWith, status: placement });
         await queueForRider(c, b.riderId, {
           event: placement === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'booking.pending_payment' : 'booking.confirmed', branchId: occ.branchId, occurrenceId: occ.id,
-          dedupeKey: `booking:${ins.id}:created`, data: { amountMinor: occ.priceMinor, holdMinutes: policy.officeHoldMinutes },
+          dedupeKey: `booking:${ins.id}:created`, data: { amountMinor: occ.priceMinor, holdMinutes: policy.officeHoldMinutes, payAtSession: b.payAtSession },
         });
         const number = (await c.query(`SELECT number FROM bookings WHERE id = $1`, [ins.id])).rows[0].number as string;
         return { id: ins.id, number, status: placement, holdExpiresAt: ins.holdExpiresAt };
@@ -97,8 +123,8 @@ export class BookingsService {
       const occRow = (await lockOccurrence(c, pre.occurrenceId))!;
       const row = (
         await c.query(
-          `SELECT b.id, b.branch_id AS "branchId", b.occurrence_id AS "occurrenceId", b.rider_id AS "riderId", b.status, b.pay_with AS "payWith",
-                  b.rider_package_id AS "packageId", ${epochMs('b.created_at')} AS "createdAt"
+          `SELECT b.id, b.in_review AS "inReview", b.branch_id AS "branchId", b.occurrence_id AS "occurrenceId", b.rider_id AS "riderId", b.status, b.pay_with AS "payWith",
+                  b.rider_package_id AS "packageId", ${epochMs('b.created_at')} AS "createdAt", ${epochMs('b.hold_expires_at')} AS "holdExpiresAt"
              FROM bookings b WHERE b.id = $1 FOR UPDATE`,
           [id],
         )
@@ -107,7 +133,8 @@ export class BookingsService {
       const policy = await loadPolicy(c, occRow.branchId);
       const decision = decideCancellation(toBooking(row), toOccurrence(occRow), now, cause, policyFor(policy, occRow));
       if (!decision.allowed) throw new ConflictException({ message: decision.reason, problems: [{ code: PROBLEM.CANNOT_CANCEL, message: decision.reason }] });
-      await c.query(`UPDATE bookings SET status = $2, cancelled_at = now(), cancel_cause = $3, consumed_class = $4 WHERE id = $1`, [id, BOOKING_STATUS.CANCELLED, cause, decision.consumesClass]);
+      if (row.inReview) Object.assign(decision, { consumesClass: false, returnsPackageClass: false, reason: 'Cancelled before approval.' });
+      await c.query(`UPDATE bookings SET status = $2, in_review = false, cancelled_at = now(), cancel_cause = $3, consumed_class = $4 WHERE id = $1`, [id, BOOKING_STATUS.CANCELLED, cause, decision.consumesClass]);
       if (decision.returnsPackageClass && row.packageId) await returnPackageClass(c, row.packageId, id, user.id);
       await queueForRider(c, row.riderId, { event: 'booking.cancelled', branchId: row.branchId, occurrenceId: row.occurrenceId, dedupeKey: `booking:${id}:cancelled`, data: { byClub: cause === CANCEL_CAUSE.CLUB } });
       await writeAudit(c, user, row.branchId, AUDIT.BOOKING_CANCEL, ENTITY.BOOKING, id, { cause, consumedClass: decision.consumesClass, returnedToPackage: decision.returnsPackageClass });
@@ -125,7 +152,7 @@ export class BookingsService {
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const row = (
         await c.query(
-          `SELECT b.id, b.occurrence_id AS "occurrenceId", b.rider_id AS "riderId", b.status, b.pay_with AS "payWith", b.rider_package_id AS "packageId", ${epochMs('b.created_at')} AS "createdAt" FROM bookings b WHERE b.id = $1`,
+          `SELECT b.id, b.occurrence_id AS "occurrenceId", b.rider_id AS "riderId", b.status, b.pay_with AS "payWith", b.rider_package_id AS "packageId", ${epochMs('b.created_at')} AS "createdAt", ${epochMs('b.hold_expires_at')} AS "holdExpiresAt" FROM bookings b WHERE b.id = $1`,
           [id],
         )
       ).rows[0];
@@ -149,7 +176,9 @@ export class BookingsService {
       const bookings = (
         await c.query(
           `SELECT b.id, b.status, b.pay_with AS "payWith", b.hold_expires_at AS "holdExpiresAt", b.rider_id AS "riderId", r.full_name AS "riderName",
-                  o.id AS "occurrenceId", o.title, o.format, lower(o.during) AS "startsAt", upper(o.during) AS "endsAt"
+                  o.id AS "occurrenceId", o.title, o.format, lower(o.during) AS "startsAt", upper(o.during) AS "endsAt",
+                  b.number, b.in_review AS "inReview", b.review_note AS "reviewNote", b.series_id AS "seriesId", b.pay_at_session AS "payAtSession", o.price_minor AS "priceMinor",
+                  (SELECT x.number FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber"
              FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id
             WHERE ${OWNS_RIDER('r', '$1')}
             ORDER BY lower(o.during) DESC LIMIT $2`,
@@ -170,6 +199,28 @@ export class BookingsService {
     });
   }
 
+  /** A calendar file of a family's upcoming bookings, or of the ones named. */
+  async calendar(query: unknown, user: AuthUser): Promise<string> {
+    const { bookingIds } = parse(CalendarQuery, query);
+    const customer = user.role === ROLE.CUSTOMER;
+    if (!customer && !bookingIds) throw new BadRequestException({ message: 'Name the bookings.', problems: [{ field: 'bookingIds', message: 'is required' }] });
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+      const rows = (
+        await c.query(
+          `SELECT b.id, b.number, b.status, r.full_name AS "riderName", o.title, a.name AS place, lower(o.during) AS "startsAt", upper(o.during) AS "endsAt"
+             FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id JOIN arenas a ON a.id = o.arena_id
+            WHERE (b.status IN ('confirmed','checked_in') OR (b.status = 'pending_office_payment' AND b.hold_expires_at > now()))
+              AND o.status <> 'cancelled' AND upper(o.during) > now()
+              AND ($1::boolean = false OR ${OWNS_RIDER('r', '$2')}) AND ($3::uuid[] IS NULL OR b.id = ANY($3))
+            ORDER BY lower(o.during) LIMIT $4`,
+          [customer, user.id, bookingIds ?? null, LIMITS.bookingsListLimit],
+        )
+      ).rows;
+      if (!rows.length) throw new NotFoundException('There is no upcoming booking to add.');
+      return calendarFile(rows.map((r) => ({ ...r, pending: r.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT })));
+    });
+  }
+
   async roster(query: unknown, user: AuthUser) {
     const { occurrenceId } = parse(RosterQuery, query);
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
@@ -180,7 +231,7 @@ export class BookingsService {
       const bookings = (
         await c.query(
           `SELECT b.id, b.status, b.pay_with AS "payWith", b.created_at AS "createdAt", r.id AS "riderId", r.full_name AS "riderName", r.level,
-                  b.source, b.number, b.attendance, b.actual_horse_id AS "horseId", b.lesson_outcome AS "outcome", b.skills_practised AS "skillIds", b.instructor_notes AS "notes", b.hold_expires_at AS "holdExpiresAt", (SELECT i.gross_minor FROM invoices i WHERE i.booking_id = b.id AND i.status = 'issued') AS "owedMinor"
+                  b.source, b.number, b.series_id AS "seriesId", b.in_review AS "inReview", b.pay_at_session AS "payAtSession", b.attendance, b.actual_horse_id AS "horseId", b.lesson_outcome AS "outcome", b.skills_practised AS "skillIds", b.instructor_notes AS "notes", b.hold_expires_at AS "holdExpiresAt", (SELECT i.gross_minor FROM invoices i WHERE i.booking_id = b.id AND i.status = 'issued') AS "owedMinor"
              FROM bookings b JOIN riders r ON r.id = b.rider_id
             WHERE b.occurrence_id = $1 AND b.status = ANY($2::booking_status[]) AND (b.status <> $4 OR b.hold_expires_at > now())
             ORDER BY b.created_at LIMIT $3`,

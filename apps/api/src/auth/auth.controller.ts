@@ -1,7 +1,8 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { parse } from '../common/validate.ts';
-import { ChangePasswordBody, ForgotBody, LoginBody, RefreshBody, ResetBody } from './auth.schemas.ts';
+import { ChangePasswordBody, ForgotBody, GoogleBody, LoginBody, RefreshBody, RegisterBody, ResetBody } from './auth.schemas.ts';
 import { ResetService } from './reset.service.ts';
+import { SignupService } from './signup.service.ts';
 import { MfaService } from './mfa.service.ts';
 import { AuthService } from './auth.service.ts';
 import { AllowWithoutMfa, CurrentUser, Public } from './decorators.ts';
@@ -20,6 +21,7 @@ export class AuthController {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(MfaService) private readonly mfa: MfaService,
     @Inject(ResetService) private readonly resets: ResetService,
+    @Inject(SignupService) private readonly signup: SignupService,
   ) {}
 
   /** The website gets its refresh token as a cookie only; everyone else gets it in the body. */
@@ -65,6 +67,18 @@ export class AuthController {
     const token = web ? readCookie(req, REFRESH_COOKIE.name) : parse(RefreshBody, body).refreshToken;
     if (web) clearRefreshCookie(res, this.config.auth);
     return token ? this.auth.logout(token) : { ok: true };
+  }
+
+  @Get('options') @Public()
+  options() { return this.signup.options(); }
+
+  /** A new customer asks for an account. A code follows; POST /auth/reset with it chooses the password. */
+  @Post('register') @HttpCode(200) @Public() @UseGuards(RateLimitGuard)
+  register(@Body() body: unknown) { return this.signup.register(parse(RegisterBody, body)); }
+
+  @Post('google') @HttpCode(200) @Public() @UseGuards(RateLimitGuard)
+  async google(@Body() body: unknown, @Req() req: ApiRequest, @Res({ passthrough: true }) res: ApiResponse) {
+    return this.deliver(req, res, await this.signup.google(parse(GoogleBody, body), req.headers['user-agent']));
   }
 
   /** Sends a one-time code for choosing a new password. */

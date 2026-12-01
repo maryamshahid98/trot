@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
-import { menuFor, PATH } from './constants';
+import { menuFor, PATH, ROLE } from './constants';
+import { CustomerApp } from './portal/CustomerApp';
 import { Shell } from './layout/Shell';
 import { Logo } from './ui/Logo';
 import { t } from './i18n';
@@ -27,6 +28,14 @@ const PAGES: Record<string, ReactElement> = {
 export function App() {
   const { user, ready } = useAuth();
   if (!ready) return <div className="boot" role="status" aria-label={t.shell.loading}><Logo size={34} /><span className="spinner" aria-hidden="true" /></div>;
+  if (user?.role === ROLE.CUSTOMER) {
+    return (
+      <Routes>
+        <Route path={PATH.LOGIN} element={<Navigate to={PATH.DASHBOARD} replace />} />
+        <Route path="*" element={<CustomerApp />} />
+      </Routes>
+    );
+  }
   // When the club requires two-step sign-in and it is not set up yet, the Security screen is the only one there is.
   const mustSetUp = user?.mfaEnrollmentRequired === true;
   const allowed = (user ? menuFor(user.role, user.title) : []).filter((n) => !mustSetUp || n.key === 'security');

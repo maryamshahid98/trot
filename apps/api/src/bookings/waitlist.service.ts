@@ -70,6 +70,8 @@ export class WaitlistService {
         const status = b.payWith === PAY_WITH.OFFICE ? BOOKING_STATUS.PENDING_OFFICE_PAYMENT : BOOKING_STATUS.CONFIRMED;
         const source = user.role === ROLE.CUSTOMER ? BOOKING_SOURCE.CUSTOMER_APP : BOOKING_SOURCE.STAFF_PORTAL;
         const ins = await insertBooking(c, { branchId: occ.branchId, occurrenceId: occ.id, riderId: entry.riderId, status, payWith: b.payWith, packageId: b.packageId, source, userId: user.id, now, policy });
+        // A place taken from the waitlist stays part of the weekly booking it was asked for.
+        await c.query(`UPDATE bookings SET series_id = (SELECT series_id FROM waitlist_entries WHERE id = $2) WHERE id = $1`, [ins.id, id]);
         await c.query(`UPDATE waitlist_entries SET status = $2 WHERE id = $1`, [id, WAITLIST_STATUS.CONVERTED]);
         await writeAudit(c, user, occ.branchId, AUDIT.WAITLIST_ACCEPT, ENTITY.WAITLIST_ENTRY, id, { bookingId: ins.id, payWith: b.payWith });
         return { ok: { id: ins.id, status, holdExpiresAt: ins.holdExpiresAt } };

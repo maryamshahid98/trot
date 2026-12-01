@@ -14,7 +14,7 @@ export function holdsPlace(b: Booking, now: number, policy: Policy): boolean {
     case "completed":
       return true;
     case "pending_office_payment":
-      return b.createdAt + policy.officeHoldMinutes * MS.minute > now;
+      return (b.holdExpiresAt ?? b.createdAt + policy.officeHoldMinutes * MS.minute) > now;
     default:
       return false;
   }

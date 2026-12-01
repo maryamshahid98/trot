@@ -6,7 +6,7 @@ export const en = {
     staff: 'Staff', money: 'Money', progress: 'Progress', comms: 'Comms', reports: 'Reports', admin: 'Admin', security: 'Security',
   },
   login: {
-    title: 'Sign in', subtitle: 'Club staff portal', identifier: 'Email or phone', password: 'Password',
+    title: 'Sign in', subtitle: 'For riders, parents and club staff', identifier: 'Email or phone', password: 'Password',
     submit: 'Sign in', working: 'Signing in…', staffOnly: 'This portal is for club staff. Please use the Trot app.',
     failed: 'Sign-in failed. Check your details and try again.', tooMany: 'Too many attempts. Wait a minute and try again.',
     offline: 'Cannot reach the server. Check that the API is running.',

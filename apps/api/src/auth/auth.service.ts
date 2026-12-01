@@ -1,6 +1,8 @@
-import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import type pg from 'pg';
-import { ACCOUNT_STATUS, AUDIT, ENTITY, LIMITS } from '../config/constants.ts';
+import { errorMessage } from '../common/errors.ts';
+import { ACCOUNT_STATUS, AUDIT, ENTITY, LIMITS, ROLE } from '../config/constants.ts';
+import { linkWalkInRiders } from './link-riders.ts';
 import { APP_CONFIG } from '../config/env.ts';
 import type { AppConfig } from '../config/env.ts';
 import { DbService } from '../db/db.service.ts';
@@ -17,6 +19,8 @@ export interface SessionAccount { id: string; role: string; full_name: string | 
 
 @Injectable()
 export class AuthService {
+  private readonly log = new Logger(AuthService.name);
+
   constructor(
     @Inject(DbService) private readonly db: DbService,
     @Inject(TokenService) private readonly tokens: TokenService,
@@ -81,6 +85,8 @@ export class AuthService {
   /** The sign-in is complete (password, and the code if there is one): clear the failure count and hand out the tokens. */
   async startSession(a: SessionAccount, userAgent?: string) {
     const { accessTtlSeconds } = this.config.auth;
+    // Done first, so the sign-in answer already knows every branch. A problem here must never stop someone signing in.
+    if (a.role === ROLE.CUSTOMER) await linkWalkInRiders(this.db, a.id).catch((e: unknown) => this.log.warn(`Linking riders failed for account ${a.id}: ${errorMessage(e)}`));
     return this.db.tx(async (c) => {
       await c.query('UPDATE accounts SET failed_logins = 0, locked_until = NULL WHERE id = $1', [a.id]);
       const branches = await c.query(`SELECT branch_id::text AS id FROM account_branches WHERE account_id = $1`, [a.id]);

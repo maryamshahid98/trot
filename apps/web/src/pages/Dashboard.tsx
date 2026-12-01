@@ -45,7 +45,7 @@ export function Dashboard() {
               { head: 'Class or ride', cell: (o) => <b>{o.title}</b>, width: '1.6fr' },
               { head: 'Type', cell: (o) => label(o.format), width: '0.9fr' },
               { head: 'Where', cell: (o) => o.arenaName }, { head: 'Coach', cell: (o) => o.coachName },
-              { head: 'Free', cell: (o) => `${Math.max(0, o.capacity - o.booked)} of ${o.capacity}`, width: '0.6fr' }, { head: 'Status', cell: (o) => <Badge value={o.status} />, width: '0.9fr' },
+              { head: 'Places left', cell: (o) => `${Math.max(0, (o.places ?? o.capacity) - o.booked)} of ${o.places ?? o.capacity}`, width: '0.6fr' }, { head: 'Status', cell: (o) => <Badge value={o.status} />, width: '0.9fr' },
             ]} />
           )}</Load>
         </Card>
