@@ -43,6 +43,8 @@ export interface Occurrence {
   bookUntilHours?: number | null;
   /** A one-off Trial or Single Class: paid by itself, never from a package. */
   singleVisit?: boolean;
+  /** A trial ride: one per rider, before choosing a package. */
+  isTrial?: boolean;
 }
 
 export type BookingStatus =

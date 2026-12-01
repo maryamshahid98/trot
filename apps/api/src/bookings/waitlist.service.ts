@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { canAccept } from '@trot/domain';
+import { canAccept, isFreeTrial } from '@trot/domain';
 import type { WaitlistEntry } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
@@ -67,7 +67,7 @@ export class WaitlistService {
         const state = await loadClassState(c, occ.id, now);
         if (state.inClass.length + (state.offered - 1) >= occ.capacity) throw new ConflictException(problem('The place is no longer available.', FLOW_PROBLEM.PLACE_TAKEN));
 
-        const status = b.payWith === PAY_WITH.OFFICE ? BOOKING_STATUS.PENDING_OFFICE_PAYMENT : BOOKING_STATUS.CONFIRMED;
+        const status = b.payWith === PAY_WITH.OFFICE && !isFreeTrial(occ) ? BOOKING_STATUS.PENDING_OFFICE_PAYMENT : BOOKING_STATUS.CONFIRMED;
         const source = user.role === ROLE.CUSTOMER ? BOOKING_SOURCE.CUSTOMER_APP : BOOKING_SOURCE.STAFF_PORTAL;
         const ins = await insertBooking(c, { branchId: occ.branchId, occurrenceId: occ.id, riderId: entry.riderId, status, payWith: b.payWith, packageId: b.packageId, source, userId: user.id, now, policy });
         // A place taken from the waitlist stays part of the weekly booking it was asked for.

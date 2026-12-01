@@ -575,3 +575,72 @@ describe('sign-in codes', () => {
     assert.notEqual((await row()).hash, first.hash);
   });
 });
+
+describe('what each role may do', () => {
+  test('the permission list matches the server: everything left out of it is refused', async () => {
+    const all = new Set<string>();
+    const lists = new Map<string, { token: string; can: Set<string> }>();
+    for (const role of ['owner', 'manager', 'reception', 'coach', 'stable_hand', 'scheduler', 'finance', 'auditor']) {
+      const s = await staff(role);
+      const r = await api('GET', '/auth/permissions', { token: s.token });
+      assert.equal(r.status, 200, role);
+      lists.set(role, { token: s.token, can: new Set(r.body.can as string[]) });
+      for (const k of r.body.can as string[]) all.add(k);
+    }
+    lists.set('customer', { token: (await customer()).token, can: new Set() });
+    lists.get('customer')!.can = new Set((await api('GET', '/auth/permissions', { token: lists.get('customer')!.token })).body.can as string[]);
+    for (const k of lists.get('customer')!.can) all.add(k);
+
+    const has = (role: string, k: string) => lists.get(role)!.can.has(k);
+    assert.deepEqual([has('coach', 'POST /schedule'), has('reception', 'POST /schedule'), has('scheduler', 'POST /riders'), has('reception', 'POST /riders')], [false, true, false, true]);
+    assert.deepEqual([has('finance', 'POST /adjustments/:/approve'), has('auditor', 'GET /riders'), has('auditor', 'POST /riders'), has('manager', 'PATCH /organisation'), has('owner', 'PATCH /organisation')], [true, true, false, false, true]);
+
+    let refused = 0;
+    for (const [role, { token, can }] of lists) {
+      for (const key of all) {
+        if (can.has(key)) continue; // only what must be refused is sent, so nothing is ever changed
+        const [method, path] = key.split(' ') as [string, string];
+        const r = await api(method, path.replaceAll(':', '00000000-0000-4000-8000-000000000000'), { token, ...(method === 'GET' ? {} : { body: {} }) });
+        assert.equal(r.status, 403, `${role} ${key}: ${r.text}`);
+        refused += 1;
+      }
+    }
+    assert.ok(refused > 100, `${refused} refusals checked`);
+  });
+});
+
+describe('arenas: levels, hours and removal', () => {
+  const at = Date.UTC(2032, 0, 4, 6) + Math.floor(Math.random() * 500) * 7 * 24 * HOUR;
+  const make = async (token: string, more: object = {}) => (await post('/arenas', token, { branchId: BRANCH, name: `Level ${Date.now()}-${Math.random()}`, maxCapacity: 6, supportedLevels: ['advanced'], ...more })).body.id as string;
+
+  test('a session of another level is refused unless a manager overrides, and the arena is not offered', async () => {
+    const m = await staff('manager');
+    const coach = await staff('coach');
+    const arenaId = await make(m.token);
+    const body = { branchId: BRANCH, title: 'Wrong level', arenaId, coachId: coach.id, format: 'group', minLevel: 'beginner', capacity: 2, startsAt: new Date(at).toISOString(), endsAt: new Date(at + HOUR).toISOString() };
+    const r = await post('/schedule', m.token, body);
+    assert.equal(r.status, 422, r.text);
+    assert.ok(r.body.problems.some((p: { code: string }) => p.code === 'ARENA_LEVEL'), r.text);
+    const found = (await api('GET', `/schedule/availability?branchId=${BRANCH}&startsAt=${body.startsAt}&minLevel=beginner`, { token: m.token })).body.arenas.find((a: { id: string }) => a.id === arenaId);
+    assert.equal(found.free, false);
+    assert.match(found.reasons.join(' '), /Not for beginner riders/);
+    assert.equal((await post('/schedule', m.token, { ...body, override: { reason: 'Agreed with the parents' } })).status, 201);
+  });
+
+  test('an arena with sessions ahead cannot be removed or lose their level; an unused one disappears', async () => {
+    const m = await staff('manager');
+    const used = await make(m.token);
+    await makeClass({ startsAt: at + 48 * HOUR, arenaId: used });
+    await ctx.admin.query(`UPDATE occurrences SET min_level = 'advanced' WHERE arena_id = $1`, [used]);
+    assert.equal((await api('DELETE', `/arenas/${used}`, { token: m.token })).status, 409);
+    assert.equal((await api('PATCH', `/arenas/${used}`, { token: m.token, body: { supportedLevels: ['beginner'] } })).status, 409);
+    const spare = await make(m.token, { opensAt: '06:00', closesAt: '22:00' });
+    const reception = await staff('reception');
+    assert.equal((await api('DELETE', `/arenas/${spare}`, { token: reception.token })).status, 403);
+    const gone = await api('DELETE', `/arenas/${spare}`, { token: m.token });
+    assert.equal(gone.status, 200, gone.text);
+    const list = (await api('GET', `/arenas?branchId=${BRANCH}`, { token: m.token })).body.arenas as { id: string }[];
+    assert.ok(!list.some((a) => a.id === spare));
+    assert.equal((await api('DELETE', `/arenas/${spare}`, { token: m.token })).status, 404);
+  });
+});

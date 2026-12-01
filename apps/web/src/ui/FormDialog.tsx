@@ -7,7 +7,7 @@ import { tr } from '../i18n';
 
 export type FieldDef = FieldShape & { /** Show this field only when this returns true for the answers so far. */ showIf?: (v: Values) => boolean };
 type FieldShape =
-  | { name: string; label: string; type: 'text' | 'password' | 'email' | 'tel' | 'date' | 'datetime'; required?: boolean; hint?: string }
+  | { name: string; label: string; type: 'text' | 'password' | 'email' | 'tel' | 'date' | 'datetime' | 'time'; required?: boolean; hint?: string }
   | { name: string; label: string; type: 'number' | 'money'; required?: boolean; hint?: string; min?: number; max?: number }
   | { name: string; label: string; type: 'textarea'; required?: boolean; hint?: string }
   | { name: string; label: string; type: 'checkbox'; hint?: string }

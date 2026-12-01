@@ -46,6 +46,8 @@ export const CreateRider = z.object({
   medicalNotes: notes.optional(),
   allergies: notes.optional(),
   guardianAccountId: uuid.optional(), // staff only
+  /** Staff only: the parent of a child, who signs in online with this email. */
+  parent: z.object({ name: plain(LIMITS.nameMax), email: z.string().trim().toLowerCase().email().max(254), phone: phoneNumber.optional() }).optional(),
   isWalkIn: z.boolean().optional(), // staff only
   confirmDuplicate: z.boolean().optional(), // staff only: save although a rider with this name and birth date exists
 });

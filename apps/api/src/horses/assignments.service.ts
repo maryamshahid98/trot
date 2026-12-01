@@ -10,7 +10,7 @@ import { dayKeyFor, epochMs } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
 import { AUDIT, ENTITY, HORSE_PROBLEM, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, OVERRIDABLE_HORSE_CODES, PG_ERROR, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
-import { AssignHorse, AssignmentParams, IdParam, ReplaceHorse, SuggestQuery } from './horses.schemas.ts';
+import { AssignHorse, AssignmentParams, FreeQuery, IdParam, ReplaceHorse, SuggestQuery } from './horses.schemas.ts';
 import { pgErrorCode } from '../common/errors.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
@@ -126,6 +126,25 @@ export class AssignmentsService {
     }
   }
 
+  /** For each session: the horse the rider already has, and those still free for them. Booking gives the first. */
+  async freeFor(query: unknown, user: AuthUser) {
+    const q = parse(FreeQuery, query);
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+      const rider = (await c.query(`SELECT weight_kg IS NULL AS "noWeight" FROM riders WHERE id = $1`, [q.riderId])).rows[0];
+      if (!rider) throw new NotFoundException('Rider not found.');
+      const sessions = (
+        await c.query(
+          `SELECT o.id, (SELECT h.name FROM horse_assignments a JOIN horses h ON h.id = a.horse_id WHERE a.occurrence_id = o.id AND a.rider_id = $1 LIMIT 1) AS mine,
+                  array(SELECT f.horse_name FROM free_horses(o.id, $1) f) AS free
+             FROM occurrences o WHERE o.id = ANY($2::uuid[])`,
+          [q.riderId, q.ids],
+        )
+      ).rows;
+      // Most horses have a weight limit, so a missing weight is the usual reason none can be given.
+      return { sessions: sessions.map((s) => ({ ...s, needsWeight: rider.noWeight === true && !s.mine && !s.free.length })) };
+    });
+  }
+
   /** The upcoming classes and rides a horse is down for, drafts included. A coach sees only their own. */
   async upcoming(rawId: string, user: AuthUser) {
     const { id } = parse(IdParam, { id: rawId });
@@ -166,9 +185,10 @@ export class AssignmentsService {
         )
       ).rows[0];
       if (!r) throw new UnprocessableEntityException(problem('That rider is not booked into this class.', HORSE_PROBLEM.RIDER_NOT_IN_CLASS));
-      if ((await c.query(`SELECT 1 FROM horse_assignments WHERE occurrence_id = $1 AND rider_id = $2`, [occ.id, b.riderId])).rowCount) {
-        throw new ConflictException(problem('That rider already has a horse for this class. Remove it first to change.', HORSE_PROBLEM.RIDER_HAS_HORSE));
-      }
+      const has = (await c.query(`SELECT id, auto_given AS "autoGiven" FROM horse_assignments WHERE occurrence_id = $1 AND rider_id = $2`, [occ.id, b.riderId])).rows[0];
+      if (has && !has.autoGiven) throw new ConflictException(problem('That rider already has a horse for this class. Remove it first to change.', HORSE_PROBLEM.RIDER_HAS_HORSE));
+      // One the booking gave by itself goes back to the session's free horses; if the new one is refused, nothing changes.
+      if (has) await c.query(`UPDATE horse_assignments SET rider_id = NULL, auto_given = false WHERE id = $1`, [has.id]);
       riderLevels = [r.level];
     } else {
       riderLevels = (
@@ -176,9 +196,9 @@ export class AssignmentsService {
       ).rows.map((x) => x.level);
     }
 
-    if ((await c.query(`SELECT 1 FROM horse_assignments WHERE occurrence_id = $1 AND horse_id = $2`, [occ.id, b.horseId])).rowCount) {
-      throw new ConflictException(problem('This horse is already on this session.', HORSE_PROBLEM.HORSE_BUSY));
-    }
+    // A horse already on the session with nobody on it can be given to a rider; otherwise it is taken.
+    const on = (await c.query(`SELECT id, rider_id AS "riderId" FROM horse_assignments WHERE occurrence_id = $1 AND horse_id = $2`, [occ.id, b.horseId])).rows[0];
+    if (on && (!b.riderId || on.riderId)) throw new ConflictException(problem('This horse is already on this session.', HORSE_PROBLEM.HORSE_BUSY));
 
     // Lock the horse so two people planning its week at the same moment count its sessions one after the other.
     const horse = await this.horseFor(c, b.horseId, true);
@@ -195,12 +215,47 @@ export class AssignmentsService {
     }
 
     const ins = (
-      await c.query(`INSERT INTO horse_assignments (occurrence_id, horse_id, rider_id, during) SELECT id, $2, $3, during FROM occurrences WHERE id = $1 RETURNING id`, [occ.id, b.horseId, b.riderId ?? null])
+      on
+        ? await c.query(`UPDATE horse_assignments SET rider_id = $2 WHERE id = $1 RETURNING id`, [on.id, b.riderId])
+        : await c.query(`INSERT INTO horse_assignments (occurrence_id, horse_id, rider_id, during) SELECT id, $2, $3, during FROM occurrences WHERE id = $1 RETURNING id`, [occ.id, b.horseId, b.riderId ?? null])
     ).rows[0];
     await writeAudit(c, user, occ.branchId, overridden ? AUDIT.HORSE_ASSIGN_OVERRIDE : AUDIT.HORSE_ASSIGN, ENTITY.ASSIGNMENT, ins.id, {
       occurrenceId: occ.id, horseId: b.horseId, riderId: b.riderId ?? null, ...(overridden ? { overridden: reasons.map((r) => r.code), reason: b.override!.reason } : {}),
     });
     return { id: ins.id as string, overridden, problems: overridden ? reasons : [] };
+  }
+
+  /**
+   * Gives a session up to `wanted` more horses that are fit, free and suitable, the least worked that week first, so the
+   * work is shared. A horse working within `apartMinutes` before or after is passed over, so none takes two sessions in a
+   * row. Every rule for assigning by hand applies. Runs inside the caller's transaction; returns how many were given.
+   */
+  async autoAssign(c: Tx, occurrenceId: string, wanted: number, user: AuthUser, apartMinutes: number): Promise<number> {
+    const now = Date.now();
+    const { occ } = await this.openClass(c, occurrenceId, user, now);
+    // Only horses chosen for this arena, fit, and with nothing near this time: the full rules are then checked one by one.
+    const candidates = (
+      await c.query(
+        `SELECT h.id FROM horses h JOIN horse_arenas ha ON ha.horse_id = h.id AND ha.arena_id = $3
+          WHERE h.branch_id = $1 AND h.status = $2
+            AND NOT EXISTS (SELECT 1 FROM horse_assignments a JOIN occurrences o ON o.id = a.occurrence_id
+                             WHERE a.horse_id = h.id AND o.status <> 'cancelled'
+                               AND a.during && tstzrange($4::timestamptz - make_interval(mins => $6), $5::timestamptz + make_interval(mins => $6)))
+          ORDER BY (SELECT count(*) FROM horse_assignments a WHERE a.horse_id = h.id AND a.during && tstzrange($4::timestamptz - interval '3 days', $4::timestamptz + interval '4 days')), h.name`,
+        [occ.branchId, HORSE_STATUS.AVAILABLE, occ.arenaId, iso(occ.startsAt), iso(occ.endsAt), apartMinutes],
+      )
+    ).rows as { id: string }[];
+    let given = 0;
+    for (const { id } of candidates) {
+      if (given >= wanted) break;
+      const horse = (await this.horseFor(c, id, true))!;
+      // Nobody is booked yet, so the horse must suit the session's own level.
+      if ((await this.reasonsFor(c, occ, horse, [occ.minLevel], now)).length) continue;
+      const ins = (await c.query(`INSERT INTO horse_assignments (occurrence_id, horse_id, during) SELECT id, $2, during FROM occurrences WHERE id = $1 RETURNING id`, [occ.id, id])).rows[0];
+      await writeAudit(c, user, occ.branchId, AUDIT.HORSE_ASSIGN, ENTITY.ASSIGNMENT, ins.id, { occurrenceId: occ.id, horseId: id, riderId: null, automatic: true });
+      given += 1;
+    }
+    return given;
   }
 
   async unassign(rawId: string, rawAssignmentId: string, user: AuthUser) {
@@ -235,7 +290,8 @@ export class AssignmentsService {
       const horses = (await c.query(`SELECT h.id, h.name FROM horses h WHERE h.branch_id = $1 AND h.status <> $2 ORDER BY h.name LIMIT $3`, [occ.branchId, HORSE_STATUS.RETIRED, LIMITS.horseSuggestionsMax])).rows;
       const suitable: { id: string; name: string }[] = [];
       const unsuitable: { id: string; name: string; problems: Reason[] }[] = [];
-      const on = new Set((await c.query(`SELECT horse_id AS id FROM horse_assignments WHERE occurrence_id = $1`, [occ.id])).rows.map((x) => x.id as string));
+      // For a named rider, a session horse that nobody is on yet may still be chosen.
+      const on = new Set((await c.query(`SELECT horse_id AS id FROM horse_assignments WHERE occurrence_id = $1 AND ($2::boolean OR rider_id IS NOT NULL)`, [occ.id, !q.riderId])).rows.map((x) => x.id as string));
       for (const h of horses) {
         const horse = (await this.horseFor(c, h.id, false))!;
         const reasons = await this.reasonsFor(c, occ, horse, riderLevels, now, q.riderId);

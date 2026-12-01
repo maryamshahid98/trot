@@ -120,6 +120,7 @@ export const AUDIT = {
   POLICY_UPDATE: 'branch.policy_update',
   ARENA_CREATE: 'arena.create',
   ARENA_UPDATE: 'arena.update',
+  ARENA_REMOVE: 'arena.remove',
   CLOSURE_CREATE: 'arena.closure_create',
   CLOSURE_DELETE: 'arena.closure_delete',
   LEAVE_CREATE: 'leave.create',
@@ -202,6 +203,12 @@ export const LIMITS = {
   mfaRecoveryCodes: 10,
   notificationBatch: 50, // messages sent per branch per run of the sender
   horseUpcomingMax: 200, // most upcoming sessions listed when a horse has to be replaced
+  generateMaxDays: 31, // automatic creation of classes and rides, per run
+  generateBreakMinutes: 15, // and a horse is kept free this long on both sides of a session
+  generateSessionMinutes: 30, // every session made automatically is this long
+  generateMaxSessions: 400,
+  generateMaxTypes: 20,
+  generateMaxBreakMinutes: 240,
   moneyDueListLimit: 1000, // most rows on the "unpaid" and "refunds due" lists
   notificationImmediateBatch: 20, // most messages per branch sent while a request is being answered
   notificationLeaseMinutes: 5, // a message claimed by a sender that then died is picked up again after this long

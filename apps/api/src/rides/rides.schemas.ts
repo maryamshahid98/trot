@@ -29,6 +29,7 @@ export const ListRideTypes = z.object({ branchId: uuid.optional(), includeInacti
 
 export const CreateRideType = z.object({
   branchId: uuid.optional(),
+  trial: z.boolean().optional(),
   name: fields.name,
   description: fields.description.optional(),
   priceMinor: fields.priceMinor,

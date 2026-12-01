@@ -1,3 +1,4 @@
+import { useAuth } from '../auth/AuthContext';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { useBranch } from '../lib/branch';
@@ -20,6 +21,7 @@ const PAGE = 25;
 
 export function Comms() {
   const { branchId, branch } = useBranch();
+  const { can } = useAuth();
   const act = useAct();
   const toast = useToast();
   const [tab, setTab] = useState<'sent' | 'wording'>('sent');
@@ -36,7 +38,7 @@ export function Comms() {
 
   return (
     <>
-      <PageHead title="Communications" sub={`${branch?.name ?? ''} · who was told what`} actions={<Btn kind="primary" onClick={sendNow}>Send now</Btn>} />
+      <PageHead title="Communications" sub={`${branch?.name ?? ''} · who was told what`} actions={can('POST /notifications/dispatch') ? <Btn kind="primary" onClick={sendNow}>Send now</Btn> : undefined} />
       <div className="page">
         <Tabs tabs={[{ id: 'sent', label: 'Sent messages' }, { id: 'wording', label: 'Message templates' }]} value={tab} onChange={setTab} />
         {tab === 'wording' && <TemplatesTab />}
@@ -57,7 +59,7 @@ export function Comms() {
                 { head: 'To', cell: (m) => <span><b>{m.recipientName ?? ''}</b><br /><span className="sub">{m.to} · {m.channel}</span></span>, width: '1.6fr' },
                 { head: 'About', cell: (m) => <span><b>{EVENT_LABELS[m.event] ?? m.event}</b><br /><span className="sub">{m.subject}</span></span>, width: '2fr' },
                 { head: 'Status', cell: (m) => <span><Badge value={m.status} />{m.attempts > 1 && <span className="sub"> {m.attempts} tries</span>}{m.lastError && <><br /><span className="sub">{m.lastError}</span></>}</span>, width: '1.6fr' },
-                { head: '', right: true, cell: (m) => (m.status === 'failed' || m.status === 'skipped' ? <Btn small onClick={() => retry(m)}>Try again</Btn> : null) },
+                { head: '', right: true, cell: (m) => ((m.status === 'failed' || m.status === 'skipped') && can('POST /notifications/:/retry') ? <Btn small onClick={() => retry(m)}>Try again</Btn> : null) },
               ]} />
               <div className="actions" style={{ paddingTop: 12 }}>
                 <Btn small disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>‹ Previous</Btn>

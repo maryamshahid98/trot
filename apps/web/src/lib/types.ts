@@ -17,7 +17,7 @@ export interface RosterBooking {
   inReview?: boolean;
   payAtSession?: boolean; number: string; attendance: string | null; horseId: string | null; outcome: string | null; skillIds: string[]; notes: string | null; id: string; status: string; payWith: string; createdAt: string; riderId: string; riderName: string; level: string; source: string; holdExpiresAt: string | null; owedMinor: number | null }
 export interface WaitEntry { id: string; status: string; joinedAt: string; offerExpiresAt: string | null; riderId: string; riderName: string }
-export interface Arena {
+export interface Arena { coachId: string | null; coachName: string | null; horseCount: number;
   id: string; name: string; maxCapacity: number; supportedLevels: string[]; kind: string | null; surface: string | null; activities: string | null;
   lengthM: number | null; widthM: number | null; sharedUse: boolean; opensAt: string | null; closesAt: string | null;
 }
@@ -29,7 +29,7 @@ export interface Horse {
 export interface RideType {
   id: string; name: string; description: string | null; priceMinor: number; durationMinutes: number; capacity: number; minLevel: string;
   minAgeYears: number | null; active: boolean; activeFrom: string | null; activeTo: string | null;
-  arenaId: string | null; maxRiderWeightKg: number | null; bookUntilHours: number | null; cancelHours: number | null; horseRequired: boolean;
+  arenaId: string | null; maxRiderWeightKg: number | null; bookUntilHours: number | null; cancelHours: number | null; horseRequired: boolean; trial: boolean;
   rates: { id: string; fromDate: string; priceMinor: number; durationMinutes: number }[];
 }
 export interface ClassType {

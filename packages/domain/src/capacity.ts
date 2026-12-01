@@ -14,6 +14,9 @@ export type Placement = "confirmed" | "pending_office_payment" | "waitlisted";
  * IMPORTANT: this is only correct if the caller holds a lock on the occurrence row while it counts and inserts
  * (see db/migrations). Two people asking for the last place must be decided one after the other.
  */
+/** A free trial ride has nothing to pay, so nothing is held waiting for the office. */
+export const isFreeTrial = (occ: Pick<Occurrence, "priceMinor" | "isTrial">): boolean => occ.isTrial === true && occ.priceMinor === 0;
+
 export function place(
   occ: Occurrence,
   bookings: readonly Booking[],
@@ -22,7 +25,7 @@ export function place(
   policy: Policy,
 ): Placement {
   if (spotsLeft(occ, bookings, now, policy) === 0) return "waitlisted";
-  return payWith === "office" ? "pending_office_payment" : "confirmed";
+  return payWith === "office" && !isFreeTrial(occ) ? "pending_office_payment" : "confirmed";
 }
 
 /** OD-14: an unpaid office booking may only be confirmed by a manager when the club allows it. */

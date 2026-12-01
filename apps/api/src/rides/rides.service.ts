@@ -14,9 +14,9 @@ import { pgErrorCode } from '../common/errors.ts';
 const problem = (message: string, code: string, field?: string) => ({ message, problems: [{ code, ...(field ? { field } : {}), message }] });
 const COLUMNS = `id, branch_id AS "branchId", name, description, price_minor AS "priceMinor", duration_minutes AS "durationMinutes", capacity,
   min_level AS "minLevel", min_age_years AS "minAgeYears", active, to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
-  arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired",
+  arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial,
   (SELECT coalesce(json_agg(json_build_object('id', r.id, 'fromDate', to_char(r.from_date, 'YYYY-MM-DD'), 'priceMinor', r.price_minor, 'durationMinutes', r.duration_minutes) ORDER BY r.from_date), '[]') FROM ride_rates r WHERE r.ride_type_id = ride_types.id) AS rates`;
-const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required' };
+const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required', trial: 'trial' };
 
 /** Request field -> column. Only these names are ever put into the UPDATE, never anything the caller typed. */
 const COLUMN_OF: Record<string, string> = {
@@ -142,14 +142,25 @@ export class RidesService {
    */
   async schedule(body: unknown, user: AuthUser) {
     const b = parse(CreateRide, body);
-    const startsAtMs = Date.parse(b.startsAt);
+    return this.schedules.createOccurrence(
+      {
+        branchId: b.branchId, title: '', arenaId: b.arenaId, coachId: b.coachId, format: RIDE_FORMAT, minLevel: 'beginner', status: b.status,
+        startsAt: b.startsAt, endsAt: b.startsAt, capacity: 1, priceMinor: 0, override: b.override,
+      },
+      user,
+      this.fromType(b),
+    );
+  }
 
-    const prepare: PrepareRide = async (c, branchId) => {
+  /** Fills a session from its ride type, inside the transaction that saves it. */
+  fromType(b: { rideTypeId: string; startsAt: string; capacity?: number; status: string }): PrepareRide {
+    const startsAtMs = Date.parse(b.startsAt);
+    return async (c, branchId, where) => {
       const t = (
         await c.query(
           `SELECT id, name, price_minor AS "priceMinor", duration_minutes AS "durationMinutes", capacity, min_level AS "minLevel", min_age_years AS "minAgeYears", active,
                   to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
-                  max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired"
+                  max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial
              FROM ride_types WHERE id = $1 AND branch_id = $2 FOR SHARE`,
           [b.rideTypeId, branchId],
         )
@@ -173,6 +184,11 @@ export class RidesService {
       }
       const rate = (await c.query(`SELECT price_minor AS "priceMinor", duration_minutes AS "durationMinutes" FROM ride_rates WHERE ride_type_id = $1 AND from_date <= $2 ORDER BY from_date DESC LIMIT 1`, [t.id, day])).rows[0];
       if (rate) Object.assign(t, rate);
+      // A trial ride takes the level of the arena it runs in (the first one, where an arena takes several).
+      if (t.trial) {
+        const level = (await c.query(`SELECT l::text AS level FROM arenas a, unnest(a.supported_levels) AS l WHERE a.id = $1 AND a.branch_id = $2 ORDER BY l LIMIT 1`, [where.arenaId, branchId])).rows[0]?.level;
+        if (level) t.minLevel = level;
+      }
       return {
         extra: { max_rider_weight_kg: t.maxRiderWeightKg, book_until_hours: t.bookUntilHours, cancel_hours: t.cancelHours, horse_required: t.horseRequired },
         rideTypeId: t.id,
@@ -186,15 +202,6 @@ export class RidesService {
         },
       };
     };
-
-    return this.schedules.createOccurrence(
-      {
-        branchId: b.branchId, title: '', arenaId: b.arenaId, coachId: b.coachId, format: RIDE_FORMAT, minLevel: 'beginner', status: b.status,
-        startsAt: b.startsAt, endsAt: b.startsAt, capacity: 1, priceMinor: 0, override: b.override,
-      },
-      user,
-      prepare,
-    );
   }
 
   private dbError(e: unknown) {

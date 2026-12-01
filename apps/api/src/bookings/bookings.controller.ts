@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Inject, Param, Post, Put, Query } from '@nestjs/common';
-import { CurrentUser, Roles } from '../auth/decorators.ts';
+import { CurrentUser, Roles, SelfService } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import { AttendanceService } from './attendance.service.ts';
@@ -31,17 +31,17 @@ export class BookingsController {
   review(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.reviews.decide(id, body, user); }
 
   /** Weekly bookings: look first, then book the chosen dates. */
-  @Post('series/preview') @Roles(...FAMILY_AND_STAFF)
+  @SelfService() @Post('series/preview') @Roles(...FAMILY_AND_STAFF)
   previewSeries(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.series.preview(body, user); }
 
-  @Post('series') @Roles(...FAMILY_AND_STAFF)
+  @SelfService() @Post('series') @Roles(...FAMILY_AND_STAFF)
   createSeries(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.series.create(body, user); }
 
   @Get('calendar.ics') @Roles(...FAMILY_AND_STAFF)
   @Header('Content-Type', 'text/calendar; charset=utf-8') @Header('Content-Disposition', 'attachment; filename="bookings.ics"')
   calendar(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.svc.calendar(query, user); }
 
-  @Post() @Roles(...FAMILY_AND_STAFF)
+  @SelfService() @Post() @Roles(...FAMILY_AND_STAFF)
   create(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.svc.create(body, user); }
 
   @Post(':id/cancel') @Roles(...FAMILY_AND_STAFF)
@@ -84,7 +84,7 @@ export class BookingsController {
 export class WaitlistController {
   constructor(@Inject(WaitlistService) private readonly svc: WaitlistService) {}
 
-  @Post(':id/accept') @Roles(...FAMILY_AND_STAFF)
+  @SelfService() @Post(':id/accept') @Roles(...FAMILY_AND_STAFF)
   accept(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.svc.accept(id, body, user); }
 
   @Post(':id/leave') @Roles(...FAMILY_AND_STAFF)

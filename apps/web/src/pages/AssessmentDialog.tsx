@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { post, api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { LEVELS, MANAGER_ROLES } from '../constants';
-import type { Role } from '../constants';
+import { LEVELS } from '../constants';
 import { useBranch } from '../lib/branch';
 import { fmtDate, label } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
@@ -26,7 +25,7 @@ const PASS = 3;
 
 /** Rating a rider's skills, and (for a manager who did not do the assessment) deciding on it. */
 export function AssessmentDialog({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { branchId } = useBranch();
   const act = useAct();
   const q = useQuery<Detail>(`/assessments/${id}`);
@@ -39,8 +38,8 @@ export function AssessmentDialog({ id, onClose, onChanged }: { id: string; onClo
   const [error, setError] = useState<string | null>(null);
 
   const mine = a?.assessorId === user?.id;
-  const editable = !!a && mine && (a.status === 'draft' || a.status === 'needs_more');
-  const canDecide = !!a && !mine && a.status === 'submitted' && MANAGER_ROLES.includes(user!.role as Role);
+  const editable = !!a && mine && can('PUT /assessments/:') && (a.status === 'draft' || a.status === 'needs_more');
+  const canDecide = !!a && !mine && a.status === 'submitted' && can('POST /assessments/:/decision');
   const recommendation = draft.recommendation ?? a?.recommendation ?? 'promote';
   const notes = draft.notes ?? a?.notes ?? '';
   const ratingOf = (skillId: string): number | '' => draft.ratings[skillId] ?? a?.ratings.find((r) => r.skillId === skillId)?.rating ?? '';

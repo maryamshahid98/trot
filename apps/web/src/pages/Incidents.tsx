@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, fetchFile, post, uploadFile } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { FRONT_DESK, INCIDENT_SEVERITIES, INCIDENT_TRANSITIONS, MANAGER_ROLES } from '../constants';
+import { ROLE, INCIDENT_SEVERITIES, INCIDENT_TRANSITIONS } from '../constants';
 import type { Role } from '../constants';
 import { useBranch } from '../lib/branch';
 import { fmtDateTime, zonedToIso } from '../lib/format';
@@ -61,10 +61,8 @@ export function IncidentList({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) =
 }
 
 export function IncidentDialog({ id, onClose }: { id: string; onClose: () => void }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const role = user!.role as Role;
-  const manager = MANAGER_ROLES.includes(role);
-  const front = FRONT_DESK.includes(role);
   const act = useAct();
   const q = useQuery<Detail>(`/incidents/${id}/detail`);
   const staff = useStaff();
@@ -73,6 +71,9 @@ export function IncidentDialog({ id, onClose }: { id: string; onClose: () => voi
   const done = () => { setDlg(null); q.reload(); };
   const d = q.data;
   const closed = d?.status === 'closed';
+  const plans = can('POST /incidents/:/actions');
+  // Only an owner closes a critical incident, so nobody else is offered that step.
+  const nextStages = (INCIDENT_TRANSITIONS[d?.status ?? ''] ?? []).filter((s) => s !== 'closed' || d?.severity !== 'critical' || role === ROLE.OWNER);
   const upload = (file: File | undefined) => file && void act(async () => { await uploadFile(`/incidents/${id}/file`, file); q.reload(); }, 'File attached');
   const download = (f: { id: string; fileName: string }) => void act(async () => {
     const { blob } = await fetchFile(`/incidents/${id}/files/${f.id}`);
@@ -88,29 +89,29 @@ export function IncidentDialog({ id, onClose }: { id: string; onClose: () => voi
       <Load q={q}>{(i) => (<>
         <div className="actions" style={{ paddingBottom: 12 }}>
           <Badge value={i.severity} /> <Badge value={i.status} /><span style={{ flex: 1 }} />
-          {front && !closed && <Btn onClick={() => setDlg('edit')}>Edit details</Btn>}
-          {manager && <Btn kind="primary" onClick={() => setDlg('status')}>Move to next stage</Btn>}
+          {can('PATCH /incidents/:') && !closed && <Btn onClick={() => setDlg('edit')}>Edit details</Btn>}
+          {can('POST /incidents/:/status') && nextStages.length > 0 && <Btn kind="primary" onClick={() => setDlg('status')}>Move to next stage</Btn>}
         </div>
         <dl className="kv">
           <dt>What</dt><dd>{i.kind}: {i.description}</dd><dt>When</dt><dd>{fmtDateTime(i.occurredAt)}</dd><dt>Reported by</dt><dd>{i.reportedByName ?? '—'}</dd>
           <dt>Rider</dt><dd>{i.riderName ?? '—'}</dd><dt>Horse</dt><dd>{i.horseName ?? '—'}</dd><dt>Where</dt><dd>{i.arenaName ?? '—'}</dd>
           <dt>Other people</dt><dd>{i.people ?? '—'}</dd><dt>Witnesses</dt><dd>{i.witnesses ?? '—'}</dd><dt>Immediate action</dt><dd>{i.immediateAction ?? '—'}</dd>
         </dl>
-        <Card title="Corrective actions" actions={manager && !closed ? <Btn small kind="primary" onClick={() => setDlg('action')}>Add action</Btn> : undefined}>
+        <Card title="Corrective actions" actions={plans && !closed ? <Btn small kind="primary" onClick={() => setDlg('action')}>Add action</Btn> : undefined}>
           <Table rowKey={(a) => a.id} rows={i.actions} empty="None." cols={[
             { head: 'Action', cell: (a) => a.action, width: '2fr' }, { head: 'Owner', cell: (a) => a.ownerName ?? '' }, { head: 'Due', cell: (a) => a.dueOn ?? '' },
             { head: 'Done', cell: (a) => (a.doneAt ? `${fmtDateTime(a.doneAt)}: ${a.doneNote}` : <Badge value="open" />), width: '1.6fr' },
-            { head: '', right: true, cell: (a) => (manager && !a.doneAt && !closed ? <Btn small onClick={() => setDlg({ done: a.id })}>Mark done</Btn> : null) },
+            { head: '', right: true, cell: (a) => (can('POST /incidents/:/actions/:/done') && !a.doneAt && !closed ? <Btn small onClick={() => setDlg({ done: a.id })}>Mark done</Btn> : null) },
           ]} />
         </Card>
         <Card title="Evidence">
-          <Table rowKey={(f) => f.id} rows={i.files} empty="No files." cols={[{ head: 'File', cell: (f) => f.fileName, width: '3fr' }, { head: '', right: true, cell: (f) => <Btn small onClick={() => download(f)}>Download</Btn> }]} />
-          {!closed && <div className="field"><label htmlFor="evidence">Add a photo or PDF</label><input id="evidence" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} /></div>}
+          <Table rowKey={(f) => f.id} rows={i.files} empty="No files." cols={[{ head: 'File', cell: (f) => f.fileName, width: '3fr' }, { head: '', right: true, cell: (f) => (can('GET /incidents/:/files/:') ? <Btn small onClick={() => download(f)}>Download</Btn> : null) }]} />
+          {!closed && can('PUT /incidents/:/file') && <div className="field"><label htmlFor="evidence">Add a photo or PDF</label><input id="evidence" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} /></div>}
         </Card>
       </>)}</Load>
       {dlg === 'edit' && d && <FormDialog wide title="Edit details" onClose={() => setDlg(null)} onDone={done} initial={asValues(d, ['riderId', 'horseId', 'arenaId', 'people', 'witnesses', 'immediateAction'])} fields={[...subjects]} onSubmit={(v) => api('PATCH', `/incidents/${id}`, subjectBody(v))} />}
       {dlg === 'status' && d && <FormDialog title="Move to next stage" onClose={() => setDlg(null)} onDone={done}
-        fields={[{ name: 'status', label: 'Next stage', type: 'select', required: true, options: opts(INCIDENT_TRANSITIONS[d.status] ?? []) }, { name: 'note', label: 'Note', type: 'text', hint: 'Needed to close or reopen.' }]}
+        fields={[{ name: 'status', label: 'Next stage', type: 'select', required: true, options: opts(nextStages) }, { name: 'note', label: 'Note', type: 'text', hint: 'Needed to close or reopen.' }]}
         onSubmit={(v) => post(`/incidents/${id}/status`, { status: v.status, ...(v.note ? { note: v.note } : {}) })} />}
       {dlg === 'action' && <FormDialog title="Add a corrective action" onClose={() => setDlg(null)} onDone={done}
         fields={[{ name: 'action', label: 'What must be done', type: 'textarea', required: true }, { name: 'ownerId', label: 'Who', type: 'select', options: staff.options, blank: 'Not assigned' }, { name: 'dueOn', label: 'By', type: 'date' }]}

@@ -17,34 +17,35 @@ interface Leave { id: string; staffId: string; staffName?: string; status: strin
 type F = null | 'new' | 'leave' | { role: Account } | { status: Account } | { reset: Account } | { mfa: Account } | { branches: Account } | { decide: Leave } | { cancel: Leave } | { profile: Account };
 
 export function Staff() {
-  const { user, branches } = useAuth();
+  const { user, branches, can } = useAuth();
   const { branchId, branch } = useBranch();
   const role = user!.role as Role;
   const manager = MANAGER_ROLES.includes(role);
+  const seesAccounts = can('GET /accounts');
   const myRank = ROLE_RANK[user!.title ?? role] ?? 0;
   const roleOptions = opts(ASSIGNABLE_ROLES.filter((r) => ROLE_RANK[r] < myRank));
   const canManage = (a: Account) => a.id !== user!.id && (ROLE_RANK[a.role] ?? 0) < myRank;
   const act = useAct();
-  const [tab, setTab] = useState<'accounts' | 'leave'>(manager ? 'accounts' : 'leave');
+  const [tab, setTab] = useState<'accounts' | 'leave'>(seesAccounts ? 'accounts' : 'leave');
   const [f, setF] = useState<F>(null);
   const [q, setQ] = useState('');
-  const accounts = useQuery<{ total: number; accounts: Account[] }>(manager && tab === 'accounts' && branchId ? `/accounts${qs({ branchId, q: q.trim(), limit: 50 })}` : null);
+  const accounts = useQuery<{ total: number; accounts: Account[] }>(seesAccounts && tab === 'accounts' && branchId ? `/accounts${qs({ branchId, q: q.trim(), limit: 50 })}` : null);
   const leave = useQuery<{ leave: Leave[] }>(tab === 'leave' ? `/staff-leave` : null);
   const reload = () => { accounts.reload(); leave.reload(); setF(null); };
   const branchOpts = branches.map((b) => ({ value: b.id, label: b.name }));
 
   return (
     <>
-      <PageHead title="Staff" sub={branch?.name} actions={tab === 'accounts' && manager ? <Btn kind="primary" onClick={() => setF('new')}>New account</Btn> : tab === 'leave' ? <Btn kind="primary" onClick={() => setF('leave')}>Request leave</Btn> : undefined} />
+      <PageHead title="Staff" sub={branch?.name} actions={tab === 'accounts' && can('POST /accounts') ? <Btn kind="primary" onClick={() => setF('new')}>New account</Btn> : tab === 'leave' && can('POST /staff-leave') ? <Btn kind="primary" onClick={() => setF('leave')}>Request leave</Btn> : undefined} />
       <div className="page">
-        <Tabs tabs={[...(manager ? [{ id: 'accounts' as const, label: 'Staff accounts' }] : []), { id: 'leave', label: 'Leave requests' }]} value={tab} onChange={setTab} />
-        {tab === 'accounts' && manager && (
+        <Tabs tabs={[...(seesAccounts ? [{ id: 'accounts' as const, label: 'Staff accounts' }] : []), { id: 'leave', label: 'Leave requests' }]} value={tab} onChange={setTab} />
+        {tab === 'accounts' && seesAccounts && (
           <Card flex>
             <div className="filters"><input aria-label="Search accounts" placeholder="Search by name or email" value={q} onChange={(e) => setQ(e.target.value)} /></div>
             <Load q={accounts}>{(d) => <Table rowKey={(a) => a.id} rows={d.accounts} empty="No accounts." cols={[
               { head: 'Name', cell: (a) => <b>{a.fullName}</b>, width: '1.4fr' }, { head: 'Email', cell: (a) => a.email, width: '1.6fr' }, { head: 'Role', cell: (a) => label(a.role), width: '0.8fr' }, { head: 'Status', cell: (a) => <Badge value={a.status} />, width: '0.8fr' },
-              { head: '', width: '3.4fr', right: true, cell: (a) => a.role === 'customer' ? null : !canManage(a) ? <span className="sub">{tr(a.id === user!.id ? 'Your own account' : 'Only a higher role can change this account')}</span> : (
-                <span className="actions">{a.role === 'coach' && <Btn small kind="primary" onClick={() => setF({ profile: a })}>Qualifications</Btn>}<Btn small onClick={() => setF({ role: a })}>Role</Btn><Btn small onClick={() => setF({ status: a })}>Status</Btn><Btn small onClick={() => setF({ branches: a })}>Branches</Btn>
+              { head: '', width: '3.4fr', right: true, cell: (a) => a.role === 'customer' || !can('PATCH /accounts/:') ? null : !canManage(a) ? <span className="sub">{tr(a.id === user!.id ? 'Your own account' : 'Only a higher role can change this account')}</span> : (
+                <span className="actions">{a.role === 'coach' && can('PUT /staff/:/profile') && <Btn small kind="primary" onClick={() => setF({ profile: a })}>Qualifications</Btn>}<Btn small onClick={() => setF({ role: a })}>Role</Btn><Btn small onClick={() => setF({ status: a })}>Status</Btn><Btn small onClick={() => setF({ branches: a })}>Branches</Btn>
                   <Btn small onClick={() => void act(() => post(`/accounts/${a.id}/unlock`), 'Unlocked').then((ok) => ok && reload())}>Unlock</Btn><Btn small onClick={() => setF({ reset: a })}>Reset password</Btn><Btn small onClick={() => setF({ mfa: a })}>Reset two-step</Btn></span>
               ) },
             ]} />}</Load>
@@ -54,7 +55,7 @@ export function Staff() {
           <Card flex><Load q={leave}>{(d) => <Table rowKey={(l) => l.id} rows={d.leave} empty="No leave requests." cols={[
             { head: 'Who', cell: (l) => <b>{l.staffName ?? l.staffId}</b> }, { head: 'From', cell: (l) => fmtDateTime(l.from) }, { head: 'To', cell: (l) => fmtDateTime(l.to) }, { head: 'Status', cell: (l) => <Badge value={l.status} /> }, { head: 'Reason', cell: (l) => l.reason ?? '' },
             { head: '', right: true, width: '1.6fr', cell: (l) => (
-              <span className="actions">{manager && l.status === 'requested' && <Btn small kind="primary" onClick={() => setF({ decide: l })}>Decide</Btn>}{(l.staffId === user!.id || manager) && l.status !== 'rejected' && <Btn small kind="danger" onClick={() => setF({ cancel: l })}>Cancel</Btn>}</span>
+              <span className="actions">{can('POST /staff-leave/:/decision') && l.status === 'requested' && <Btn small kind="primary" onClick={() => setF({ decide: l })}>Decide</Btn>}{can('DELETE /staff-leave/:') && (l.staffId === user!.id || manager) && l.status !== 'rejected' && <Btn small kind="danger" onClick={() => setF({ cancel: l })}>Cancel</Btn>}</span>
             ) },
           ]} />}</Load></Card>
         )}

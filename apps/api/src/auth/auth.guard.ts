@@ -1,10 +1,11 @@
+import { ROLE } from '../config/constants.ts';
 import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ACCOUNT_STATUS, BEARER_PREFIX, CLIENT_HEADER, CLIENT_WEB } from '../config/constants.ts';
 import { APP_CONFIG } from '../config/env.ts';
 import type { AppConfig } from '../config/env.ts';
 import { DbService } from '../db/db.service.ts';
-import { ALLOW_WITHOUT_MFA, IS_PUBLIC, ROLES_KEY } from './decorators.ts';
+import { ALLOW_WITHOUT_MFA, IS_PUBLIC, ROLES_KEY, SELF_SERVICE } from './decorators.ts';
 import type { AuthUser } from './decorators.ts';
 import { actingRole } from './titles.ts';
 import { TokenService } from './tokens.ts';
@@ -62,6 +63,7 @@ export class AuthGuard implements CanActivate {
     if (acting === null) throw new ForbiddenException('Your role cannot do this.');
     const roles = this.reflector.getAllAndOverride<string[] | undefined>(ROLES_KEY, targets);
     if (roles && !roles.includes(user.role)) throw new ForbiddenException('Your role cannot do this.');
+    if (user.role === ROLE.CUSTOMER && !this.config.auth.customerSelfService && this.reflector.getAllAndOverride<boolean>(SELF_SERVICE, targets)) throw new ForbiddenException('Please ask the club to do this for you.');
     return true;
   }
 }

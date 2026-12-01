@@ -25,9 +25,22 @@ export class ResetService {
     ).rows[0] as { id: string; role: string; branchId: string | null } | undefined;
   }
 
+  /** An adult or child whom staff recorded with this email, before accounts were made with them, gets one now. */
+  private async fromRider(identifier: string) {
+    if (!identifier.includes('@')) return;
+    const branches = (await this.db.query(`SELECT id FROM branches`)).rows.map((b) => b.id as string);
+    await this.db.scoped({ branchIds: branches, role: 'manager' }, async (c) => {
+      const r = (await c.query(`SELECT branch_id AS "branchId", full_name AS name FROM riders WHERE lower(email) = lower($1) AND anonymised_at IS NULL AND status <> 'archived' AND account_id IS NULL ORDER BY created_at LIMIT 1`, [identifier])).rows[0];
+      if (!r || (await c.query(`SELECT 1 FROM accounts WHERE lower(email) = lower($1)`, [identifier])).rowCount) return;
+      const id = (await c.query(`INSERT INTO accounts (role, full_name, email) VALUES ($1,$2,lower($3)) RETURNING id`, [ROLE.CUSTOMER, r.name, identifier])).rows[0].id as string;
+      await c.query(`INSERT INTO account_branches (account_id, branch_id) VALUES ($1,$2)`, [id, r.branchId]);
+    });
+  }
+
   /** Always answers the same, so nobody can find out which addresses have accounts. */
   async forgot(identifier: string) {
-    const a = await this.account(identifier);
+    let a = await this.account(identifier);
+    if (!a) a = (await this.fromRider(identifier), await this.account(identifier));
     if (a?.branchId) {
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       await this.db.scoped({ branchIds: [a.branchId], role: 'manager' }, async (c) => {

@@ -14,10 +14,10 @@ const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4';
 const MENU = 'M4 7h16M4 12h16M4 17h16';
 
 export function Shell() {
-  const { user, branches, branchId, setBranchId, signOut } = useAuth();
+  const { user, branches, branchId, setBranchId, signOut, can } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const items = (user ? menuFor(user.role, user.title) : []).filter((n) => !user?.mfaEnrollmentRequired || n.key === 'security');
+  const items = (user ? menuFor(user.role, user.title, can) : []).filter((n) => !user?.mfaEnrollmentRequired || n.key === 'security');
   // The search looks riders up, so only people who can open the People screen get it.
   const canSearch = items.some((n) => n.key === 'people');
   const [term, setTerm] = useState('');

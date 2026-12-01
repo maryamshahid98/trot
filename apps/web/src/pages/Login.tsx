@@ -31,6 +31,7 @@ export function Login() {
   const [busy, setBusy] = useState(false);
   const [hasPhoto, setHasPhoto] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [welcome, setWelcome] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     const img = new Image();
@@ -83,7 +84,7 @@ export function Login() {
     }
   }
 
-  if (forgot) return <ForgotPassword identifier={identifier} onBack={(message) => { setForgot(false); setNotice(message ?? null); setPassword(''); setError(null); }} />;
+  if (forgot) return <ForgotPassword identifier={identifier} welcome={welcome} onBack={(message) => { setForgot(false); setWelcome(false); setNotice(message ?? null); setPassword(''); setError(null); }} />;
 
   if (signingUp) return <SignUp options={options.data} onBack={(message, who) => { setSigningUp(false); setNotice(message ?? null); if (who) setIdentifier(who); setPassword(''); setError(null); }} />;
 
@@ -144,7 +145,9 @@ export function Login() {
           </>
         )}
         <p className="signup">
-          {tr('New rider or parent?')} <button type="button" className="link-btn" onClick={() => { setSigningUp(true); setNotice(null); }}>{tr('Create an account')}</button>
+          {options.data?.selfSignup
+            ? <>{tr('New rider or parent?')} <button type="button" className="link-btn" onClick={() => { setSigningUp(true); setNotice(null); }}>{tr('Create an account')}</button></>
+            : <>{tr('Rider or parent?')} <button type="button" className="link-btn" onClick={() => { setWelcome(true); setForgot(true); setNotice(null); }}>{tr('First time here?')}</button></>}
         </p>
         <LanguageButton />
       </form>

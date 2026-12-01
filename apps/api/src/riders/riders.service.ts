@@ -1,3 +1,5 @@
+import { onlineAccount } from './online-account.ts';
+import { loadPolicy } from '../common/policy.ts';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
@@ -53,7 +55,7 @@ export class RidersService {
     const branchId = branchFor(b.branchId, user);
     const customer = isCustomer(user);
     const age = ageOn(b.dateOfBirth);
-    if (customer && (b.guardianAccountId || b.isWalkIn)) throw new ForbiddenException('Only staff can set that.');
+    if (customer && (b.guardianAccountId || b.isWalkIn || b.parent)) throw new ForbiddenException('Only staff can set that.');
     if (customer && !b.relation) {
       throw new BadRequestException({ message: 'The request is not valid.', problems: [{ field: 'relation', message: 'say whether this is you (self) or a child you guard (ward)' }] });
     }
@@ -87,6 +89,18 @@ export class RidersService {
           if (!ok.rowCount) throw new UnprocessableEntityException(problem('That guardian is not a customer of this branch.', RIDER_PROBLEM.GUARDIAN_NOT_ELIGIBLE));
         }
 
+        // An email given at the desk is all it takes to use the website: a child's parent, or an adult rider themselves.
+        let emergency = b.emergencyContact;
+        if (!customer && b.parent) {
+          if (age >= 18) throw new UnprocessableEntityException(problem('A parent is recorded only for a rider under 18.', RIDER_PROBLEM.ADULT_NEEDS_OWN_ACCOUNT));
+          guardianId = await onlineAccount(c, branchId, b.parent, user);
+          if (!emergency && b.parent.phone) emergency = { name: b.parent.name, phone: b.parent.phone };
+        } else if (!customer && !guardianId && age >= 18 && b.email) {
+          const own = await onlineAccount(c, branchId, { email: b.email, name: b.fullName, phone: b.phone }, user);
+          // One profile per person: a second adult with the same address is left for staff to sort out.
+          if (!(await c.query(`SELECT 1 FROM riders WHERE account_id = $1`, [own])).rowCount) accountId = own;
+        }
+
         if (!customer && !b.confirmDuplicate) {
           const same = await c.query(
             `SELECT 1 FROM riders WHERE branch_id = $1 AND anonymised_at IS NULL AND lower(btrim(full_name)) = lower($2) AND date_of_birth = $3 LIMIT 1`,
@@ -98,7 +112,7 @@ export class RidersService {
           await c.query(
             `INSERT INTO riders (branch_id, account_id, full_name, date_of_birth, status, is_walk_in, medical_notes, allergies, emergency_contact)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) RETURNING id`,
-            [branchId, accountId, b.fullName, b.dateOfBirth, status, !customer && !!b.isWalkIn, b.medicalNotes ?? null, b.allergies ?? null, b.emergencyContact ? JSON.stringify(b.emergencyContact) : null],
+            [branchId, accountId, b.fullName, b.dateOfBirth, status, !customer && !!b.isWalkIn, b.medicalNotes ?? null, b.allergies ?? null, emergency ? JSON.stringify(emergency) : null],
           )
         ).rows[0].id;
         const given = Object.keys(ABOUT).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
@@ -118,7 +132,9 @@ export class RidersService {
   async mine(user: AuthUser) {
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const riders = (await c.query(`SELECT ${DETAIL} FROM riders r WHERE ${OWNS_RIDER('r', '$1')} ORDER BY r.created_at`, [user.id])).rows;
-      return { riders };
+      // So the family's screens ask for documents only when the club does.
+      const policy = user.branchIds[0] ? await loadPolicy(c, user.branchIds[0]) : undefined;
+      return { riders, papersRequired: !policy || policy.requireMedicalForm || policy.requireWaiver };
     });
   }
 
@@ -191,6 +207,15 @@ export class RidersService {
         sets.push(`${col} = $${params.length}${key === 'emergencyContact' ? '::jsonb' : ''}`);
       }
       await c.query(`UPDATE riders SET ${sets.join(', ')} WHERE id = $1`, params);
+      // Staff adding an adult's email later gives them online access too.
+      if (!isCustomer(user) && typeof b.email === 'string') {
+        const x = (await c.query(`SELECT full_name AS name, phone, account_id AS "accountId", (date_of_birth <= current_date - interval '18 years') AS adult,
+                                        EXISTS (SELECT 1 FROM guardian_riders g WHERE g.rider_id = riders.id) AS guarded FROM riders WHERE id = $1`, [id])).rows[0];
+        if (x.adult && !x.accountId && !x.guarded) {
+          const own = await onlineAccount(c, r.branchId, { email: b.email, name: x.name, phone: x.phone }, user);
+          await c.query(`UPDATE riders SET account_id = $2 WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM riders y WHERE y.account_id = $2)`, [id, own]);
+        }
+      }
       await writeAudit(c, user, r.branchId, AUDIT.RIDER_UPDATE, ENTITY.RIDER, id, { fields: Object.keys(b) }); // field names only, never the medical text
       return this.load(c, id, user);
     });
