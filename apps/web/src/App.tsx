@@ -7,6 +7,8 @@ import { Shell } from './layout/Shell';
 import { Logo } from './ui/Logo';
 import { t } from './i18n';
 import { Admin } from './pages/Admin';
+import { Offers } from './pages/Offers';
+import { ArenaSetup } from './pages/ArenaSetup';
 import { Bookings } from './pages/Bookings';
 import { Calendar } from './pages/Calendar';
 import { Comms } from './pages/Comms';
@@ -22,7 +24,7 @@ import { Staff } from './pages/Staff';
 
 const PAGES: Record<string, ReactElement> = {
   dashboard: <Dashboard />, calendar: <Calendar />, bookings: <Bookings />, people: <People />, horses: <Horses />, staff: <Staff />,
-  money: <Money />, progress: <Progress />, comms: <Comms />, reports: <Reports />, admin: <Admin />, security: <Security />,
+  money: <Money />, offers: <Offers />, arenas: <ArenaSetup />, progress: <Progress />, comms: <Comms />, reports: <Reports />, admin: <Admin />, security: <Security />,
 };
 
 export function App() {

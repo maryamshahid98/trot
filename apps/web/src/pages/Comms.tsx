@@ -1,10 +1,11 @@
+import { Select } from '../ui/Select';
 import { useAuth } from '../auth/AuthContext';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { useBranch } from '../lib/branch';
 import { fmtDateTime, label } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
-import { Badge, Btn, Card, Load, PageHead, Table, Tabs, useAct, useToast } from '../ui/kit';
+import { Badge, Btn, Card, Load, Pager, PageHead, Table, Tabs, useAct, useToast } from '../ui/kit';
 import { TemplatesTab } from './MessageSettings';
 
 interface Message {
@@ -48,9 +49,9 @@ export function Comms() {
             A message that fails is tried again after 2, 4, 8 and 16 minutes, then shown here as failed.
           </p>
           <div className="filters">
-            <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
+            <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
               <option value="">Any status</option>{STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-            </select>
+            </Select>
           </div>
           <Load q={list}>{(d) => (
             <>
@@ -61,11 +62,7 @@ export function Comms() {
                 { head: 'Status', cell: (m) => <span><Badge value={m.status} />{m.attempts > 1 && <span className="sub"> {m.attempts} tries</span>}{m.lastError && <><br /><span className="sub">{m.lastError}</span></>}</span>, width: '1.6fr' },
                 { head: '', right: true, cell: (m) => ((m.status === 'failed' || m.status === 'skipped') && can('POST /notifications/:/retry') ? <Btn small onClick={() => retry(m)}>Try again</Btn> : null) },
               ]} />
-              <div className="actions" style={{ paddingTop: 12 }}>
-                <Btn small disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>‹ Previous</Btn>
-                <span className="sub">{d.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE, d.total)} of {d.total}</span>
-                <Btn small disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next ›</Btn>
-              </div>
+              <Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} />
             </>
           )}</Load>
         </Card>}

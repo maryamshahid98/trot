@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { post } from '../api/client';
@@ -43,19 +44,19 @@ export function AssignHorse({ occurrenceId, riders, onClose, onDone }: { occurre
       <form className="form" onSubmit={submit} noValidate>
         <div className="field">
           <label htmlFor="ah-rider">{tr('For which rider (optional)')}</label>
-          <select id="ah-rider" value={riderId} onChange={(e) => setRider(e.target.value)}>
+          <Select id="ah-rider" value={riderId} onChange={(e) => setRider(e.target.value)}>
             <option value="">{tr('Everyone')}</option>
             {riders.map((r) => <option key={r.riderId} value={r.riderId}>{r.riderName}</option>)}
-          </select>
+          </Select>
         </div>
         <Load q={q}>{(d) => (
           <>
             <div className="field">
               <label htmlFor="ah-horse">{tr('Horse')} *</label>
-              <select id="ah-horse" value={chosen} disabled={!options.length} onChange={(e) => setHorse(e.target.value)}>
+              <Select id="ah-horse" value={chosen} disabled={!options.length} onChange={(e) => setHorse(e.target.value)}>
                 <option value="">{tr(options.length ? 'Choose…' : 'No horse is free for this time')}</option>
                 {options.map((h) => <option key={h.id} value={h.id}>{h.name}{h.note}</option>)}
-              </select>
+              </Select>
               <span className="hint">{tr('Only horses that are free and fit for this session are listed.')}</span>
             </div>
             {d.unsuitable.length > 0 && (

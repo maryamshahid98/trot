@@ -25,7 +25,7 @@ export interface Staff { id: string; fullName: string; role: string }
 export interface Horse {
   level: string | null; ownLimits: Partial<Record<'maxRiderWeightKg' | 'minRiderAge' | 'maxSessionsPerDay' | 'maxSessionsPerWeek', number>>;
   id: string; name: string; status: string; suitableLevels: string[]; arenaIds: string[]; notes: string | null; owner: string | null; stable: string | null; stall: string | null;
-  maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; formats: string[]; nextCareDue: string | null;
+  maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; formats: string[]; nextCareDue: string | null; todaySessions?: number;
 }
 export interface RideType {
   id: string; name: string; description: string | null; priceMinor: number; durationMinutes: number; capacity: number; minLevel: string;

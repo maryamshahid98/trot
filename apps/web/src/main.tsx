@@ -8,6 +8,7 @@ import { ToastProvider } from './ui/kit';
 import { applyTheme, readTheme } from './ui/theme';
 import './fonts';
 import './theme.css';
+import './design.css';
 
 applyLocale();
 

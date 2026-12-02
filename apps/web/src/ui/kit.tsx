@@ -29,8 +29,8 @@ export function Card({ title, actions, children, flex }: { title?: string; actio
     </section>
   );
 }
-export const Stat = ({ label: l, value, sub, hot }: { label: string; value: string; sub?: string; hot?: boolean }) => (
-  <div className={`stat${hot ? ' hot' : ''}`}>
+export const Stat = ({ label: l, value, sub, hot, tone }: { label: string; value: string; sub?: string; hot?: boolean; tone?: 'indigo' | 'coral' }) => (
+  <div className={`stat${tone ? ` ${tone}` : hot ? ' hot' : ''}`}>
     <span className="stat-l">{tr(l)}</span>
     <span className="stat-v">{value}</span>
     {sub && <span className="stat-s">{sub}</span>}
@@ -39,11 +39,11 @@ export const Stat = ({ label: l, value, sub, hot }: { label: string; value: stri
 export const Row = ({ children }: { children: ReactNode }) => <div className="row">{children}</div>;
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 
-export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string }[]; value: T; onChange: (t: T) => void }) {
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (t: T) => void }) {
   return (
     <div className="tabs" role="tablist">
       {tabs.map((t) => (
-        <button key={t.id} role="tab" aria-selected={t.id === value} className={`tab${t.id === value ? ' on' : ''}`} onClick={() => onChange(t.id)}>{tr(t.label)}</button>
+        <button key={t.id} role="tab" aria-selected={t.id === value} className={`tab${t.id === value ? ' on' : ''}`} onClick={() => onChange(t.id)}>{tr(t.label)}{t.count !== undefined && <span className="tab-n">{t.count}</span>}</button>
       ))}
     </div>
   );
@@ -63,6 +63,15 @@ const TONES: Record<string, string> = {
 export const Badge = ({ value }: { value: string }) => <span className={`badge ${TONES[value] ?? 'neutral'}`}>{tr(label(value))}</span>;
 
 // ---------- tables ----------
+/** One look for every cell: nothing there shows a dash, and a long text is cut at two lines with the whole of it on hover. */
+function value(v: ReactNode, isAction: boolean): ReactNode {
+  if (isAction) return v;
+  if (v === null || v === undefined || v === false || v === '') return <span className="dash" aria-label="none">—</span>;
+  if (typeof v === 'string' || typeof v === 'number') return <span className="clamp" title={String(v)}>{v}</span>;
+  return v;
+}
+/** A click on any of these, inside a row, is for that control (a menu, a dropdown, a date picker, a button) and never opens the row. */
+const BUSY = 'summary, details, .sel-btn, .sel-list, .dp, a, input, textarea, label, button:not(.row-open)';
 export interface Col<R> { head: string; cell: (r: R) => ReactNode; width?: string; right?: boolean }
 export function Table<R>({ cols, rows, empty = 'Nothing to show.', onRow, rowKey }: { cols: Col<R>[]; rows: R[]; empty?: string; onRow?: (r: R) => void; rowKey: (r: R) => string }) {
   if (rows.length === 0) return <Empty>{tr(empty)}</Empty>;
@@ -77,11 +86,11 @@ export function Table<R>({ cols, rows, empty = 'Nothing to show.', onRow, rowKey
           {cols.map((c) => <span key={c.head} role="columnheader" className={cell(c)}>{tr(c.head)}</span>)}
         </div>
         {rows.map((r) => (
-          <div key={rowKey(r)} className={`tr${onRow ? ' click' : ''}`} role="row" onClick={onRow ? () => onRow(r) : undefined}>
+          <div key={rowKey(r)} className={`tr${onRow ? ' click' : ''}`} role="row" onClick={onRow ? (e) => { if (!(e.target as HTMLElement).closest(BUSY)) onRow(r); } : undefined}>
             {cols.map((c, i) => (
               <span key={c.head} role="cell" className={cell(c)} data-label={tr(c.head)}>
                 {/* A row that opens something has a real button in its first cell, so the keyboard can reach it. The click bubbles to the row. */}
-                {onRow && i === 0 ? <button type="button" className="row-open">{c.cell(r)}</button> : c.cell(r)}
+                {onRow && i === 0 ? <button type="button" className="row-open">{c.cell(r)}</button> : value(c.cell(r), c.head === '')}
               </span>
             ))}
           </div>
@@ -201,3 +210,50 @@ export function Confirm({ title, text, action, onDone, onClose, danger }: { titl
     </Modal>
   );
 }
+
+/** The same page bar under every long list: how many there are, numbered pages, previous and next. It stays at the foot of the window while the list is scrolled. */
+export function Pager({ offset, page, total, onChange }: { offset: number; page: number; total: number; onChange: (offset: number) => void }) {
+  if (total <= 0) return null;
+  const pages = Math.max(1, Math.ceil(total / page));
+  const current = Math.floor(offset / page) + 1;
+  // 1 … 4 5 [6] 7 8 … 20: the first, the last and the ones around the open page.
+  const shown = [...new Set([1, 2, current - 1, current, current + 1, pages - 1, pages].filter((n) => n >= 1 && n <= pages))].sort((x, y) => x - y);
+  const items: (number | 'gap')[] = [];
+  shown.forEach((n, i) => { if (i > 0 && n - shown[i - 1]! > 1) items.push('gap'); items.push(n); });
+  return (
+    <nav className="pager" aria-label={tr('Pages')}>
+      <span className="sub">{offset + 1}–{Math.min(offset + page, total)} {tr('of')} {total}</span>
+      <span className="pager-pages">
+        <Btn small disabled={current === 1} onClick={() => onChange(Math.max(0, offset - page))}>‹ {tr('Previous')}</Btn>
+        {items.map((n, i) => n === 'gap'
+          ? <span key={`g${i}`} className="sub" aria-hidden="true">…</span>
+          : <button key={n} type="button" className={`pg${n === current ? ' on' : ''}`} aria-current={n === current ? 'page' : undefined} onClick={() => onChange((n - 1) * page)}>{n}</button>)}
+        <Btn small disabled={current === pages} onClick={() => onChange(offset + page)}>{tr('Next')} ›</Btn>
+      </span>
+    </nav>
+  );
+}
+
+/** The less used buttons of a row, behind one "More" button. Items that do not apply are left out by passing false. */
+export function More({ items, dots }: { items: (false | null | undefined | { label: string; onClick: () => void; danger?: boolean })[]; dots?: boolean }) {
+  const shown = items.filter((i): i is { label: string; onClick: () => void; danger?: boolean } => !!i);
+  if (!shown.length) return null;
+  return (
+    <details className="more" onClick={(e) => e.stopPropagation()} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }}>
+      <summary className={dots ? 'more-dots' : 'btn2 plain small'} aria-haspopup="menu" aria-label={dots ? tr('Actions') : undefined}>{dots ? '···' : `${tr('More')} ▾`}</summary>
+      <div className="more-list" role="menu">
+        {shown.map((i) => <button key={i.label} role="menuitem" type="button" className={i.danger ? 'danger' : undefined} onClick={(e) => { (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; i.onClick(); }}>{tr(i.label)}</button>)}
+      </div>
+    </details>
+  );
+}
+
+/** Cuts a list the browser already holds into pages, with the same page bar as the lists the server pages. */
+export function Paged<T>({ rows, size = 25, children }: { rows: T[]; size?: number; children: (shown: T[]) => ReactNode }) {
+  const [offset, setOffset] = useState(0);
+  const start = offset >= rows.length ? 0 : offset;
+  return <>{children(rows.slice(start, start + size))}<Pager offset={start} page={size} total={rows.length} onChange={setOffset} /></>;
+}
+
+/** A person's first letter in a coloured circle, in front of their name. */
+export const Avatar = ({ name }: { name: string }) => <span className="avatar" aria-hidden="true">{(name.trim()[0] ?? '?').toUpperCase()}</span>;

@@ -1,6 +1,7 @@
+import { DateField } from '../ui/DateField';
 import { useState } from 'react';
 import { useBranch } from '../lib/branch';
-import { addDays, dayEndIso, dayStartIso, fmtDate, label, money, pct, todayLocal } from '../lib/format';
+import { addDays, dayEndIso, dayStartIso, fmtDate, money, pct, todayLocal } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
 import { downloadCsv } from '../lib/csv';
 import { LIST_REPORTS, TableReport } from './TableReport';
@@ -11,9 +12,25 @@ interface Attendance { classes: number; attended: number; noShows: number; cance
 interface Util { classes: number; places: number; filled: number; utilisation: number | null; byArena: { arenaId: string; arenaName: string; classes: number; places: number; filled: number; utilisation: number | null }[] }
 interface Rides { rides: number; cancelledRides: number; places: number; booked: number; noShows: number; utilisation: number | null; netMinor: number; byType: { name: string; rides: number; places: number; booked: number; noShows: number; utilisation: number | null; netMinor: number }[] }
 
+const REPORT_NAMES: Record<string, string> = {
+  revenue: 'Revenue', receivables: 'Sales and receivables', 'package-liability': 'Package liability', reconciliation: 'Reconciliation',
+  attendance: 'Attendance', 'walk-ins': 'Walk-ins', progression: 'Rider progress',
+  utilisation: 'Occupancy', 'class-occupancy': 'Class occupancy', rides: 'Rides', daily: 'Daily operations',
+  instructors: 'Instructors', 'horse-welfare': 'Horse welfare', incidents: 'Incidents',
+};
+/** The reports, in the groups a club thinks in. */
+const GROUPS: { id: string; label: string; reports: string[] }[] = [
+  { id: 'money', label: 'Money', reports: ['revenue', 'receivables', 'package-liability', 'reconciliation'] },
+  { id: 'riders', label: 'Riders', reports: ['attendance', 'walk-ins', 'progression'] },
+  { id: 'classes', label: 'Classes', reports: ['utilisation', 'class-occupancy', 'rides', 'daily'] },
+  { id: 'people', label: 'People and horses', reports: ['instructors', 'horse-welfare'] },
+  { id: 'incidents', label: 'Incidents', reports: ['incidents'] },
+];
+
 export function Reports() {
   const { branchId, branch, currency } = useBranch();
   const [tab, setTab] = useState<string>('revenue');
+  const [group, setGroup] = useState<string>('money');
   const [from, setFrom] = useState(addDays(todayLocal(), -29));
   const [to, setTo] = useState(todayLocal());
   const ok = branchId && from && to && from <= to;
@@ -28,7 +45,7 @@ export function Reports() {
   const sheet = (): (string | number)[][] => {
     if (tab === 'revenue' && rev.data) {
       const d = rev.data;
-      return [['Taken', 'Refunds', 'Net', 'VAT included', 'Receipts'], [major(d.grossMinor), major(d.refundsMinor), major(d.netMinor), major(d.vatMinor), d.receipts], [], ['Method', 'Amount'], ...d.byMethod.map((r) => [label(r.method), major(r.amountMinor)]), [], ['Day', 'Amount'], ...d.byDay.map((r) => [r.day, major(r.amountMinor)])];
+      return [['Taken', 'Refunds', 'Net', 'VAT included', 'Receipts'], [major(d.grossMinor), major(d.refundsMinor), major(d.netMinor), major(d.vatMinor), d.receipts], [], ['Day', 'Amount'], ...d.byDay.map((r) => [r.day, major(r.amountMinor)])];
     }
     if (tab === 'attendance' && att.data) return [['Coach', 'Classes', 'Came', 'No-shows'], ...att.data.perCoach.map((r) => [r.coachName, r.classes, r.attended, r.noShows])];
     if (tab === 'utilisation' && util.data) return [['Arena', 'Classes', 'Places', 'Filled', 'Rate'], ...util.data.byArena.map((r) => [r.arenaName, r.classes, r.places, r.filled, pct(r.utilisation)])];
@@ -40,15 +57,15 @@ export function Reports() {
       <PageHead title="Reports" sub={`${branch?.name ?? ''} · ${fmtDate(dayStartIso(from))} to ${fmtDate(dayStartIso(to))}`} actions={<>
         {['revenue', 'attendance', 'utilisation', 'rides'].includes(tab) && <Btn onClick={() => downloadCsv(`${tab}-${from}-to-${to}.csv`, sheet())}>Export to Excel (CSV)</Btn>}
         <Btn onClick={() => window.print()}>Print or save as PDF</Btn>
-        <input className="chip" type="date" aria-label="From" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-        <input className="chip" type="date" aria-label="To" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+        <DateField className="chip" type="date" aria-label="From" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+        <DateField className="chip" type="date" aria-label="To" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
       </>} />
       <div className="page print-area">
-        <Tabs tabs={[{ id: 'revenue', label: 'Revenue' }, { id: 'attendance', label: 'Attendance' }, { id: 'utilisation', label: 'Occupancy' }, { id: 'rides', label: 'Rides' }, ...LIST_REPORTS.map(([id, name]) => ({ id: id as string, label: name as string }))]} value={tab} onChange={setTab} />
+        <Tabs tabs={GROUPS.map((g) => ({ id: g.id, label: g.label }))} value={group} onChange={(g) => { setGroup(g); setTab(GROUPS.find((x) => x.id === g)!.reports[0]!); }} />
+        {GROUPS.find((g) => g.id === group)!.reports.length > 1 && <div className="subtabs"><Tabs tabs={GROUPS.find((g) => g.id === group)!.reports.map((id) => ({ id, label: REPORT_NAMES[id]! }))} value={tab} onChange={setTab} /></div>}
         {ok && LIST_REPORTS.some(([id]) => id === tab) && <TableReport name={tab} from={dayStartIso(from)} to={dayEndIso(to)} />}
         {tab === 'revenue' && <Load q={rev}>{(d) => <>
           <Row><Stat label="Taken" value={m(d.grossMinor)} sub={`${d.receipts} receipts`} hot /><Stat label="Refunds" value={m(d.refundsMinor)} /><Stat label="Net" value={m(d.netMinor)} /><Stat label="VAT included" value={m(d.vatMinor)} /></Row>
-          <Card title="By payment method"><Table rowKey={(r) => r.method} rows={d.byMethod} empty="Nothing taken." cols={[{ head: 'Method', cell: (r) => label(r.method) }, { head: 'Amount', cell: (r) => m(r.amountMinor) }]} /></Card>
           <Card title="By day"><Table rowKey={(r) => r.day} rows={d.byDay} empty="Nothing taken." cols={[{ head: 'Day', cell: (r) => r.day }, { head: 'Amount', cell: (r) => m(r.amountMinor) }]} /></Card>
         </>}</Load>}
         {tab === 'attendance' && <Load q={att}>{(d) => <>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LoginArt } from '../ui/LoginArt';
 import type { FormEvent } from 'react';
 import { post } from '../api/client';
 import { tr } from '../i18n';
@@ -27,6 +28,7 @@ export function ForgotPassword({ identifier: first, welcome = false, onBack }: {
   }
   return (
     <main className="login">
+      <LoginArt />
       <form className="card" onSubmit={go} noValidate>
         <Logo size={34} />
         <h1 className="title" style={{ fontSize: 26 }}>{tr(welcome ? 'First time here?' : 'Forgot password')}</h1>

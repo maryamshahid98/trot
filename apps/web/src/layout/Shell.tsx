@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { Select } from '../ui/Select';
+import { Fragment, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { menuFor, PATH } from '../constants';
-import { t } from '../i18n';
+import { t, tr } from '../i18n';
 import { Icon } from '../ui/Icon';
 import { LanguageButton } from '../ui/LanguageButton';
 import { Logo } from '../ui/Logo';
@@ -45,11 +46,14 @@ export function Shell() {
       <aside id="menu" className={`side${menuOpen ? ' open' : ''}`} aria-label={t.shell.menu}>
         <div className="brand"><Logo size={26} /></div>
         <nav className="rail">
-          {items.map((n) => (
-            <NavLink key={n.key} to={n.path} end={n.path === PATH.DASHBOARD} className={({ isActive }) => `nav${isActive ? ' active' : ''}`}>
-              <Icon d={n.icon} />
-              {t.nav[n.key]}
-            </NavLink>
+          {items.map((n, i) => (
+            <Fragment key={n.key}>
+              {n.group !== items[i - 1]?.group && <div className="rail-head">{tr(n.group)}</div>}
+              <NavLink to={n.path} end={n.path === PATH.DASHBOARD} className={({ isActive }) => `nav${isActive ? ' active' : ''}`}>
+                <Icon d={n.icon} />
+                {t.nav[n.key]}
+              </NavLink>
+            </Fragment>
           ))}
         </nav>
       </aside>
@@ -67,9 +71,9 @@ export function Shell() {
             </form>
           )}
           {branches.length > 1 ? (
-            <select className="chip" aria-label={t.shell.branch} value={branchId ?? ''} onChange={(e) => setBranchId(e.target.value)}>
+            <Select className="chip" aria-label={t.shell.branch} value={branchId ?? ''} onChange={(e) => setBranchId(e.target.value)}>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </Select>
           ) : (
             branches[0] && <span className="chip">{branches[0].name}</span>
           )}

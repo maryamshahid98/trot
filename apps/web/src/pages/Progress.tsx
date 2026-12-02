@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { api, ApiError, get, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -8,7 +9,7 @@ import { fmtDate, label } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
 import type { Rider } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
-import { Badge, Btn, Card, Load, PageHead, Table, Tabs, useAct, useToast } from '../ui/kit';
+import { Badge, Btn, Card, Load, Pager, PageHead, Table, Tabs, useAct, useToast, Avatar } from '../ui/kit';
 import { opts } from '../ui/pickers';
 import { AssessmentDialog } from './AssessmentDialog';
 import type { AssessmentRow, Skill } from './AssessmentDialog';
@@ -45,7 +46,8 @@ function RidersTab() {
   const [q, setQ] = useState('');
   const [correct, setCorrect] = useState<Rider | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const list = useQuery<{ total: number; riders: Rider[] }>(branchId ? `/riders${qs({ branchId, q: q.trim(), status: 'active', limit: 50 })}` : null);
+  const [offset, setOffset] = useState(0);
+  const list = useQuery<{ total: number; riders: Rider[] }>(branchId ? `/riders${qs({ branchId, q: q.trim(), status: 'active', limit: 25, offset })}` : null);
   const rows = (list.data?.riders ?? []).filter((r) => !level || r.level === level);
   const corrects = can('POST /riders/:/level');
 
@@ -68,19 +70,19 @@ function RidersTab() {
     <Card flex>
       <p className="sub" style={{ marginTop: 0 }}>A level changes only when an assessment is approved by a manager or owner other than the assessor. {corrects ? 'To fix a mistake, use "Correct level" and say why.' : ''}</p>
       <div className="filters">
-        <input aria-label="Search riders" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Any level</option>{LEVELS.map((l) => <option key={l} value={l}>{label(l)}</option>)}</select>
+        <input aria-label="Search riders" placeholder="Search by name" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
+        <Select aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Any level</option>{LEVELS.map((l) => <option key={l} value={l}>{label(l)}</option>)}</Select>
       </div>
-      <Load q={list}>{() => (
-        <Table rowKey={(r) => r.id} rows={rows} empty="No riders." cols={[
-          { head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Level', cell: (r) => <Badge value={r.level} /> },
+      <Load q={list}>{(d) => (
+        <><Table rowKey={(r) => r.id} rows={rows} empty="No riders." cols={[
+          { head: 'Rider', cell: (r) => <span className="who"><Avatar name={r.fullName} /><b>{r.fullName}</b></span> }, { head: 'Level', cell: (r) => <Badge value={r.level} /> },
           { head: '', right: true, width: '1.6fr', cell: (r) => (
             <span className="actions">
               {can('POST /assessments') && <Btn small kind="primary" onClick={() => assess(r)}>Assess</Btn>}
               {corrects && <Btn small onClick={() => setCorrect(r)}>Correct level</Btn>}
             </span>
           ) },
-        ]} />
+        ]} /><Pager offset={offset} page={25} total={d.total} onChange={setOffset} /></>
       )}</Load>
       {correct && (
         <FormDialog title={`Correct level: ${correct.fullName}`} submit="Correct level" onClose={() => setCorrect(null)} onDone={() => { setCorrect(null); list.reload(); toast('Level corrected and recorded in the history'); }} initial={{ level: correct.level }}
@@ -102,9 +104,9 @@ function AssessmentsTab() {
   return (
     <Card flex>
       <div className="filters">
-        <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
+        <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
           <option value="">Any status</option>{STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-        </select>
+        </Select>
       </div>
       <Load q={list}>{(d) => (
         <>
@@ -116,11 +118,7 @@ function AssessmentsTab() {
             { head: 'Status', cell: (a) => <Badge value={a.status} /> },
             { head: 'Started', cell: (a) => fmtDate(a.createdAt) },
           ]} />
-          <div className="actions" style={{ paddingTop: 12 }}>
-            <Btn small disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>‹ Previous</Btn>
-            <span className="sub">{d.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE, d.total)} of {d.total}</span>
-            <Btn small disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next ›</Btn>
-          </div>
+          <Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} />
         </>
       )}</Load>
       {open && <AssessmentDialog id={open} onClose={() => setOpen(null)} onChanged={list.reload} />}

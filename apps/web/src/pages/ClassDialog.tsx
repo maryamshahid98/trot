@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useRef, useState } from 'react';
 import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -195,7 +196,7 @@ export function TakePayment({ b, amountMinor, onClose, onPaid }: { b: { id: stri
     <FormDialog key={all ? 'all' : 'one'} title={`Payment: ${b.riderName}`} submit="Record payment" onClose={onClose} onDone={() => onPaid(receiptId.current)}
       fields={[
         { name: 'method', label: 'Method', type: 'select', required: true, options: opts(OFFICE_METHODS) },
-        { name: 'amount', label: 'Amount (SAR)', type: 'money', required: true, hint: 'Must match the price. A receipt is issued.' },
+        { name: 'amount', label: 'Amount (AED)', type: 'money', required: true, hint: 'Must match the price. A receipt is issued.' },
         { name: 'terminalRef', label: 'Card terminal reference (optional)', type: 'text', showIf: (v) => v.method === 'card_at_desk' },
       ]}
       initial={{ method: 'cash', amount: fromMinor(all && series.data ? series.data.dueMinor : amountMinor) }}
@@ -262,9 +263,9 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
       <form className="form" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <div className="field">
           <label htmlFor="cancel-cause">Who is cancelling?</label>
-          <select id="cancel-cause" value={cause} onChange={(e) => setCause(e.target.value)}>
+          <Select id="cancel-cause" value={cause} onChange={(e) => setCause(e.target.value)}>
             {CANCEL_CAUSES.map((c) => <option key={c} value={c}>{c === 'customer' ? 'The rider or family' : c === 'club' ? 'The club' : 'Weather'}</option>)}
-          </select>
+          </Select>
         </div>
         {b.seriesId && <ScopeChoice value={scope} onChange={setScope} />}
         <Load q={preview}>{(x) => (
@@ -279,12 +280,12 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
           <>
             <div className="field">
               <label htmlFor="cancel-money">Money already paid *</label>
-              <select id="cancel-money" value={money_} onChange={(e) => setMoney(e.target.value as typeof money_)}>
+              <Select id="cancel-money" value={money_} onChange={(e) => setMoney(e.target.value as typeof money_)}>
                 <option value="">Choose…</option><option value="refund">Refund it</option><option value="credit">Keep as account credit</option><option value="none">No refund or credit</option>
-              </select>
+              </Select>
             </div>
             {(money_ === 'refund' || money_ === 'credit') && (
-              <div className="field"><label htmlFor="cancel-amount">Amount (SAR)</label><input id="cancel-amount" type="number" step="0.01" min="0" value={amount || fromMinor(left)} onChange={(e) => setAmount(e.target.value)} /></div>
+              <div className="field"><label htmlFor="cancel-amount">Amount (AED)</label><input id="cancel-amount" type="number" step="0.01" min="0" value={amount || fromMinor(left)} onChange={(e) => setAmount(e.target.value)} /></div>
             )}
           </>
         )}

@@ -1,15 +1,15 @@
+import { tr } from '../../i18n';
 import type { Values } from '../../ui/FormDialog';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError, post } from '../../api/client';
-import { RIDER_FILTER_STATUSES } from '../../constants';
 import { useBranch } from '../../lib/branch';
 import { label } from '../../lib/format';
 import { qs, useQuery } from '../../lib/useApi';
 import type { Rider } from '../../lib/types';
 import { useAuth } from '../../auth/AuthContext';
 import { FormDialog } from '../../ui/FormDialog';
-import { Badge, Btn, Card, Load, PageHead, Table } from '../../ui/kit';
+import { Badge, Btn, Card, Load, Pager, PageHead, Table, Avatar, Tabs } from '../../ui/kit';
 import { RiderDialog } from './RiderDialog';
 
 const PAGE = 25;
@@ -41,26 +41,22 @@ export function People() {
   const list = useQuery<{ total: number; riders: Rider[] }>(branchId ? `/riders${qs({ branchId, q: q.trim(), status, limit: PAGE, offset })}` : null);
   return (
     <>
-      <PageHead title="Riders" sub={`${branch?.name ?? ''} · riders`} actions={can('POST /riders') ? <Btn kind="primary" onClick={() => setAdding(true)}>New rider</Btn> : undefined} />
+      <PageHead title="Riders" sub={`${branch?.name ?? ''} · ${list.data?.total ?? 0} ${tr('riders')}`} actions={<>
+        <Tabs tabs={[{ id: '', label: 'All' }, { id: 'active', label: 'Active' }, { id: 'pending_review', label: 'Pending review' }, { id: 'restricted', label: 'Restricted' }, { id: 'inactive', label: 'Inactive' }]} value={status} onChange={(s) => { setStatus(s); setOffset(0); }} />
+        {can('POST /riders') ? <Btn kind="primary" onClick={() => setAdding(true)}>New rider</Btn> : null}
+      </>} />
       <div className="page">
         <Card flex>
           <div className="filters">
             <input aria-label="Search riders" placeholder="Search by name" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
-            <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
-              <option value="">Any status</option>{RIDER_FILTER_STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-            </select>
           </div>
           <Load q={list}>{(d) => (
             <>
               <Table rowKey={(r) => r.id} rows={d.riders} empty="No riders found." onRow={(r) => setOpen(r.id)} cols={[
-                { head: 'Rider', cell: (r) => <b>{r.fullName}</b>, width: '1.6fr' }, { head: 'Born', cell: (r) => r.dateOfBirth },
+                { head: 'Rider', cell: (r) => <span className="who"><Avatar name={r.fullName} /><b>{r.fullName}</b></span>, width: '1.6fr' }, { head: 'Born', cell: (r) => r.dateOfBirth },
                 { head: 'Level', cell: (r) => label(r.level) }, { head: 'Status', cell: (r) => <Badge value={r.status} /> }, { head: 'Walk-in', cell: (r) => (r.isWalkIn ? 'Yes' : ''), width: '0.6fr' },
               ]} />
-              <div className="actions" style={{ paddingTop: 12 }}>
-                <Btn small disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>‹ Previous</Btn>
-                <span className="sub">{d.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE, d.total)} of {d.total}</span>
-                <Btn small disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next ›</Btn>
-              </div>
+              <Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} />
             </>
           )}</Load>
         </Card>

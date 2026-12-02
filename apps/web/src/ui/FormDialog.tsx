@@ -1,3 +1,5 @@
+import { DateField } from './DateField';
+import { Select } from './Select';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError } from '../api/client';
@@ -59,10 +61,10 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
               {f.type === 'textarea' ? (
                 <textarea id={id} rows={3} value={v[f.name] as string} onChange={(e) => set(f.name, e.target.value)} />
               ) : f.type === 'select' ? (
-                <select id={id} value={v[f.name] as string} onChange={(e) => set(f.name, e.target.value)}>
+                <Select id={id} value={v[f.name] as string} onChange={(e) => set(f.name, e.target.value)}>
                   <option value="">{tr(f.blank ?? 'Choose…')}</option>
                   {f.options.map((o) => <option key={o.value} value={o.value}>{tr(o.label)}</option>)}
-                </select>
+                </Select>
               ) : f.type === 'checkbox' ? (
                 <label className="check"><input id={id} type="checkbox" checked={v[f.name] as boolean} onChange={(e) => set(f.name, e.target.checked)} />{tr(f.label)}</label>
               ) : f.type === 'checks' ? (
@@ -72,9 +74,11 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
                     return <label className="check" key={o.value}><input type="checkbox" checked={on} onChange={() => set(f.name, on ? (v[f.name] as string[]).filter((x) => x !== o.value) : [...(v[f.name] as string[]), o.value])} />{tr(o.label)}</label>;
                   })}
                 </div>
+              ) : f.type === 'date' || f.type === 'time' || f.type === 'datetime' ? (
+                <DateField id={id} type={f.type === 'datetime' ? 'datetime-local' : f.type} value={v[f.name] as string} required={req} onChange={(e) => set(f.name, e.target.value)} />
               ) : (
                 <input id={id} value={v[f.name] as string}
-                  type={f.type === 'datetime' ? 'datetime-local' : f.type === 'money' ? 'number' : f.type}
+                  type={f.type === 'money' ? 'number' : f.type}
                   step={f.type === 'money' ? '0.01' : f.type === 'number' ? '1' : undefined}
                   min={'min' in f ? f.min : undefined} max={'max' in f ? f.max : undefined}
                   onChange={(e) => set(f.name, e.target.value)} />
