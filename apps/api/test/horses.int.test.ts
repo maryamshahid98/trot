@@ -15,13 +15,12 @@ let n = 0;
 const uniq = (p: string) => `${p} ${Date.now()}-${n++}`;
 
 /** A horse written straight to the database, approved for the given arenas. */
-async function makeHorse(o: { branchId?: string; status?: string; levels?: string[]; arenaIds?: string[]; name?: string } = {}): Promise<string> {
+async function makeHorse(o: { branchId?: string; status?: string; levels?: string[]; name?: string } = {}): Promise<string> {
   const id: string = (
-    await ctx.admin.query(`INSERT INTO horses (branch_id, name, status, suitable_levels) VALUES ($1,$2,$3,$4::level[]) RETURNING id`, [
+    await ctx.admin.query(`INSERT INTO horses (branch_id, name, status, levels, suitable_levels) VALUES ($1,$2,$3,$4::level[],$4::level[]) RETURNING id`, [
       o.branchId ?? BRANCH, o.name ?? uniq('Horse'), o.status ?? 'available', o.levels ?? ['beginner', 'intermediate', 'advanced'],
     ])
   ).rows[0].id;
-  for (const a of o.arenaIds ?? []) await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [id, a]);
   return id;
 }
 const arenaOf = async (occurrenceId: string): Promise<string> => (await ctx.admin.query(`SELECT arena_id FROM occurrences WHERE id = $1`, [occurrenceId])).rows[0].arena_id;
@@ -32,8 +31,10 @@ async function classWithRider(startsAt: number, o: { level?: string; hours?: num
   await directBooking({ occurrenceId, riderId });
   return { occurrenceId, riderId, arenaId: await arenaOf(occurrenceId) };
 }
-async function approvedHorse(arenaId: string, o: { status?: string; levels?: string[] } = {}) {
-  return makeHorse({ arenaIds: [arenaId], status: o.status, levels: o.levels });
+async function approvedHorse(arenaId: string, o: { status?: string; levels?: string[]; name?: string } = {}) {
+  // A horse suits an arena by level: unless told otherwise it has the levels the arena is approved for.
+  const levels = o.levels ?? ((await ctx.admin.query(`SELECT supported_levels::text[] AS l FROM arenas WHERE id = $1`, [arenaId])).rows[0].l as string[]);
+  return makeHorse({ status: o.status, levels, name: o.name });
 }
 const assignmentCount = async (horseId: string): Promise<number> => Number((await ctx.admin.query(`SELECT count(*)::int AS n FROM horse_assignments WHERE horse_id = $1`, [horseId])).rows[0].n);
 
@@ -52,16 +53,14 @@ describe('horse list, create and edit', () => {
     assert.equal((await patch(`/horses/${id}`, hand.token, { notes: 'x' })).status, 403);
   });
 
-  test('a manager creates a horse with arenas; the same name is refused whatever the capital letters', async () => {
+  test('a manager creates a horse; the same name is refused whatever the capital letters', async () => {
     const manager = await staff('manager');
-    const arena = await makeArena();
     const name = uniq('Sultan');
-    const res = await post('/horses', manager.token, { name, suitableLevels: ['beginner', 'advanced'], arenaIds: [arena], notes: 'Calm' });
+    const res = await post('/horses', manager.token, { name, suitableLevels: ['beginner', 'advanced'], notes: 'Calm' });
     assert.equal(res.status, 201);
     const got = await get(`/horses/${res.body.id}`, manager.token);
     assert.equal(got.status, 200);
     assert.equal(got.body.name, name);
-    assert.deepEqual(got.body.arenaIds, [arena]);
     assert.deepEqual([...got.body.suitableLevels].sort(), ['advanced', 'beginner']);
     assert.equal(got.body.status, 'available');
     assert.equal((await post('/horses', manager.token, { name: name.toUpperCase(), suitableLevels: ['beginner'] })).status, 409);
@@ -73,16 +72,7 @@ describe('horse list, create and edit', () => {
     for (const body of [
       {}, { name: '', suitableLevels: ['beginner'] }, { name: 'X', suitableLevels: [] }, { name: 'X', suitableLevels: ['wizard'] },
       { name: 'X', suitableLevels: ['beginner', 'beginner'] }, { name: 'X'.repeat(500), suitableLevels: ['beginner'] },
-      { name: 'X', suitableLevels: ['beginner'], arenaIds: ['nope'] },
     ]) assert.equal((await post('/horses', manager.token, body)).status, 400, JSON.stringify(body).slice(0, 80));
-  });
-
-  test('an arena from another branch is refused', async () => {
-    const manager = await staff('manager');
-    const foreignArena = await makeArena(await makeBranch());
-    const res = await post('/horses', manager.token, { name: uniq('H'), suitableLevels: ['beginner'], arenaIds: [foreignArena] });
-    assert.equal(res.status, 422);
-    assert.ok(codes(res).includes('ARENA_NOT_IN_BRANCH'));
   });
 
   test('another branch cannot see or change a horse; its list is its own', async () => {
@@ -110,21 +100,17 @@ describe('horse list, create and edit', () => {
     assert.equal((await get('/horses?status=flying', manager.token)).status, 400);
   });
 
-  test('editing changes only what is sent, replaces arenas, and refuses an empty change', async () => {
+  test('editing changes only what is sent, and refuses an empty change', async () => {
     const manager = await staff('manager');
-    const a1 = await makeArena();
-    const a2 = await makeArena();
-    const id = await makeHorse({ arenaIds: [a1], levels: ['beginner'] });
+    const id = await makeHorse({ levels: ['beginner'] });
     assert.equal((await patch(`/horses/${id}`, manager.token, {})).status, 400);
-    const res = await patch(`/horses/${id}`, manager.token, { arenaIds: [a2], notes: 'Sensitive to noise' });
+    const res = await patch(`/horses/${id}`, manager.token, { notes: 'Sensitive to noise' });
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.arenaIds, [a2]);
     assert.equal(res.body.notes, 'Sensitive to noise');
     assert.deepEqual(res.body.suitableLevels, ['beginner']);
     const dup = await makeHorse({ name: uniq('Taken') });
     const name = (await ctx.admin.query(`SELECT name FROM horses WHERE id = $1`, [dup])).rows[0].name;
     assert.equal((await patch(`/horses/${id}`, manager.token, { name })).status, 409);
-    assert.equal((await patch(`/horses/${id}`, manager.token, { arenaIds: [await makeArena(await makeBranch())] })).status, 422);
   });
 });
 
@@ -176,7 +162,6 @@ describe('workload view', () => {
     const first = await classWithRider(day + 8 * HOUR);
     const horse = await approvedHorse(first.arenaId);
     const second = await classWithRider(day + 11 * HOUR);
-    await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, second.arenaId]);
     for (const c of [first, second]) assert.equal((await post(`/schedule/${c.occurrenceId}/horses`, manager.token, { horseId: horse, riderId: c.riderId })).status, 201);
     const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
     const res = await get(`/horses/${horse}/workload?from=${iso(day)}&to=${iso(day + DAY)}`, manager.token);
@@ -277,7 +262,6 @@ describe('giving a horse to a class', () => {
     const a = await classWithRider(randomDay() + 8 * HOUR);
     const horse = await approvedHorse(a.arenaId);
     const b = await classWithRider(Date.parse(new Date(randomDay() + 8 * HOUR).toISOString()));
-    await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, b.arenaId]);
     // Move class b onto exactly the same hours as class a.
     await ctx.admin.query(`UPDATE occurrences SET during = (SELECT during FROM occurrences WHERE id = $1) WHERE id = $2`, [a.occurrenceId, b.occurrenceId]);
     const results = await Promise.all([
@@ -291,12 +275,14 @@ describe('giving a horse to a class', () => {
     assert.equal(await assignmentCount(horse), 1);
   });
 
-  test('safety rules: unavailable horse, wrong arena, wrong level are refused and cannot be overridden', async () => {
+  test('safety rules: unavailable horse, a horse with no level in common with the arena, wrong level are refused and cannot be overridden', async () => {
     const manager = await staff('manager');
     const { occurrenceId, riderId, arenaId } = await classWithRider(randomDay() + 8 * HOUR, { level: 'beginner' });
     const path = `/schedule/${occurrenceId}/horses`;
     const injured = await approvedHorse(arenaId, { status: 'injured' });
-    const wrongArena = await makeHorse({ arenaIds: [await makeArena()] });
+    // The arena is only for advanced riders: a horse that has no advanced level does not suit it.
+    await ctx.admin.query(`UPDATE arenas SET supported_levels = '{advanced}' WHERE id = $1`, [arenaId]);
+    const wrongArena = await makeHorse({ levels: ['beginner'] });
     const wrongLevel = await approvedHorse(arenaId, { levels: ['advanced'] });
     for (const [horse, code] of [[injured, 'HORSE_UNAVAILABLE'], [wrongArena, 'ARENA_UNSUITABLE'], [wrongLevel, 'LEVEL_UNSUITABLE']] as const) {
       const plain = await post(path, manager.token, { horseId: horse, riderId });
@@ -319,12 +305,10 @@ describe('giving a horse to a class', () => {
     const planned = [first];
     for (const hour of [7, 9]) {
       const c = await classWithRider(day + hour * HOUR);
-      await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, c.arenaId]);
       planned.push(c);
     }
     for (const c of planned) assert.equal((await post(`/schedule/${c.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: c.riderId })).status, 201);
     const fourth = await classWithRider(day + 11 * HOUR);
-    await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, fourth.arenaId]);
     const refused = await post(`/schedule/${fourth.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: fourth.riderId });
     assert.equal(refused.status, 422);
     assert.ok(codes(refused).includes('HORSE_DAILY_LIMIT'));
@@ -349,12 +333,10 @@ describe('giving a horse to a class', () => {
     const horse = await approvedHorse(early.arenaId);
     assert.equal((await post(`/schedule/${early.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: early.riderId })).status, 201);
     const tight = await classWithRider(day + 9.5 * HOUR);
-    await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, tight.arenaId]);
     const res = await post(`/schedule/${tight.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: tight.riderId });
     assert.equal(res.status, 422);
     assert.deepEqual(codes(res), ['HORSE_REST_GAP']);
     const fine = await classWithRider(day + 11 * HOUR);
-    await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, fine.arenaId]);
     assert.equal((await post(`/schedule/${fine.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: fine.riderId })).status, 201);
   });
 
@@ -365,7 +347,6 @@ describe('giving a horse to a class', () => {
     const horse = await makeHorse();
     const make = async (dayOffset: number, hour: number) => {
       const c = await classWithRider(weekStart + dayOffset * DAY + hour * HOUR);
-      await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, c.arenaId]);
       return c;
     };
     for (let d = 0; d < 5; d++) for (const h of [5, 7, 9]) {
@@ -416,20 +397,27 @@ describe('giving a horse to a class', () => {
   });
 
   test('suggestions split horses into suitable and unsuitable, with reasons', async () => {
-    const reception = await staff('reception');
-    const { occurrenceId, riderId, arenaId } = await classWithRider(randomDay() + 8 * HOUR, { level: 'beginner' });
-    const good = await approvedHorse(arenaId);
-    const resting = await approvedHorse(arenaId, { status: 'resting' });
-    const retired = await approvedHorse(arenaId, { status: 'retired' });
+    // A branch of its own, so the horses of other tests are not in the list.
+    const branch = await makeBranch();
+    const reception = await staff('reception', [branch]);
+    const arenaId = await makeArena(branch);
+    const coachId = (await makeAccount({ role: 'coach', branchIds: [branch] })).id;
+    const occurrenceId = await makeClass({ startsAt: randomDay() + 8 * HOUR, branchId: branch, arenaId, coachId });
+    const riderId = await readyRider({ branchId: branch, level: 'beginner' });
+    await directBooking({ occurrenceId, riderId, branchId: branch });
+    const good = await makeHorse({ branchId: branch });
+    const resting = await makeHorse({ branchId: branch, status: 'resting' });
+    const retired = await makeHorse({ branchId: branch, status: 'retired' });
     const res = await get(`/schedule/${occurrenceId}/horses/suggestions?riderId=${riderId}`, reception.token);
     assert.equal(res.status, 200);
     assert.ok(res.body.suitable.some((h: Json) => h.id === good));
     const rest = res.body.unsuitable.find((h: Json) => h.id === resting);
     assert.ok(rest.problems.some((p: Json) => p.code === 'HORSE_UNAVAILABLE'));
     assert.ok(![...res.body.suitable, ...res.body.unsuitable].some((h) => h.id === retired));
-    assert.equal((await get(`/schedule/${occurrenceId}/horses/suggestions?riderId=${await readyRider()}`, reception.token)).status, 422);
+    assert.equal(res.body.truncated, false);
+    assert.equal((await get(`/schedule/${occurrenceId}/horses/suggestions?riderId=${await readyRider({ branchId: branch })}`, reception.token)).status, 422);
     assert.equal((await get(`/schedule/${occurrenceId}/horses/suggestions`, undefined)).status, 401);
-    assert.equal((await get(`/schedule/${occurrenceId}/horses/suggestions`, (await staff('stable_hand')).token)).status, 200);
+    assert.equal((await get(`/schedule/${occurrenceId}/horses/suggestions`, (await staff('stable_hand', [branch])).token)).status, 200);
   });
 });
 
@@ -461,14 +449,14 @@ describe('a horse that has died', () => {
 
 describe('replacing a horse on all its sessions at once', () => {
   /** Sessions in one arena, each with its own rider, with `horse` given to each rider. */
-  async function sessions(horse: string, arenaId: string, starts: number[]) {
-    const manager = await staff('manager');
+  async function sessions(horse: string, arenaId: string, starts: number[], where?: { branch: string; token: string; coachId: string }) {
+    const token = where ? where.token : (await staff('manager')).token;
     const out: { occurrenceId: string; riderId: string }[] = [];
     for (const startsAt of starts) {
-      const occurrenceId = await makeClass({ startsAt, arenaId });
-      const riderId = await readyRider();
-      await directBooking({ occurrenceId, riderId });
-      assert.equal((await post(`/schedule/${occurrenceId}/horses`, manager.token, { horseId: horse, riderId })).status, 201);
+      const occurrenceId = await makeClass({ startsAt, arenaId, ...(where ? { branchId: where.branch, coachId: where.coachId } : {}) });
+      const riderId = await readyRider(where ? { branchId: where.branch } : {});
+      await directBooking({ occurrenceId, riderId, ...(where ? { branchId: where.branch } : {}) });
+      assert.equal((await post(`/schedule/${occurrenceId}/horses`, token, { horseId: horse, riderId })).status, 201);
       out.push({ occurrenceId, riderId });
     }
     return out;
@@ -479,8 +467,8 @@ describe('replacing a horse on all its sessions at once', () => {
   test('a named horse takes every session it can; one that clashes keeps the old horse and says why; a preview changes nothing', async () => {
     const manager = await staff('manager');
     const { arenaId, day } = await arenaWithSessionsDay();
-    const old = await makeHorse({ arenaIds: [arenaId] });
-    const next = await makeHorse({ arenaIds: [arenaId] });
+    const old = await makeHorse();
+    const next = await makeHorse();
     const made = await sessions(old, arenaId, [day + 8 * HOUR, day + 11 * HOUR, day + 14 * HOUR]);
     // The replacement is already busy at the time of the middle session.
     const clash = await makeClass({ startsAt: day + 11 * HOUR });
@@ -509,14 +497,19 @@ describe('replacing a horse on all its sessions at once', () => {
   });
 
   test('automatic: each session gets a fit horse, and a session nobody can take is reported, not dropped', async () => {
-    const manager = await staff('manager');
-    const { arenaId, day } = await arenaWithSessionsDay();
-    const otherArena = await makeArena();
-    const old = await makeHorse({ arenaIds: [arenaId, otherArena] });
-    const a = await makeHorse({ arenaIds: [arenaId] });
-    const b = await makeHorse({ arenaIds: [arenaId] });
-    const made = await sessions(old, arenaId, [day + 8 * HOUR, day + 11 * HOUR]);
-    const lonely = await sessions(old, otherArena, [day + 14 * HOUR]); // no other horse is approved for this arena
+    // A branch of its own: any fit horse of a branch may be chosen, so the horses of other tests must not be in it.
+    const branch = await makeBranch();
+    const manager = await staff('manager', [branch]);
+    const where = { branch, token: manager.token, coachId: (await makeAccount({ role: 'coach', branchIds: [branch] })).id };
+    const day = randomDay();
+    const arenaId = await makeArena(branch);
+    const otherArena = await makeArena(branch);
+    await ctx.admin.query(`UPDATE arenas SET supported_levels = '{advanced}' WHERE id = $1`, [otherArena]); // only for advanced riders
+    const old = await makeHorse({ branchId: branch });
+    const a = await makeHorse({ branchId: branch, levels: ['beginner', 'intermediate'] });
+    const b = await makeHorse({ branchId: branch, levels: ['beginner', 'intermediate'] });
+    const made = await sessions(old, arenaId, [day + 8 * HOUR, day + 11 * HOUR], where);
+    const lonely = await sessions(old, otherArena, [day + 14 * HOUR], where); // the other horses have no advanced level, so none suits this arena
     await setStatus(old, 'deceased');
 
     const res = await post(`/horses/${old}/replace-all`, manager.token, { auto: true });
@@ -536,8 +529,8 @@ describe('replacing a horse on all its sessions at once', () => {
   test('"until" leaves later sessions alone, for a horse that is only out for a while', async () => {
     const manager = await staff('manager');
     const { arenaId, day } = await arenaWithSessionsDay();
-    const old = await makeHorse({ arenaIds: [arenaId] });
-    const next = await makeHorse({ arenaIds: [arenaId] });
+    const old = await makeHorse();
+    const next = await makeHorse();
     const made = await sessions(old, arenaId, [day + 8 * HOUR, day + 10 * DAY + 8 * HOUR]);
     await setStatus(old, 'injured');
     const until = new Date(day + 3 * DAY).toISOString().slice(0, 10);
@@ -552,15 +545,15 @@ describe('replacing a horse on all its sessions at once', () => {
   test('refused when the horse is still fit, the replacement is wrong, or the request is unclear', async () => {
     const manager = await staff('manager');
     const { arenaId, day } = await arenaWithSessionsDay();
-    const old = await makeHorse({ arenaIds: [arenaId] });
-    const next = await makeHorse({ arenaIds: [arenaId] });
+    const old = await makeHorse();
+    const next = await makeHorse();
     await sessions(old, arenaId, [day + 8 * HOUR]);
     const fit = await post(`/horses/${old}/replace-all`, manager.token, { horseId: next });
     assert.equal(fit.status, 409);
     assert.ok(codes(fit).includes('HORSE_STILL_FIT'));
     await setStatus(old, 'injured');
     assert.equal((await post(`/horses/${old}/replace-all`, manager.token, { horseId: old })).status, 422, 'a horse cannot replace itself');
-    const resting = await makeHorse({ arenaIds: [arenaId], status: 'resting' });
+    const resting = await makeHorse({ status: 'resting' });
     assert.equal((await post(`/horses/${old}/replace-all`, manager.token, { horseId: resting })).status, 422, 'the replacement must be fit');
     const elsewhere = await makeHorse({ branchId: await makeBranch() });
     assert.equal((await post(`/horses/${old}/replace-all`, manager.token, { horseId: elsewhere })).status, 404, 'a horse of another club is not even visible');
@@ -572,8 +565,8 @@ describe('replacing a horse on all its sessions at once', () => {
 
   test('no token and customers are refused; a coach replaces only on their own classes', async () => {
     const { arenaId, day } = await arenaWithSessionsDay();
-    const old = await makeHorse({ arenaIds: [arenaId] });
-    await makeHorse({ arenaIds: [arenaId] });
+    const old = await makeHorse();
+    await makeHorse();
     await sessions(old, arenaId, [day + 8 * HOUR]);
     await setStatus(old, 'injured');
     assert.equal((await post(`/horses/${old}/replace-all`, undefined, { auto: true })).status, 401);
@@ -584,5 +577,36 @@ describe('replacing a horse on all its sessions at once', () => {
     assert.equal(res.status, 201);
     assert.equal(res.body.replaced.length + res.body.skipped.length, 0, "another coach's classes are not theirs to change");
     assert.equal(await assignmentCount(old), 1);
+  });
+});
+
+describe('a horse works in an arena when they share a level', () => {
+  test('a beginner and intermediate horse suits a beginner, an intermediate or a mixed arena, not an advanced one', async () => {
+    const manager = await staff('manager');
+    const horse = await makeHorse({ levels: ['beginner', 'intermediate'] });
+    const cases: [string[], boolean][] = [
+      [['beginner'], true], [['intermediate'], true], [['beginner', 'intermediate'], true], [['beginner', 'intermediate', 'advanced'], true],
+      [['intermediate', 'advanced'], true], [['advanced'], false],
+    ];
+    for (const [arenaLevels, suits] of cases) {
+      const { occurrenceId, riderId, arenaId } = await classWithRider(randomDay() + 8 * HOUR, { level: 'beginner' });
+      await ctx.admin.query(`UPDATE arenas SET supported_levels = $2::level[] WHERE id = $1`, [arenaId, arenaLevels]);
+      const res = await post(`/schedule/${occurrenceId}/horses`, manager.token, { horseId: horse, riderId });
+      if (suits) assert.equal(res.status, 201, `${arenaLevels.join('+')}: ${JSON.stringify(res.body)}`);
+      else {
+        assert.equal(res.status, 422, arenaLevels.join('+'));
+        assert.ok(codes(res).includes('ARENA_UNSUITABLE'), arenaLevels.join('+'));
+      }
+    }
+  });
+
+  test('the horse record no longer carries a list of arenas, and the arena list no longer counts horses', async () => {
+    const manager = await staff('manager');
+    const id = await makeHorse({ name: uniq('No arena list') });
+    const one = await get(`/horses/${id}`, manager.token);
+    assert.equal(one.body.arenaIds, undefined);
+    const arenaId = await makeArena();
+    const listed = (await get('/arenas', manager.token)).body.arenas.find((a: Json) => a.id === arenaId);
+    assert.equal(listed.horseCount, undefined);
   });
 });

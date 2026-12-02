@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { api, BRANCH, ctx, startApp, stopApp } from './helpers.ts';
+import { api, BRANCH, ctx, makeArena, makeBranch, startApp, stopApp } from './helpers.ts';
 import { HOUR, makeClass, readyRider } from './booking-helpers.ts';
 import { customer, post, staff } from './flow-helpers.ts';
 
@@ -472,7 +472,7 @@ describe('replacing a horse that cannot work', () => {
   async function setUp() {
     const m = await staff('manager');
     const arenaId = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1, $2, 8) RETURNING id`, [BRANCH, `Swap ${Date.now()}-${n}`])).rows[0].id as string;
-    const horse = async () => (await post('/horses', m.token, { branchId: BRANCH, name: `Swap horse ${Date.now()}-${n++}`, suitableLevels: ['beginner'], arenaIds: [arenaId] })).body.id as string;
+    const horse = async () => (await post('/horses', m.token, { branchId: BRANCH, name: `Swap horse ${Date.now()}-${n++}`, suitableLevels: ['beginner'] })).body.id as string;
     const [sick, other, spare] = [await horse(), await horse(), await horse()];
     const ride = await makeClass({ startsAt: base + n * week, arenaId });
     await ctx.admin.query(`UPDATE occurrences SET horse_required = true, capacity = 4 WHERE id = $1`, [ride]);
@@ -529,10 +529,12 @@ describe('lists offer only what is free', () => {
   const at = Date.UTC(2027, 0, 4, 6) + Math.floor(Math.random() * 400) * 7 * 24 * HOUR;
 
   test('a horse already on the session is not suggested, and asking for it says so plainly', async () => {
-    const m = await staff('manager');
-    const arenaId = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1, $2, 8) RETURNING id`, [BRANCH, `Free ${Date.now()}`])).rows[0].id as string;
-    const horse = (await post('/horses', m.token, { branchId: BRANCH, name: `Once ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId] })).body.id as string;
-    const klass = await makeClass({ startsAt: at, arenaId });
+    // A branch of its own, so the other horses of the shared test branch do not crowd the list.
+    const branch = await makeBranch();
+    const m = await staff('manager', [branch]);
+    const arenaId = await makeArena(branch);
+    const horse = (await post('/horses', m.token, { branchId: branch, name: `Once ${Date.now()}`, suitableLevels: ['beginner'] })).body.id as string;
+    const klass = await makeClass({ startsAt: at, branchId: branch, arenaId });
     const suggest = async () => (await api('GET', `/schedule/${klass}/horses/suggestions`, { token: m.token })).body.suitable.map((h: { id: string }) => h.id) as string[];
     assert.ok((await suggest()).includes(horse));
     assert.equal((await post(`/schedule/${klass}/horses`, m.token, { horseId: horse })).status, 201);
@@ -635,7 +637,7 @@ describe('arenas: levels, hours and removal', () => {
     await ctx.admin.query(`UPDATE occurrences SET min_level = 'advanced' WHERE arena_id = $1`, [used]);
     assert.equal((await api('DELETE', `/arenas/${used}`, { token: m.token })).status, 409);
     assert.equal((await api('PATCH', `/arenas/${used}`, { token: m.token, body: { supportedLevels: ['beginner'] } })).status, 409);
-    const spare = await make(m.token, { opensAt: '06:00', closesAt: '22:00' });
+    const spare = await make(m.token, { hours: [{ from: '06:00', to: '22:00' }] });
     const reception = await staff('reception');
     assert.equal((await api('DELETE', `/arenas/${spare}`, { token: reception.token })).status, 403);
     const gone = await api('DELETE', `/arenas/${spare}`, { token: m.token });
@@ -693,7 +695,7 @@ describe('horse levels', () => {
 describe('ride rules', () => {
   test('the two rules are ticked on the type and can be changed', async () => {
     const m = await staff('manager');
-    const made = await post('/ride-types', m.token, { branchId: BRANCH, name: `Kind ${Date.now()}`, anyArena: true, trial: true, priceMinor: 0, durationMinutes: 30, capacity: 2 });
+    const made = await post('/ride-types', m.token, { branchId: BRANCH, name: `Kind ${Date.now()}`, anyArena: true, trial: true, priceMinor: 0, durationMinutes: 30 });
     assert.equal(made.status, 201, made.text);
     const read = async () => (await api('GET', `/ride-types/${made.body.id}`, { token: m.token })).body;
     let t = await read();

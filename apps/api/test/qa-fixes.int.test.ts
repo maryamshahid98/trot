@@ -108,7 +108,7 @@ describe('safety records', () => {
     const occurrenceId = await makeClass({ startsAt: slot(), arenaId });
     const riderId = await readyRider();
     await post('/bookings', m.token, { occurrenceId, riderId, payWith: 'office' });
-    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA horse ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId], maxRiderWeightKg: 60 });
+    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA horse ${Date.now()}`, suitableLevels: ['beginner'], maxRiderWeightKg: 60 });
     assert.equal(horse.status, 201, horse.text);
     const unknown = await post(`/schedule/${occurrenceId}/horses`, m.token, { horseId: horse.body.id, riderId });
     assert.deepEqual(codes(unknown), ['RIDER_WEIGHT_UNKNOWN']);
@@ -160,7 +160,7 @@ describe('the day sheet', () => {
     const occurrenceId = await makeClass({ startsAt: start, arenaId });
     const booking = await directBooking({ occurrenceId, riderId: await readyRider() });
     const name = `Ridden ${process.pid}-${Date.now()}`;
-    const horse = await post('/horses', m.token, { branchId: BRANCH, name, suitableLevels: ['beginner'], arenaIds: [arenaId] });
+    const horse = await post('/horses', m.token, { branchId: BRANCH, name, suitableLevels: ['beginner'], });
     const listed = async () => (await api('GET', `/schedule?branchId=${BRANCH}&from=${iso(start - HOUR)}&to=${iso(start + HOUR)}`, { token: m.token })).body.find((o: { id: string }) => o.id === occurrenceId).horses;
     assert.equal(await listed(), null);
     assert.equal((await api('PUT', `/bookings/${booking}/record`, { token: m.token, body: { horseId: horse.body.id } })).status, 200);
@@ -228,7 +228,7 @@ describe('two schedulers at once', () => {
 
 describe('lessons, rides and packages', () => {
   const rideType = async (m: { token: string }, extra: object = {}) =>
-    (await post('/ride-types', m.token, { branchId: BRANCH, name: `QA ride ${process.pid}-${++n}`, priceMinor: 20000, durationMinutes: 60, capacity: 4, ...extra })).body.id as string;
+    (await post('/ride-types', m.token, { branchId: BRANCH, name: `QA ride ${process.pid}-${++n}`, priceMinor: 20000, durationMinutes: 60, ...extra })).body.id as string;
 
   test('a ride that needs a horse is drafted, given one, then published', async () => {
     const m = await staff('manager');
@@ -239,51 +239,47 @@ describe('lessons, rides and packages', () => {
     const draft = await post('/rides', m.token, body);
     assert.equal(draft.status, 201, draft.text);
     assert.deepEqual(codes(await post(`/schedule/${draft.body.id}/publish`, m.token, {})), ['HORSE_REQUIRED']);
-    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA ride horse ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId] });
+    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA ride horse ${Date.now()}`, suitableLevels: ['beginner'] });
     assert.equal((await post(`/schedule/${draft.body.id}/horses`, m.token, { horseId: horse.body.id })).status, 201);
     assert.equal((await post(`/schedule/${draft.body.id}/publish`, m.token, {})).status, 201);
   });
 
-  test('a package covers a ride only when it names the ride type; a later rate applies from its day', async () => {
+  test('a package pays for a ride, and the ride takes the price after the ride type’s discount', async () => {
     const m = await staff('manager');
     const rideTypeId = await rideType(m);
     const start = slot();
-    assert.equal((await post(`/ride-types/${rideTypeId}/rates`, m.token, { fromDate: iso(start - 10 * DAY).slice(0, 10), priceMinor: 33000, durationMinutes: 90 })).status, 201);
+    assert.equal((await api('PATCH', `/ride-types/${rideTypeId}`, { token: m.token, body: { discountPercent: 25 } })).status, 200);
     const arenaId = await arena();
     const ride = await post('/rides', m.token, { branchId: BRANCH, rideTypeId, arenaId, coachId: (await staff('coach')).id, startsAt: iso(start) });
     assert.equal(ride.status, 201, ride.text);
-    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA package horse ${Date.now()}`, suitableLevels: ['beginner'], arenaIds: [arenaId] });
+    const horse = await post('/horses', m.token, { branchId: BRANCH, name: `QA package horse ${Date.now()}`, suitableLevels: ['beginner'] });
     assert.equal((await post(`/schedule/${ride.body.id}/horses`, m.token, { horseId: horse.body.id })).status, 201);
     assert.equal((await post(`/schedule/${ride.body.id}/publish`, m.token, {})).status, 201);
     const saved = (await ctx.admin.query('SELECT price_minor, extract(epoch FROM upper(during) - lower(during))::int AS s FROM occurrences WHERE id = $1', [ride.body.id])).rows[0];
-    assert.deepEqual([saved.price_minor, saved.s], [33000, 5400]);
+    assert.deepEqual([saved.price_minor, saved.s], [15000, 3600], 'AED 200 less 25%, for the usual hour');
     const riderId = await readyRider();
-    const sell = async (rideTypeIds: string[]) => {
-      const type = await post('/package-types', m.token, { branchId: BRANCH, name: `QA pack ${++n}`, classes: 3, priceMinor: 1000, validDays: 1095 * 1, classFormats: rideTypeIds.length ? [] : ['group'], rideTypeIds });
+    const sell = async () => {
+      const type = await post('/package-types', m.token, { branchId: BRANCH, name: `QA pack ${++n}`, classes: 3, priceMinor: 1000, validDays: 1095 * 1 });
       assert.equal(type.status, 201, type.text);
       const sold = await post(`/riders/${riderId}/packages`, m.token, { packageTypeId: type.body.id, method: 'cash' });
       await ctx.admin.query(`UPDATE rider_packages SET valid_until = '2060-01-01' WHERE id = $1`, [sold.body.id]);
       return sold.body.id as string;
     };
-    const wrong = await post('/bookings', m.token, { occurrenceId: ride.body.id, riderId, payWith: 'package', packageId: await sell([]) });
-    assert.ok(codes(wrong).includes('RIDE_NOT_IN_PACKAGE'), wrong.text);
-    const right = await post('/bookings', m.token, { occurrenceId: ride.body.id, riderId, payWith: 'package', packageId: await sell([rideTypeId]) });
+    const right = await post('/bookings', m.token, { occurrenceId: ride.body.id, riderId, payWith: 'package', packageId: await sell() });
     assert.equal(right.body.status, 'confirmed', right.text);
     assert.match(right.body.number, /^B-\d+$/);
   });
 
   test('a one-off class takes no package and cannot repeat', async () => {
     const m = await staff('manager');
-    const type = await post('/class-types', m.token, { branchId: BRANCH, name: `QA trial ${++n}`, format: 'trial', durationMinutes: 45, capacity: 1, minLevel: 'beginner', priceMinor: 9000, singleVisit: true });
-    assert.equal(type.status, 201, type.text);
     const start = slot();
-    const body = { branchId: BRANCH, title: 'Trial', arenaId: await arena(), coachId: (await staff('coach')).id, format: 'trial', classTypeId: type.body.id, startsAt: iso(start), endsAt: iso(start + HOUR), capacity: 1, priceMinor: 9000 };
+    const body = { branchId: BRANCH, title: 'Trial', arenaId: await arena(), coachId: (await staff('coach')).id, format: 'trial', singleVisit: true, startsAt: iso(start), endsAt: iso(start + HOUR), capacity: 1, priceMinor: 9000 };
     assert.deepEqual(codes(await post('/schedule/series', m.token, { ...body, repeat: { everyWeeks: 1, count: 2 }, skipConflicts: true })), ['SINGLE_VISIT_NO_SERIES']);
-    assert.deepEqual(codes(await post('/schedule', m.token, { ...body, capacity: 2 })), ['CLASS_TYPE_CAPACITY']);
     const made = await post('/schedule', m.token, body);
     const riderId = await readyRider();
-    const r = await post('/bookings', m.token, { occurrenceId: made.body.id, riderId, payWith: 'package', packageId: await makePackage(riderId, { formats: ['trial'] }) });
+    const r = await post('/bookings', m.token, { occurrenceId: made.body.id, riderId, payWith: 'package', packageId: await makePackage(riderId) });
     assert.ok(codes(r).includes('SINGLE_VISIT_NO_PACKAGE'), r.text);
+    assert.equal((await ctx.admin.query(`SELECT single_visit FROM occurrences WHERE id = $1`, [made.body.id])).rows[0].single_visit, true);
   });
 
   test('changing final attendance needs a manager and a reason, and returns the class', async () => {
