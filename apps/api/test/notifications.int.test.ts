@@ -48,7 +48,7 @@ describe('messages that follow what people do', () => {
     const held = (await rows(f.id))[0];
     assert.equal(held.channel, 'email');
     assert.match(held.subject, /Place held: Jumping basics/);
-    assert.match(held.body, /SAR 120\.00/);
+    assert.match(held.body, /AED 120\.00/);
 
     const paid = await api('POST', `/bookings/${b.body.id}/payment`, { token: reception.token, body: { method: 'cash', amountMinor: 12000 } });
     assert.equal(paid.status, 201, paid.text);
@@ -67,11 +67,11 @@ describe('messages that follow what people do', () => {
     assert.equal((await api('POST', `/receipts/${receipt}/adjustments`, { token: manager.token, body: { kind: 'refund', amountMinor: 5000, reason: 'Class cut short' } })).status, 201);
     const m = (await rows(f.id)).find((x) => x.event === 'payment.refunded');
     assert.ok(m, 'told');
-    assert.match(m.subject, /Refund processed: SAR 50\.00/);
+    assert.match(m.subject, /Refund processed: AED 50\.00/);
     assert.match(m.body, /Class cut short/);
   });
 
-  test('a package booking says confirmed, and the times are on the branch clock (Riyadh, UTC+3)', async () => {
+  test('a package booking says confirmed, and the times are on the branch clock (Dubai, UTC+4)', async () => {
     const f = await family();
     const pack = await makePackage(f.riderId, { balance: 3, branchId: branch });
     const cls = await classIn(30);
@@ -80,7 +80,7 @@ describe('messages that follow what people do', () => {
     assert.equal(r.status, 201, r.text);
     const m = (await rows(f.id))[0];
     assert.equal(m.event, 'booking.confirmed');
-    const local = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hour12: false }).format(start);
+    const local = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hour12: false }).format(start);
     assert.ok(m.body.includes(local), `the body shows ${local}`);
     assert.equal(await balanceOf(pack), 2);
   });
@@ -328,7 +328,7 @@ describe('who can see and change what', () => {
 });
 
 describe('the words', () => {
-  const ctxEn = { locale: 'en' as const, timeZone: 'Asia/Riyadh', currency: 'SAR' };
+  const ctxEn = { locale: 'en' as const, timeZone: 'Asia/Dubai', currency: 'AED' };
   test('every event has a subject and a body, in plain text, and Arabic falls back to English until it is translated', () => {
     const events = ['booking.confirmed', 'booking.pending_payment', 'payment.received', 'payment.refunded', 'booking.cancelled', 'class.cancelled', 'waitlist.offered', 'class.reminder', 'package.low_balance', 'package.expiring', 'document.expiring', 'incident.escalated', 'assessment.decided'] as const;
     for (const e of events) {
@@ -340,8 +340,8 @@ describe('the words', () => {
   });
   test('times are shown on the branch clock and money uses the branch currency', () => {
     const r = render('booking.pending_payment', { title: 'X', startsAt: '2026-12-03T06:00:00.000Z', amountMinor: 12050, holdMinutes: 30 }, ctxEn);
-    assert.match(r.body, /09:00/);
-    assert.match(r.body, /SAR 120\.50/);
+    assert.match(r.body, /10:00/);
+    assert.match(r.body, /AED 120\.50/);
     const ny = render('booking.pending_payment', { title: 'X', startsAt: '2026-12-03T06:00:00.000Z', amountMinor: 100 }, { ...ctxEn, timeZone: 'America/New_York', currency: 'USD' });
     assert.match(ny.body, /01:00/, '06:00 UTC is 01:00 in New York in December');
     assert.match(ny.body, /USD 1\.00/);

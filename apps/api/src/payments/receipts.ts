@@ -1,7 +1,7 @@
 import { RECEIPT_PREFIX, VAT_PERCENT } from '../config/constants.ts';
 import type { Tx } from '../bookings/core.ts';
 
-/** The part of a VAT-inclusive price that is VAT, in halalas. */
+/** The part of a VAT-inclusive price that is VAT, in fils. */
 export const vatOf = (amountMinor: number) => Math.round((amountMinor * VAT_PERCENT) / (100 + VAT_PERCENT));
 
 /** Issues a receipt inside the caller's transaction, so a sale and its receipt succeed or fail together. */

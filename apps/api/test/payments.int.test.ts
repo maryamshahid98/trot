@@ -97,12 +97,12 @@ describe('selling a package at the desk', () => {
     assert.equal(r.status, 201, r.text);
     assert.equal(r.body.classes, 10);
     assert.match(r.body.receipt.number, /^R-\d+$/);
-    assert.equal(r.body.receipt.vatMinor, 15000, '15% VAT is inside a 1150.00 price');
+    assert.equal(r.body.receipt.vatMinor, 5476, '5% VAT is inside a 1150.00 price');
     assert.equal(await balanceOf(r.body.id), 10);
     const days = (Date.parse(r.body.validUntil) - Date.now()) / 86_400_000;
     assert.ok(days > 89.9 && days <= 90, `valid for ${days} days`);
     const [rc] = await receiptsFor(rider);
-    assert.deepEqual([rc.amount_minor, rc.vat_minor, rc.method, rc.for_rider_package_id, rc.issued_by], [115000, 15000, 'card_at_desk', r.body.id, rec.id]);
+    assert.deepEqual([rc.amount_minor, rc.vat_minor, rc.method, rc.for_rider_package_id, rc.issued_by], [115000, 5476, 'card_at_desk', r.body.id, rec.id]);
     assert.deepEqual(await auditActions(r.body.id), ['package.sell']);
   });
 
@@ -258,7 +258,7 @@ describe('POST /bookings/:id/payment: paying at the desk', () => {
     const r = await pay(rec.token, p.bookingId, { method: 'cash', amountMinor: 11500 });
     assert.equal(r.status, 201, r.text);
     assert.equal(r.body.status, 'confirmed');
-    assert.equal(r.body.receipt.vatMinor, 1500);
+    assert.equal(r.body.receipt.vatMinor, 548);
     const row = (await ctx.admin.query(`SELECT status, hold_expires_at FROM bookings WHERE id = $1`, [p.bookingId])).rows[0];
     assert.deepEqual([row.status, row.hold_expires_at], ['confirmed', null]);
     const [rc] = await receiptsFor(p.riderId);

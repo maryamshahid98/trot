@@ -9,7 +9,7 @@ export function toDate(v: When): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-let currentZone = 'Asia/Riyadh';
+let currentZone = 'Asia/Dubai';
 export const setZone = (z: string) => { currentZone = z; };
 export const getZone = () => currentZone;
 
@@ -22,10 +22,12 @@ export const fmtDate = fmt({ weekday: 'short', day: 'numeric', month: 'short', y
 export const fmtDay = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
 export const fmtDateTime = (v: When): string => (toDate(v) ? `${fmtDate(v)}, ${fmtTime(v)}` : '');
 
-/** 35000 -> "SAR 350.00". Amounts are held in halalas (minor units). */
-export function money(minor: number | string | null | undefined, currency = 'SAR'): string {
+/** 35000 -> "AED 350.00". Amounts are held in fils (minor units). */
+/** A space that never breaks across two lines, so AED and the amount stay together. */
+const NBSP = String.fromCharCode(160);
+export function money(minor: number | string | null | undefined, currency = 'AED'): string {
   const n = Number(minor ?? 0);
-  return `${currency} ${(n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${currency}${NBSP}${(n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 export const toMinor = (major: string | number): number => Math.round(Number(major) * 100);
 export const fromMinor = (minor: number): string => (minor / 100).toFixed(2);
