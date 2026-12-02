@@ -3,7 +3,7 @@ export const en = {
   appName: 'Trot',
   nav: {
     dashboard: 'Dashboard', calendar: 'Calendar', bookings: 'Bookings', people: 'Riders', horses: 'Horses',
-    staff: 'Staff', arenas: 'Arenas and levels', offers: 'Classes and prices', money: 'Finance', progress: 'Rider progress', comms: 'Communications', reports: 'Reports', admin: 'Administration', security: 'Account security',
+    staff: 'Staff', arenas: 'Arenas and levels', offers: 'Rides and prices', money: 'Finance', progress: 'Rider progress', comms: 'Communications', reports: 'Reports', admin: 'Administration', security: 'Account security',
   },
   login: {
     title: 'Sign in', subtitle: 'For riders, parents and club staff', identifier: 'Email', password: 'Password',

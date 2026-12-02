@@ -1,4 +1,3 @@
-import { Select } from '../ui/Select';
 import { tr } from '../i18n';
 import { Fragment, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
@@ -16,21 +15,20 @@ interface Column { key: string; head: string; today: boolean; mine: (o: Occurren
 const hourOf = (o: Occurrence): number => Number(fmtTime(o.startsAt).slice(0, 2));
 const free = (o: Occurrence): number => (o.places ?? o.capacity) - o.booked;
 
-/** The schedule as a grid: the days (or the arenas, or the coaches) across the top, the hours down the side, a coloured tile for each class or ride. */
+/** The schedule as a grid: the days (or the arenas, or the coaches) across the top, the hours down the side, a coloured tile for each ride. */
 export function Calendar() {
   const { can } = useAuth();
   const { branchId, branch } = useBranch();
   const [view, setView] = useState<View>('week');
   const [start, setStart] = useState(() => weekStart(todayLocal()));
   const [day, setDay] = useState(() => todayLocal());
-  const [kind, setKind] = useState<'' | 'class' | 'ride'>('');
   const [open, setOpen] = useState<Occurrence | null>(null);
   const [form, setForm] = useState<'generate' | null>(null);
   const today = todayLocal();
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const from = view === 'week' ? start : day;
   const to = view === 'week' ? addDays(start, 6) : day;
-  const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(from), to: dayEndIso(to), kind })}` : null);
+  const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(from), to: dayEndIso(to), kind: 'ride' })}` : null);
   const onDay = (d: string, o: Occurrence) => dayStartIso(d) <= new Date(o.startsAt).toISOString() && new Date(o.startsAt).toISOString() < dayEndIso(d);
 
   const pick = (next: View) => {
@@ -53,7 +51,7 @@ export function Calendar() {
       <PageHead title="Calendar" sub={`${branch?.name ?? ''} · ${view === 'week' ? `${tr('week of')} ${fmtDay(dayStartIso(start))}` : fmtDay(dayStartIso(day))}`} actions={
         <>
           <Tabs tabs={[{ id: 'week', label: 'Week' }, { id: 'day', label: 'Day' }, { id: 'arena', label: 'By arena' }, { id: 'coach', label: 'By coach' }]} value={view} onChange={pick} />
-          {can('POST /schedule/generate') && <Btn kind="primary" onClick={() => setForm('generate')}>Create classes and rides</Btn>}
+          {can('POST /schedule/generate') && <Btn kind="primary" onClick={() => setForm('generate')}>Create rides</Btn>}
         </>
       } />
       <div className="page">
@@ -61,12 +59,11 @@ export function Calendar() {
           <Btn small onClick={() => step(-1)}>‹ {tr(view === 'week' ? 'Week' : 'Day')}</Btn>
           <Btn small onClick={goToday}>Today</Btn>
           <Btn small onClick={() => step(1)}>{tr(view === 'week' ? 'Week' : 'Day')} ›</Btn>
-          <Select className="chip" aria-label="Show" value={kind} onChange={(e) => setKind(e.target.value as '' | 'class' | 'ride')}><option value="">Classes and rides</option><option value="class">Classes only</option><option value="ride">Rides only</option></Select>
         </div>
         <Load q={q}>{(events) => {
           const list = events ?? [];
           const cols = columnsFor(list);
-          if (!list.length) return <div className="empty">{tr('Nothing is scheduled for this time. Use "Create classes and rides" to add some.')}</div>;
+          if (!list.length) return <div className="empty">{tr('Nothing is scheduled for this time. Use "Create rides" to add some.')}</div>;
           const hours = list.map(hourOf);
           const first = Math.min(...hours);
           const last = Math.max(...hours);

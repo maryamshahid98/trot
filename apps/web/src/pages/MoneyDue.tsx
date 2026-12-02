@@ -30,7 +30,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
         <>
           <p>{tr('Still to collect')}: <b>{money(d.unpaidMinor, currency)}</b></p>
           <Paged rows={d.unpaid}>{(shown) => <Table rowKey={(x) => x.bookingId} rows={shown} empty="Nothing is waiting to be paid." cols={[
-            { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Class or ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
+            { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
             { head: 'Amount', cell: (x) => money(x.priceMinor, currency) }, { head: 'Status', cell: (x) => <Badge value={x.status} /> }, { head: 'Pay', cell: when, width: '1.3fr' },
             { head: '', right: true, cell: (x) => (can('POST /bookings/:/payment') ? <Btn small kind="primary" onClick={() => setPay(x)}>Take payment</Btn> : null) },
           ]} />}</Paged>
@@ -39,7 +39,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
         <>
           <p>{tr('Paid for cancelled bookings and not yet returned')}: <b>{money(d.refundMinor, currency)}</b></p>
           <Paged rows={d.refunds}>{(shown) => <Table rowKey={(x) => x.bookingId} rows={shown} empty="No refunds are waiting." cols={[
-            { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Class or ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
+            { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
             { head: 'Cancelled', cell: (x) => <span>{x.cause === 'customer' ? 'By the family' : label(x.cause)}{x.late && <><br /><Badge value="Late" /></>}</span> },
             { head: 'Receipt', cell: (x) => x.receiptNumber }, { head: 'To decide', cell: (x) => <span><b>{money(x.dueMinor, currency)}</b>{x.returnedMinor > 0 && <><br /><span className="sub">{money(x.returnedMinor, currency)} returned</span></>}</span> },
             { head: '', right: true, width: '1.8fr', cell: (x) => <span className="actions">{can('POST /receipts/:/adjustments') && <Btn small kind="primary" onClick={() => setRefund(x)}>Refund or credit</Btn>}{can('POST /bookings/:/no-refund') && <Btn small onClick={() => setKeep(x)}>No refund</Btn>}</span> },

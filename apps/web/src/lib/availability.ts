@@ -1,6 +1,6 @@
 import { qs, useQuery } from './useApi';
 
-export interface Free { id: string; name: string; free: boolean; reasons: string[]; /** An arena's own coach, if it has one. */ coachId?: string | null }
+export interface Free { id: string; name: string; free: boolean; reasons: string[]; /** The arena's own coaches, if it has any. */ coachIds?: string[] }
 export interface Availability { coaches: Free[]; arenas: Free[] }
 
 /** Who and where is free for a time. Pass startsAt as null to wait until a time is chosen. */
@@ -16,12 +16,12 @@ export function freeOptions(list: Free[] | undefined, current: string | undefine
   return (list ?? []).filter((x) => x.free || x.id === current || includeBusy)
     .map((x) => ({ value: x.id, label: x.free ? x.name : `${x.name} (busy: ${x.reasons.join(' ')})` }));
 }
-/** The arena's own coach, if the chosen arena has one. */
-export const fixedCoach = (data: Availability | null | undefined, arenaId: string): string | null => data?.arenas.find((a) => a.id === arenaId)?.coachId ?? null;
-/** Where an arena has its own coach, only that coach is offered; a manager with an override reason sees everyone. */
+/** The arena's own coaches, if the chosen arena has any. */
+export const arenaCoaches = (data: Availability | null | undefined, arenaId: string): string[] => data?.arenas.find((a) => a.id === arenaId)?.coachIds ?? [];
+/** Where an arena has its own coaches, only those are offered; a manager with an override reason sees everyone. */
 export function coachesFor(data: Availability | null | undefined, arenaId: string, override: boolean): Free[] | undefined {
-  const own = fixedCoach(data, arenaId);
-  return own && !override ? data?.coaches.filter((c) => c.id === own) : data?.coaches;
+  const own = arenaCoaches(data, arenaId);
+  return own.length && !override ? data?.coaches.filter((c) => own.includes(c.id)) : data?.coaches;
 }
 export const busyText = (list: Free[] | undefined, current?: string) =>
   (list ?? []).filter((x) => !x.free && x.id !== current).map((x) => `${x.name}: ${x.reasons.join(' ')}`).join(' · ');

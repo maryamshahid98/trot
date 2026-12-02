@@ -13,10 +13,10 @@ const DAYS = 31;
 /** The server books at most this many dates in one go. */
 const AT_ONCE = 12;
 
-export interface SessionPackage { id: string; name: string; balance: number; classFormats: string[]; rideTypeIds: string[] }
+export interface SessionPackage { id: string; name: string; balance: number }
 interface Result { results: { occurrenceId: string; status: string; message?: string; problems?: { message?: string }[] }[] }
 
-/** Tick the classes or rides a package covers, and book them all at once. */
+/** Tick the rides to book with a package, and book them all at once. */
 export function BookSessions({ rider, pkg, onClose, onDone }: { rider: { id: string; fullName: string; level: string }; pkg: SessionPackage; onClose: () => void; onDone: () => void }) {
   const { branchId } = useBranch();
   const [from, setFrom] = useState(todayLocal());
@@ -25,13 +25,12 @@ export function BookSessions({ rider, pkg, onClose, onDone }: { rider: { id: str
   const [outcome, setOutcome] = useState<{ session: Occurrence; status: string; why: string }[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(from), to: dayEndIso(addDays(from, DAYS - 1)) })}` : null);
+  const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(from), to: dayEndIso(addDays(from, DAYS - 1)), kind: 'ride' })}` : null);
   const most = Math.min(pkg.balance, AT_ONCE);
   const level = (l: string) => (LEVELS as readonly string[]).indexOf(l);
-  // What the package covers, at the rider's level or below, with a free place. The server checks every rule again.
-  const covered = (o: Occurrence) => (o.rideTypeId ? pkg.rideTypeIds.includes(o.rideTypeId) : pkg.classFormats.includes(o.format));
+  // Sessions at the rider's level or below, with a free place. The server checks every rule again, including the package's own levels and times.
   const open = (list: Occurrence[]) => list
-    .filter((o) => o.status === 'published' && Date.parse(o.startsAt) > openedAt && covered(o) && level(o.minLevel) <= level(rider.level) && (o.places ?? o.capacity) - o.booked > 0)
+    .filter((o) => o.status === 'published' && Date.parse(o.startsAt) > openedAt && level(o.minLevel) <= level(rider.level) && (o.places ?? o.capacity) - o.booked > 0)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const horses = useRiderHorses(rider.id, open(q.data ?? []).map((o) => o.id));
   const toggle = (o: Occurrence) => setPicked((p) => (p.some((x) => x.id === o.id) ? p.filter((x) => x.id !== o.id) : [...p, o]));

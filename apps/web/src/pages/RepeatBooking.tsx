@@ -8,7 +8,7 @@ import { errorText, useQuery } from '../lib/useApi';
 import type { Occurrence } from '../lib/types';
 import { Badge, Btn, Modal, useToast } from '../ui/kit';
 
-interface Pkg { id: string; status: string; name: string; balance: number; rideTypeIds: string[] }
+interface Pkg { id: string; status: string; name: string; balance: number }
 interface Day { date: string; occurrenceId: string | null; startsAt: string | null; state: 'available' | 'full' | 'blocked' | 'no_session'; reasons: { message: string }[] }
 interface Result { occurrenceId: string; status: string; message?: string; problems?: { message: string }[] }
 
@@ -29,7 +29,7 @@ export function BookDialog({ occ, rider, onClose, onDone }: { occ: Occurrence; r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const payment = pay === PAY_WITH.OFFICE ? { payWith: PAY_WITH.OFFICE, payAtSession } : { payWith: PAY_WITH.PACKAGE, packageId: pay };
-  const usable = (pkgs.data?.packages ?? []).filter((p) => p.status === 'active' && (!occ.rideTypeId || p.rideTypeIds.includes(occ.rideTypeId)));
+  const usable = (pkgs.data?.packages ?? []).filter((p) => p.status === 'active');
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);

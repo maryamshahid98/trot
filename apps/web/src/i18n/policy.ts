@@ -1,6 +1,6 @@
 /** Plain-language names and help for each booking rule. English only for now. */
 export const POLICY_TEXT: Record<string, { label: string; hint: string }> = {
-  freeCancelHoursBefore: { label: 'Free cancellation (hours before start)', hint: 'Cancelling earlier than this returns the class.' },
+  freeCancelHoursBefore: { label: 'Free cancellation (hours before start)', hint: 'Cancelling earlier than this returns the ride.' },
   officeHoldMinutes: { label: 'Hold for office payment (minutes)', hint: 'An unpaid office booking is released after this time.' },
   maxUnpaidSessions: { label: 'Unpaid "pay at session" dates per family', hint: 'The most upcoming dates a family may hold without paying. 0 turns the choice off. Bookings made at the desk are not limited.' },
   waitlistOfferMinutes: { label: 'Waitlist offer lasts (minutes)', hint: 'How long a rider has to accept a free place.' },
@@ -10,8 +10,8 @@ export const POLICY_TEXT: Record<string, { label: string; hint: string }> = {
   horseMaxSessionsPerWeek: { label: 'Most sessions per horse per week', hint: '' },
   horseMinRestBetweenMinutes: { label: 'Rest between a horse’s sessions (minutes)', hint: '' },
   adjustmentManagerThresholdMinor: { label: 'Largest refund reception may record (AED)', hint: 'Owner only. Larger amounts need an owner.' },
-  lateCancelConsumesClass: { label: 'Late cancellation uses up the class', hint: '' },
-  noShowConsumesClass: { label: 'No-show uses up the class', hint: '' },
+  lateCancelConsumesClass: { label: 'Late cancellation uses up the ride', hint: '' },
+  noShowConsumesClass: { label: 'No-show uses up the ride', hint: '' },
   allowManagerUnpaidConfirmation: { label: 'Managers may confirm a rider without payment', hint: 'Owner only.' },
   requireMedicalForm: { label: 'Medical form required to book', hint: '' },
   requireWaiver: { label: 'Waiver required to book', hint: '' },

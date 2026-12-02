@@ -1,16 +1,16 @@
 import { DateField } from '../ui/DateField';
+import { MultiSelect } from '../ui/MultiSelect';
 import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { tr } from '../i18n';
 import { useBranch } from '../lib/branch';
 import { addDays, fmtDateTime, label, places, todayLocal } from '../lib/format';
-import type { Arena, ClassType, RideType } from '../lib/types';
+import type { Arena, RideType } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
 import { Btn, Modal } from '../ui/kit';
 import { useStaff } from '../ui/pickers';
 
-const DEFAULT_BREAK = 15;
 /** Long ranges are sent in parts the server accepts. Each part ends on a Friday, so a horse's weekly limit is counted whole. */
 const MAX_DAYS = 93;
 const PART_DAYS = 28;
@@ -33,14 +33,13 @@ function parts(from: string, to: string, weekdays: number[]): { from: string; to
 /** Sunday first, numbered as the server expects. */
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ALL_DAYS = WEEKDAYS.map((_, i) => i);
-interface Choice { id: string; kind: 'class' | 'ride'; name: string; level: string }
+interface Choice { id: string; name: string; level: string }
 interface Outcome { dryRun: boolean; created: { startsAt: string; title: string; places: number }[]; skipped: { startsAt: string; title: string; reason: string }[] }
 
-/** Choose an arena and dates; the classes and rides inside its timings are created and published. */
+/** Choose an arena and dates; the rides of the chosen ride types inside its timings are created and published. */
 export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { branchId } = useBranch();
   const arenas = useQuery<{ arenas: Arena[] }>(branchId ? `/arenas${qs({ branchId })}` : null);
-  const classes = useQuery<{ classTypes: ClassType[] }>(branchId ? `/class-types${qs({ branchId })}` : null);
   const rides = useQuery<{ rideTypes: RideType[] }>(branchId ? `/ride-types${qs({ branchId, includeInactive: 'false' })}` : null);
   const coaches = useStaff('coach');
   const tomorrow = addDays(todayLocal(), 1);
@@ -48,8 +47,8 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
   const [from, setFrom] = useState(tomorrow);
   const [to, setTo] = useState(addDays(tomorrow, 6));
   const [weekdays, setWeekdays] = useState<number[]>(ALL_DAYS);
-  const [gap, setGap] = useState(String(DEFAULT_BREAK));
-  const [coachId, setCoach] = useState('');
+  const [coachIds, setCoachIds] = useState<string[]>([]);
+  /** The ride types left unticked: every one that can run in the arena is ticked to begin with. */
   const [off, setOff] = useState<string[]>([]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,14 +56,13 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
   const [error, setError] = useState<string | null>(null);
 
   const arena = arenas.data?.arenas.find((a) => a.id === arenaId);
-  // Class types of a level the arena takes, ride types whose usual place it is, and rides that run in any arena (which take the arena's level).
-  const choices: Choice[] = arena ? [
-    ...(classes.data?.classTypes ?? []).filter((t) => t.active && arena.supportedLevels.includes(t.minLevel)).map((t): Choice => ({ id: t.id, kind: 'class', name: t.name, level: t.minLevel })),
-    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && (t.anyArena || (t.arenaId === arena.id && arena.supportedLevels.includes(t.minLevel)))).map((t): Choice => ({ id: t.id, kind: 'ride', name: t.name, level: t.anyArena ? arena.supportedLevels[0]! : t.minLevel })),
-  ] : [];
+  // Ride types whose usual place this arena is, and rides that run in any arena (which take the arena's level).
+  const choices: Choice[] = arena
+    ? (rides.data?.rideTypes ?? []).filter((t) => t.active && (t.anyArena || (t.arenaId === arena.id && arena.supportedLevels.includes(t.minLevel)))).map((t): Choice => ({ id: t.id, name: t.name, level: t.anyArena ? arena.supportedLevels[0]! : t.minLevel }))
+    : [];
   const ticked = choices.filter((x) => !off.includes(x.id));
-  const coach = arena?.coachId ?? coachId;
-  const ready = !!arena?.opensAt && !!coach && ticked.length > 0 && !!from && !!to && weekdays.length > 0 && !busy;
+  const coach = !!(arena?.coaches.length || coachIds.length);
+  const ready = !!arena?.hours.length && !!coach && ticked.length > 0 && !!from && !!to && weekdays.length > 0 && !busy;
 
   /** Any change makes the preview out of date. */
   const change = <T,>(set: (v: T) => void) => (v: T) => { set(v); setOutcome(null); setError(null); };
@@ -80,8 +78,8 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
       for (const [i, part] of todo.entries()) {
         setProgress(`${i + 1} / ${todo.length}`);
         const r = await post<Outcome>('/schedule/generate', {
-          branchId, arenaId, ...(arena?.coachId ? {} : { coachId }), from: part.from, to: part.to, weekdays, breakMinutes: Number(gap || 0), dryRun,
-          types: ticked.map((x) => ({ kind: x.kind, typeId: x.id })),
+          branchId, arenaId, ...(arena?.coaches.length ? {} : { coachIds }), from: part.from, to: part.to, weekdays, dryRun,
+          rideTypeIds: ticked.map((x) => x.id),
         });
         total.created.push(...r.created);
         total.skipped.push(...r.skipped);
@@ -100,7 +98,7 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
   const reasons = [...new Set(outcome?.skipped.map((s) => s.reason) ?? [])];
 
   return (
-    <Modal title="Create classes and rides" onClose={close} wide>
+    <Modal title="Create rides" onClose={close} wide>
       <div className="form">
         {!saved && <>
           <div className="field">
@@ -109,10 +107,9 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
               <option value="">{tr('Choose…')}</option>
               {(arenas.data?.arenas ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
-            {arena && <span className="hint">{arena.supportedLevels.map(label).join(', ')} · {arena.opensAt ? `${arena.opensAt}–${arena.closesAt}` : tr('no timings')} · {tr('capacity')} {arena.maxCapacity} · {arena.coachName ?? tr('any coach')} · {arena.horseCount} {tr('horses')}</span>}
+            {arena && <span className="hint">{arena.supportedLevels.map(label).join(', ')} · {arena.hours.length ? arena.hours.map((x) => `${x.from}–${x.to}`).join(', ') : tr('no timings')} · {tr('capacity')} {arena.maxCapacity} · {arena.coaches.length ? arena.coaches.map((x) => x.name).join(', ') : tr('any coach')}</span>}
           </div>
-          {arena && !arena.horseCount && <div className="error" role="alert">{tr('Choose the horses of this arena first, under Administration. Without horses nothing is created.')}</div>}
-          {arena && !arena.opensAt && <div className="error" role="alert">{tr('Set the opening and closing times of this arena first, under Administration.')}</div>}
+          {arena && !arena.hours.length && <div className="error" role="alert">{tr('Set the opening hours of this arena first, under Administration.')}</div>}
           <div className="field"><label htmlFor="g-from">{tr('From date')} *</label><DateField id="g-from" type="date" min={todayLocal()} value={from} onChange={(e) => change(setFrom)(e.target.value)} /></div>
           <div className="field"><label htmlFor="g-to">{tr('To date')} *</label><DateField id="g-to" type="date" min={from} value={to} onChange={(e) => change(setTo)(e.target.value)} /><span className="hint">{tr('At most 3 months (93 days) at a time.')}</span></div>
           <div className="field">
@@ -127,34 +124,31 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
             </div>
             <span className="hint">{tr(weekdays.length ? 'Only the ticked days in this range are filled.' : 'Tick at least one day.')}</span>
           </div>
-          {arena && !arena.coachId && (
+          {arena && !arena.coaches.length && (
             <div className="field">
-              <label htmlFor="g-coach">{tr('Coach')} *</label>
-              <Select id="g-coach" value={coachId} onChange={(e) => change(setCoach)(e.target.value)}>
-                <option value="">{tr('Choose…')}</option>
-                {coaches.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </Select>
+              <label htmlFor="g-coach">{tr('Coaches')} *</label>
+              <MultiSelect id="g-coach" value={coachIds} options={coaches.nameOptions} onChange={change(setCoachIds)} />
+              <span className="hint">{tr('Choose one or more. The rides take turns among them, and a coach who is busy is passed over.')}</span>
             </div>
           )}
-          {arena?.opensAt && (
+          {!!arena?.hours.length && (
             <div className="field">
-              <label>{tr('Types (they take turns through the day)')}</label>
-              {!choices.length && <span className="hint">{tr('No class type matches this arena’s level, and no ride type uses it as its usual place.')}</span>}
+              <label>{tr('Ride types (they take turns through the day)')}</label>
+              {!choices.length && <span className="hint">{tr('No ride type can run in this arena. Add a ride type, or let one run in any arena, under Classes and prices.')}</span>}
               <div className="checks">
                 {choices.map((x) => {
                   const on = !off.includes(x.id);
                   return (
                     <label className="check" key={x.id}>
                       <input type="checkbox" checked={on} onChange={() => change(setOff)(on ? [...off, x.id] : off.filter((i) => i !== x.id))} />
-                      {x.name} · {x.kind === 'ride' ? tr('Ride') : tr('Class')} · {label(x.level)}
+                      {x.name} · {label(x.level)}
                     </label>
                   );
                 })}
               </div>
-              <span className="hint">{tr('Each session is as long as its type says. It gets free horses of this arena, and opens with as many places as it has horses. A horse never takes two sessions in a row, and a session with no free horse is not created.')}</span>
+              <span className="hint">{tr('Each ride is as long as its ride type says. It has as many places as the arena holds, each with a free horse of the arena, and opens with as many as it has horses. A ride with no free horse is not created.')}</span>
             </div>
           )}
-          <div className="field"><label htmlFor="g-gap">{tr('Break between sessions (minutes)')}</label><input id="g-gap" type="number" min={0} value={gap} onChange={(e) => change(setGap)(e.target.value)} /></div>
         </>}
 
         {outcome && (

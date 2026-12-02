@@ -1,4 +1,5 @@
 import { DateField } from './DateField';
+import { MultiSelect } from './MultiSelect';
 import { Select } from './Select';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -14,9 +15,13 @@ type FieldShape =
   | { name: string; label: string; type: 'textarea'; required?: boolean; hint?: string }
   | { name: string; label: string; type: 'checkbox'; hint?: string }
   | { name: string; label: string; type: 'select'; options: { value: string; label: string }[]; required?: boolean; hint?: string; blank?: string }
-  | { name: string; label: string; type: 'checks'; options: { value: string; label: string }[]; hint?: string };
+  | { name: string; label: string; type: 'checks'; options: { value: string; label: string }[]; hint?: string; required?: boolean }
+  | { name: string; label: string; type: 'slots'; hint?: string }
+  | { name: string; label: string; type: 'multiselect'; options: { value: string; label: string }[]; required?: boolean; hint?: string; blank?: string };
 
-export type Values = Record<string, string | boolean | string[]>;
+/** A part of the day, as 24-hour clock times: { from: '08:00', to: '11:00' }. */
+export interface Slot { from: string; to: string }
+export type Values = Record<string, string | boolean | string[] | Slot[]>;
 
 /** One dialog for every simple form. The caller turns the typed values into the API's body, so each screen stays small. */
 export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSubmit, onClose, onDone, wide, extra, onValues }: {
@@ -26,12 +31,12 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
   onValues?: (v: Values) => void;
 }) {
   const start: Values = {};
-  for (const f of fields) start[f.name] = initial[f.name] ?? (f.type === 'checkbox' ? false : f.type === 'checks' ? [] : '');
+  for (const f of fields) start[f.name] = initial[f.name] ?? (f.type === 'checkbox' ? false : f.type === 'checks' || f.type === 'slots' || f.type === 'multiselect' ? [] : '');
   const [v, setV] = useState<Values>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const set = (n: string, x: string | boolean | string[]) => {
+  const set = (n: string, x: string | boolean | string[] | Slot[]) => {
     const next = { ...v, [n]: x };
     setV(next);
     onValues?.(next);
@@ -74,6 +79,10 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
                     return <label className="check" key={o.value}><input type="checkbox" checked={on} onChange={() => set(f.name, on ? (v[f.name] as string[]).filter((x) => x !== o.value) : [...(v[f.name] as string[]), o.value])} />{tr(o.label)}</label>;
                   })}
                 </div>
+              ) : f.type === 'multiselect' ? (
+                <MultiSelect id={id} value={v[f.name] as string[]} options={f.options} blank={f.blank} onChange={(x) => set(f.name, x)} />
+              ) : f.type === 'slots' ? (
+                <SlotsField id={id} value={v[f.name] as Slot[]} onChange={(x) => set(f.name, x)} />
               ) : f.type === 'date' || f.type === 'time' || f.type === 'datetime' ? (
                 <DateField id={id} type={f.type === 'datetime' ? 'datetime-local' : f.type} value={v[f.name] as string} required={req} onChange={(e) => set(f.name, e.target.value)} />
               ) : (
@@ -96,5 +105,24 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** The parts of the day something is open: a from and a to time each, with a button for another. Empty means no limit. */
+function SlotsField({ id, value, onChange }: { id: string; value: Slot[]; onChange: (v: Slot[]) => void }) {
+  const change = (i: number, key: 'from' | 'to', x: string) => onChange(value.map((s, k) => (k === i ? { ...s, [key]: x } : s)));
+  return (
+    <div id={id} className="hours-slots">
+      {value.length === 0 && <span className="hint">{tr('No limit: open all day.')}</span>}
+      {value.map((s, i) => (
+        <div className="hours-slot" key={i}>
+          <DateField className="hours-time" type="time" aria-label={`${tr('Opens at')} ${i + 1}`} value={s.from} onChange={(e) => change(i, 'from', e.target.value)} />
+          <span>{tr('to')}</span>
+          <DateField className="hours-time" type="time" aria-label={`${tr('Closes at')} ${i + 1}`} value={s.to} onChange={(e) => change(i, 'to', e.target.value)} />
+          <Btn small kind="danger" onClick={() => onChange(value.filter((_, k) => k !== i))}>Remove</Btn>
+        </div>
+      ))}
+      <div><Btn small onClick={() => onChange([...value, value.length ? { from: '17:00', to: '20:00' } : { from: '08:00', to: '12:00' }])}>{value.length ? 'Add another slot' : 'Add opening hours'}</Btn></div>
+    </div>
   );
 }

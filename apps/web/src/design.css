@@ -315,3 +315,15 @@ a, .link-btn { color: var(--link) }
 .modal .stat:not(.indigo):not(.coral) { background: var(--field) }
 .modal .row { margin-bottom: 14px }
 .modal .subtabs { margin-top: 0 }
+
+/* Opening hours in a form: one row for each part of the day, each with a from and a to time. */
+.hours-slots { display: flex; flex-direction: column; gap: 10px }
+.hours-slot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.hours-slot .hours-time { flex: 1 1 130px; min-width: 130px }
+
+/* A dropdown with several things to tick. */
+.multi > summary { list-style: none }
+.multi > summary::-webkit-details-marker { display: none }
+.multi[open] > summary { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent }
+.multi[open] > summary svg { transform: rotate(180deg) }
+.multi-list { display: grid; gap: 6px; margin-top: 6px; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; max-height: 240px; overflow-y: auto }

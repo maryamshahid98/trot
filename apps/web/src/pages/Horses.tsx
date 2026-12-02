@@ -11,31 +11,32 @@ import { qs, useQuery } from '../lib/useApi';
 import type { Horse } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
 import { Badge, Btn, Card, Load, Modal, PageHead, Table, Tabs, More, Pager, Avatar } from '../ui/kit';
-import { opts, useArenas } from '../ui/pickers';
+import { opts, useRideTypes } from '../ui/pickers';
 import { given, numberOrNull, textOrNull } from '../lib/form';
 import type { Values } from '../ui/FormDialog';
 import { HorseRecord } from './HorseRecord';
 import { IncidentDialog, IncidentList, ReportIncident } from './Incidents';
 
-/** A horse needs its level; a limit of its own only where it differs from the level's. */
+/** A horse needs at least one level; a limit of its own only where it differs from its levels'. */
 const OWN_FIELDS = [
   ['maxRiderWeightKg', 'Heaviest rider (kg)'], ['minRiderAge', 'Youngest rider (years)'],
   ['maxSessionsPerDay', 'Most sessions a day'], ['maxSessionsPerWeek', 'Most sessions a week'],
 ] as const;
 const differs = (v: Values) => v.different === true;
-const HORSE_FIELDS: FieldDef[] = [
+const horseFields = (rideTypes: { value: string; label: string }[]): FieldDef[] => [
   { name: 'name', label: 'Name', type: 'text', required: true },
-  { name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS), hint: 'Its riders and limits come from this level (Administration, Horse levels).' },
+  { name: 'levels', label: 'Levels', type: 'checks', required: true, options: opts(LEVELS), hint: 'Tick every level this horse works at. It is used in arenas of those levels. Its riders and limits come from these levels (Administration, Horse levels); where they differ, the strictest limit applies.' },
+  { name: 'rideTypeIds', label: 'Rides', type: 'checks', options: rideTypes, showIf: () => rideTypes.length > 0, hint: 'Tick the rides this horse is approved for, for example the beach or the desert. Leave all empty if it can do any ride.' },
   { name: 'owner', label: 'Owner', type: 'text' }, { name: 'stable', label: 'Stable', type: 'text' },
   { name: 'different', label: 'Different limit for this horse', type: 'checkbox' },
-  ...OWN_FIELDS.map(([name, text]): FieldDef => ({ name, label: text, type: 'number', min: name === 'minRiderAge' ? 0 : 1, showIf: differs, hint: 'Empty uses the level’s limit.' })),
+  ...OWN_FIELDS.map(([name, text]): FieldDef => ({ name, label: text, type: 'number', min: name === 'minRiderAge' ? 0 : 1, showIf: differs, hint: 'Empty uses the limit of its levels.' })),
 ];
 const horseBody = (v: Values) => ({
-  name: v.name, level: v.level, owner: textOrNull(v.owner), stable: textOrNull(v.stable),
+  name: v.name, levels: v.levels, rideTypeIds: v.rideTypeIds, owner: textOrNull(v.owner), stable: textOrNull(v.stable),
   ...Object.fromEntries(OWN_FIELDS.map(([key]) => [key, differs(v) ? numberOrNull(v[key]) : null])),
 });
 const horseInitial = (h: Horse): Values => ({
-  name: h.name, level: h.level ?? '', owner: h.owner ?? '', stable: h.stable ?? '', different: Object.keys(h.ownLimits ?? {}).length > 0,
+  name: h.name, levels: h.levels, rideTypeIds: h.rideTypes.map((t) => t.id), owner: h.owner ?? '', stable: h.stable ?? '', different: Object.keys(h.ownLimits ?? {}).length > 0,
   ...Object.fromEntries(OWN_FIELDS.map(([key]) => [key, h.ownLimits?.[key] === undefined ? '' : String(h.ownLimits[key])])),
 });
 
@@ -45,7 +46,6 @@ const PAGE = 25;
 export function Horses() {
   const { can } = useAuth();
   const { branchId, branch } = useBranch();
-  const arenas = useArenas();
   const [filter, setFilter] = useState<'all' | 'available' | 'resting' | 'unavailable' | 'incidents'>('all');
   const tab = filter === 'incidents' ? 'incidents' : 'horses';
   const statusOf = { all: '', available: 'available', resting: 'resting', unavailable: 'reserved,under_training,medical_hold,injured,retired,deceased', incidents: '' }[filter];
@@ -55,9 +55,10 @@ export function Horses() {
   const horses = useQuery<{ total: number; horses: Horse[]; counts: Record<string, number>; workingToday: number }>(branchId && tab === 'horses' ? `/horses${qs({ branchId, q: q.trim(), status: statusOf, limit: PAGE, offset })}` : null);
   const [iOffset, setIOffset] = useState(0);
   const incidents = useQuery<{ total: number; incidents: Parameters<typeof IncidentList>[0]['rows'] }>(branchId && tab === 'incidents' ? `/incidents${qs({ branchId, limit: PAGE, offset: iOffset })}` : null);
+  const rideTypes = useRideTypes();
+  const fields = horseFields(rideTypes.options);
   const reload = () => { horses.reload(); incidents.reload(); setForm(null); };
   const becameUnfit = useRef(''); // set by the status form: the status the horse can no longer work in (empty when it is fit)
-  const arenaName = (id: string) => arenas.options.find((o) => o.value === id)?.label ?? '';
   const counts = horses.data?.counts ?? {};
   const total = Object.values(counts).reduce((s, n) => s + n, 0);
 
@@ -72,11 +73,11 @@ export function Horses() {
         {tab === 'horses' && (
           <Card flex>
             <div className="filters"><input aria-label="Search horses" placeholder="Search by name" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></div>
-            <Load q={horses}>{(d) => <><Table rowKey={(h) => h.id} rows={d.horses} onRow={(h) => setForm(can('PATCH /horses/:') ? { edit: h } : { record: h })} empty="No horses here. Add your horses first; arenas and classes come after." cols={[
+            <Load q={horses}>{(d) => <><Table rowKey={(h) => h.id} rows={d.horses} onRow={(h) => setForm(can('PATCH /horses/:') ? { edit: h } : { record: h })} empty="No horses here. Add your horses first; arenas and rides come after." cols={[
               { head: 'Horse', width: '1.5fr', cell: (h) => <span className="who"><Avatar name={h.name} /><span><b>{h.name}</b>{h.stable || h.stall ? <><br /><span className="sub">{[h.stable, h.stall].filter(Boolean).join(' · ')}</span></> : null}</span></span> },
               { head: 'Today', cell: (h) => ((h.todaySessions ?? 0) > 0 || h.maxSessionsPerDay ? `${h.todaySessions ?? 0}${h.maxSessionsPerDay ? ` / ${h.maxSessionsPerDay}` : ''} ${tr('sessions')}` : '') },
-              { head: 'Suited to', width: '1.2fr', cell: (h) => h.suitableLevels.map(label).join(', ') },
-              { head: 'Arenas', width: '1.4fr', cell: (h) => { const names = h.arenaIds.map(arenaName).map((n) => n.replace(/ \(up to \d+\)$/, '')); return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', '); } },
+              { head: 'Levels', width: '1.2fr', cell: (h) => h.levels.map(label).join(', ') },
+              { head: 'Rides', width: '1.2fr', cell: (h) => (h.rideTypes.length ? h.rideTypes.map((t) => t.name).join(', ') : tr('Any ride')) },
               { head: 'Status', cell: (h) => <span><Badge value={h.status} />{h.nextCareDue ? <><br /><span className="sub">{tr('Care due')} {h.nextCareDue}</span></> : null}</span> },
               { head: '', right: true, cell: (h) => (
                 <More dots items={[can('PATCH /horses/:') && { label: 'Edit', onClick: () => setForm({ edit: h }) }, { label: 'Record', onClick: () => setForm({ record: h }) }, { label: 'Workload', onClick: () => setForm({ load: h }) }, can('POST /horses/:/status') && { label: 'Status', onClick: () => setForm({ status: h }) }, can('POST /schedule/:/horses/:/replace') && h.status !== 'available' && { label: 'Replace this horse', onClick: () => setForm({ replace: h }) }]} />
@@ -89,9 +90,9 @@ export function Horses() {
         )}
       </div>
 
-      {form === 'new' && <FormDialog title="New horse" onClose={() => setForm(null)} onDone={reload} initial={{ level: LEVELS[0] }} fields={HORSE_FIELDS} onSubmit={(v) => post('/horses', { branchId, arenaIds: [], ...given(horseBody(v)) })} />}
+      {form === 'new' && <FormDialog title="New horse" onClose={() => setForm(null)} onDone={reload} initial={{ levels: [LEVELS[0]] }} fields={fields} onSubmit={(v) => post('/horses', { branchId, ...given(horseBody(v)) })} />}
       {typeof form === 'object' && form && 'record' in form && <HorseRecord horse={form.record} canAdd={can('POST /horses/:/care')} onClose={() => { setForm(null); horses.reload(); }} />}
-      {typeof form === 'object' && form && 'edit' in form && <FormDialog title={`Edit ${form.edit.name}`} onClose={() => setForm(null)} onDone={reload} initial={horseInitial(form.edit)} fields={HORSE_FIELDS} onSubmit={(v) => api('PATCH', `/horses/${form.edit.id}`, horseBody(v))} />}
+      {typeof form === 'object' && form && 'edit' in form && <FormDialog title={`Edit ${form.edit.name}`} onClose={() => setForm(null)} onDone={reload} initial={horseInitial(form.edit)} fields={fields} onSubmit={(v) => api('PATCH', `/horses/${form.edit.id}`, horseBody(v))} />}
       {typeof form === 'object' && form && 'status' in form && <FormDialog title={`Status: ${form.status.name}`} onClose={() => setForm(null)} onDone={() => { const h = form.status; horses.reload(); if (becameUnfit.current && can('POST /schedule/:/horses/:/replace')) setForm({ replace: { ...h, status: becameUnfit.current } }); else reload(); }} initial={{ status: form.status.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(HORSE_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text', hint: 'Needed for medical hold, injury, retirement and death. Only a manager can retire a horse or record that it has died.' }]} onSubmit={async (v) => { const r = await post<{ affectedClasses: unknown[] }>(`/horses/${form.status.id}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}) }); becameUnfit.current = v.status === 'available' ? '' : String(v.status); return r; }} />}
       {typeof form === 'object' && form && 'replace' in form && <ReplaceHorse horse={form.replace} onClose={reload} />}
       {form === 'incident' && <ReportIncident onClose={() => setForm(null)} onDone={reload} />}
@@ -110,7 +111,7 @@ function WorkloadDialog({ horse, onClose }: { horse: Horse; onClose: () => void 
       <Load q={q}>{(w) => (<>
         <p className="sub">{w.total} sessions from 30 days ago to 30 days ahead. {Math.round(w.sessions.reduce((n, x) => n + (x.endsAt - x.startsAt), 0) / 360_000) / 10} hours.</p>
         <Table rowKey={(x) => x.assignmentId} rows={w.sessions} empty="No sessions." cols={[
-          { head: 'When', cell: (x) => fmtDateTime(x.startsAt) }, { head: 'Class or ride', cell: (x) => <b>{x.title}</b> }, { head: 'Rider', cell: (x) => x.riderName ?? 'Everyone' },
+          { head: 'When', cell: (x) => fmtDateTime(x.startsAt) }, { head: 'Ride', cell: (x) => <b>{x.title}</b> }, { head: 'Rider', cell: (x) => x.riderName ?? 'Everyone' },
           { head: 'Minutes', cell: (x) => Math.round((x.endsAt - x.startsAt) / 60_000) },
         ]} />
       </>)}</Load>

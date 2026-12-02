@@ -25,7 +25,7 @@ export function Reviews({ branchId, onChanged }: { branchId: string | null; onCh
       <p className="sub">{tr('Open the rider, check the documents and set the rider to active. Then approve. A place is released if nobody decides in time.')}</p>
       <Table rowKey={(r) => r.id} rows={list} cols={[
         { head: 'Rider', cell: (r) => <span><b>{r.riderName}</b><br /><Badge value={r.riderStatus} /></span> },
-        { head: 'Class or ride', cell: (r) => <span>{r.title}<br /><span className="sub">{fmtDateTime(r.startsAt)}</span></span>, width: '1.5fr' },
+        { head: 'Ride', cell: (r) => <span>{r.title}<br /><span className="sub">{fmtDateTime(r.startsAt)}</span></span>, width: '1.5fr' },
         { head: 'Decide by', cell: (r) => fmtDateTime(r.decideBy) },
         { head: '', right: true, width: '2fr', cell: (r) => (
           <span className="actions">
