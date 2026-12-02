@@ -20,19 +20,31 @@ const Save = z.object({
 });
 
 /**
- * Copies the level's limits onto its horses (one horse, or every horse of a level). A limit of the horse's own wins over
- * the level's; a level not set up yet carries only its own riders and adds no limit.
+ * Copies the limits of a horse's levels onto the horse (one horse, or every horse that has a level). A horse can have several levels:
+ * it carries the riders of all of them, and where the levels' limits differ the strictest applies (the lightest rider, the oldest
+ * youngest rider, the fewest sessions). A limit of the horse's own wins over the levels'. A level not set up yet carries only its own
+ * riders and adds no limit.
  */
 export async function applyHorseLevels(c: Tx, branchId: string, which: { horseId?: string; level?: string }) {
   await c.query(
     `UPDATE horses h SET
-       suitable_levels = coalesce(l.rider_levels, ARRAY[h.level]),
-       max_rider_weight_kg = coalesce((h.own_limits->>'maxRiderWeightKg')::int, l.max_rider_weight_kg),
-       min_rider_age = coalesce((h.own_limits->>'minRiderAge')::int, l.min_rider_age),
-       max_sessions_per_day = coalesce((h.own_limits->>'maxSessionsPerDay')::int, l.max_sessions_per_day),
-       max_sessions_per_week = coalesce((h.own_limits->>'maxSessionsPerWeek')::int, l.max_sessions_per_week)
-     FROM horses x LEFT JOIN horse_levels l ON l.branch_id = x.branch_id AND l.level = x.level
-     WHERE x.id = h.id AND h.branch_id = $1 AND h.level IS NOT NULL AND ($2::uuid IS NULL OR h.id = $2) AND ($3::level IS NULL OR h.level = $3)`,
+       suitable_levels = m.riders,
+       max_rider_weight_kg = coalesce((h.own_limits->>'maxRiderWeightKg')::int, m.max_kg),
+       min_rider_age = coalesce((h.own_limits->>'minRiderAge')::int, m.min_age),
+       max_sessions_per_day = coalesce((h.own_limits->>'maxSessionsPerDay')::int, m.per_day),
+       max_sessions_per_week = coalesce((h.own_limits->>'maxSessionsPerWeek')::int, m.per_week)
+     FROM (
+       SELECT x.id,
+         ARRAY(SELECT DISTINCT r FROM unnest(x.levels) AS lv LEFT JOIN horse_levels l ON l.branch_id = x.branch_id AND l.level = lv
+                 CROSS JOIN LATERAL unnest(coalesce(l.rider_levels, ARRAY[lv])) AS r ORDER BY r) AS riders,
+         (SELECT min(l.max_rider_weight_kg) FROM horse_levels l WHERE l.branch_id = x.branch_id AND l.level = ANY(x.levels)) AS max_kg,
+         (SELECT max(l.min_rider_age) FROM horse_levels l WHERE l.branch_id = x.branch_id AND l.level = ANY(x.levels)) AS min_age,
+         (SELECT min(l.max_sessions_per_day) FROM horse_levels l WHERE l.branch_id = x.branch_id AND l.level = ANY(x.levels)) AS per_day,
+         (SELECT min(l.max_sessions_per_week) FROM horse_levels l WHERE l.branch_id = x.branch_id AND l.level = ANY(x.levels)) AS per_week
+       FROM horses x
+       WHERE x.branch_id = $1 AND cardinality(x.levels) > 0 AND ($2::uuid IS NULL OR x.id = $2) AND ($3::level IS NULL OR $3 = ANY(x.levels))
+     ) m
+     WHERE m.id = h.id`,
     [branchId, which.horseId ?? null, which.level ?? null],
   );
 }

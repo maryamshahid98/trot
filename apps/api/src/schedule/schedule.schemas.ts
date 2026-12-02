@@ -20,8 +20,8 @@ export const CreateClass = z.object({
   endsAt: isoTime,
   capacity: z.number().int(),
   priceMinor: z.number().int().min(0).max(LIMITS.priceMaxMinor).default(0),
-  /** The catalogue entry this class is made from: its age limits, cancellation rule and one-off flag are copied. */
-  classTypeId: uuid.optional(),
+  /** A one-off Trial or Single Class: paid for by itself, never from a package, and it cannot repeat. */
+  singleVisit: z.boolean().default(false),
   // Who is overriding is the signed-in user, never a field the caller can fill in.
   override: z.object({ reason: z.string().trim().min(1, 'a reason is required').max(LIMITS.overrideReasonMax) }).optional(),
 });

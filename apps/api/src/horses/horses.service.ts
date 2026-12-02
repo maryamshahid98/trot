@@ -1,5 +1,5 @@
 import { applyHorseLevels } from './horse-levels.service.ts';
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { MS } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { writeAudit } from '../common/audit.ts';
@@ -9,7 +9,7 @@ import { parse } from '../common/validate.ts';
 import { AUDIT, ENTITY, HORSE_FINAL_STATUSES, HORSE_PROBLEM, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import type { Tx } from '../bookings/core.ts';
-import { AddCare, CreateHorse, IdParam, ListHorses, SetHorseStatus, UpdateHorse, WorkloadQuery } from './horses.schemas.ts';
+import { AddCare, askedLevels, CreateHorse, IdParam, ListHorses, SetHorseStatus, UpdateHorse, WorkloadQuery } from './horses.schemas.ts';
 import { pgErrorCode } from '../common/errors.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
@@ -22,7 +22,8 @@ const PROFILE: Record<string, string> = { owner: 'owner', stable: 'stable', stal
 const HORSE_COLS = `h.id, h.name, h.status, h.suitable_levels::text[] AS "suitableLevels", h.notes, h.owner, h.stable, h.stall,
   h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek", h.formats::text[] AS formats,
   (SELECT to_char(min(due_on), 'YYYY-MM-DD') FROM (SELECT DISTINCT ON (kind) kind, due_on FROM horse_care_events e WHERE e.horse_id = h.id ORDER BY kind, happened_on DESC, recorded_at DESC) x) AS "nextCareDue",
-  coalesce(array(SELECT ha.arena_id FROM horse_arenas ha WHERE ha.horse_id = h.id ORDER BY ha.arena_id), '{}') AS "arenaIds", h.level, h.own_limits AS "ownLimits"`;
+  h.levels::text[] AS levels, h.own_limits AS "ownLimits",
+  (SELECT coalesce(json_agg(json_build_object('id', t.id, 'name', t.name) ORDER BY lower(t.name)), '[]'::json) FROM horse_ride_types hr JOIN ride_types t ON t.id = hr.ride_type_id WHERE hr.horse_id = h.id) AS "rideTypes"`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** The limits a single horse may have different from its level's. */
@@ -31,12 +32,6 @@ const OWN_LIMITS = ['maxRiderWeightKg', 'minRiderAge', 'maxSessionsPerDay', 'max
 @Injectable()
 export class HorsesService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
-
-  private async arenasInBranch(c: Tx, branchId: string, arenaIds: string[]) {
-    if (arenaIds.length === 0) return;
-    const n = (await c.query(`SELECT count(*)::int AS n FROM arenas WHERE branch_id = $1 AND removed_at IS NULL AND id = ANY($2::uuid[])`, [branchId, arenaIds])).rows[0].n;
-    if (n !== arenaIds.length) throw new UnprocessableEntityException(problem('One of those arenas does not belong to this branch.', HORSE_PROBLEM.ARENA_NOT_IN_BRANCH));
-  }
 
   async list(query: unknown, user: AuthUser) {
     const q = parse(ListHorses, query);
@@ -67,13 +62,13 @@ export class HorsesService {
   }
 
   /**
-   * For a horse with a level, limits sent here are the horse's own ones (empty takes the level's again), and the level's
-   * riders and limits are then copied onto the horse.
+   * Saves the horse's levels, when the request names them. Limits sent here are the horse's own ones (empty takes the levels' again),
+   * and the riders and limits of its levels are then copied onto the horse.
    */
-  private async saveLevel(c: Tx, id: string, b: Record<string, unknown>) {
-    if (typeof b.level === 'string') await c.query(`UPDATE horses SET level = $2::level WHERE id = $1`, [id, b.level]);
-    const h = (await c.query(`SELECT branch_id AS "branchId", level, own_limits AS own FROM horses WHERE id = $1`, [id])).rows[0];
-    if (!h.level) return;
+  private async saveLevels(c: Tx, id: string, b: Record<string, unknown>) {
+    const wanted = askedLevels(b as Parameters<typeof askedLevels>[0]);
+    if (wanted) await c.query(`UPDATE horses SET levels = ARRAY(SELECT x FROM unnest($2::level[]) AS x ORDER BY x) WHERE id = $1`, [id, wanted]);
+    const h = (await c.query(`SELECT branch_id AS "branchId", own_limits AS own FROM horses WHERE id = $1`, [id])).rows[0];
     const own: Record<string, unknown> = { ...h.own };
     for (const k of OWN_LIMITS) {
       if (b[k] === undefined) continue;
@@ -82,6 +77,17 @@ export class HorsesService {
     }
     await c.query(`UPDATE horses SET own_limits = $2::jsonb WHERE id = $1`, [id, JSON.stringify(own)]);
     await applyHorseLevels(c, h.branchId, { horseId: id });
+  }
+
+  /** The ride types the horse is approved for, when the request names them. They must be ride types of the horse's own branch. */
+  private async saveRideTypes(c: Tx, id: string, branchId: string, ids: string[] | undefined) {
+    if (ids === undefined) return;
+    if (ids.length) {
+      const found = (await c.query(`SELECT count(*)::int AS n FROM ride_types WHERE id = ANY($1::uuid[]) AND branch_id = $2`, [ids, branchId])).rows[0].n as number;
+      if (found !== ids.length) throw new BadRequestException({ message: 'The request is not valid.', problems: [{ field: 'rideTypeIds', message: 'must be ride types of this branch' }] });
+    }
+    await c.query(`DELETE FROM horse_ride_types WHERE horse_id = $1 AND NOT (ride_type_id = ANY($2::uuid[]))`, [id, ids]);
+    await c.query(`INSERT INTO horse_ride_types (horse_id, ride_type_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING`, [id, ids]);
   }
 
   private async saveProfile(c: Tx, id: string, b: Record<string, unknown>, userId: string) {
@@ -124,11 +130,10 @@ export class HorsesService {
     const branchId = branchFor(b.branchId, user);
     try {
       return await this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
-        await this.arenasInBranch(c, branchId, b.arenaIds);
-        const id: string = (await c.query(`INSERT INTO horses (branch_id, name, suitable_levels, notes) VALUES ($1,$2,$3::level[],$4) RETURNING id`, [branchId, b.name, b.suitableLevels ?? [b.level], b.notes ?? null])).rows[0].id;
-        for (const a of b.arenaIds) await c.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [id, a]);
+        const id: string = (await c.query(`INSERT INTO horses (branch_id, name, notes) VALUES ($1,$2,$3) RETURNING id`, [branchId, b.name, b.notes ?? null])).rows[0].id;
         await this.saveProfile(c, id, b, user.id);
-        await this.saveLevel(c, id, b);
+        await this.saveLevels(c, id, b);
+        await this.saveRideTypes(c, id, branchId, b.rideTypeIds);
         await writeAudit(c, user, branchId, AUDIT.HORSE_CREATE, ENTITY.HORSE, id, { name: b.name });
         return { id };
       });
@@ -148,21 +153,16 @@ export class HorsesService {
         if (HORSE_FINAL_STATUSES.includes(h.status)) throw new ConflictException(finalHorse(h.status, 'edited'));
         const sets: string[] = [];
         const params: unknown[] = [id];
-        const col = { name: 'name = $', suitableLevels: 'suitable_levels = $', notes: 'notes = $' } as const;
-        for (const key of ['name', 'suitableLevels', 'notes'] as const) {
+        const col = { name: 'name = $', notes: 'notes = $' } as const;
+        for (const key of ['name', 'notes'] as const) {
           if (!(key in b)) continue;
           params.push(b[key]);
-          sets.push(`${col[key]}${params.length}${key === 'suitableLevels' ? '::level[]' : ''}`);
+          sets.push(`${col[key]}${params.length}`);
         }
         if (sets.length) await c.query(`UPDATE horses SET ${sets.join(', ')} WHERE id = $1`, params);
         await this.saveProfile(c, id, b, user.id);
-        await this.saveLevel(c, id, b);
-        const arenaIds = b.arenaIds;
-        if (arenaIds !== undefined) {
-          await this.arenasInBranch(c, h.branchId, arenaIds);
-          await c.query(`DELETE FROM horse_arenas WHERE horse_id = $1`, [id]);
-          for (const a of arenaIds) await c.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [id, a]);
-        }
+        await this.saveLevels(c, id, b);
+        await this.saveRideTypes(c, id, h.branchId, b.rideTypeIds);
         await writeAudit(c, user, h.branchId, AUDIT.HORSE_UPDATE, ENTITY.HORSE, id, { fields: Object.keys(b) });
         return (await c.query(`SELECT ${HORSE_COLS} FROM horses h WHERE h.id = $1`, [id])).rows[0];
       });

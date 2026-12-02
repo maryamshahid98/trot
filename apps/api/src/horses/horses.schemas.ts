@@ -6,11 +6,8 @@ import { isoTime } from '../common/schemas.ts';
 const reason = z.string().trim().min(1, 'a reason is required').max(LIMITS.reasonMax);
 
 const levels = z.array(z.enum(LEVELS)).min(1).max(LEVELS.length).refine((a) => new Set(a).size === a.length, 'must not repeat a level');
-const arenaIds = z.array(uuid).max(50).refine((a) => new Set(a).size === a.length, 'must not repeat an arena');
 const fields = {
   name: z.string().trim().min(1).max(LIMITS.horseNameMax),
-  suitableLevels: levels,
-  arenaIds,
   notes: z.string().trim().max(LIMITS.notesMax).nullable(),
 };
 const label_ = z.string().trim().max(120).nullable().optional();
@@ -20,8 +17,15 @@ const profile = {
   owner: label_, stable: label_, stall: label_,
   maxRiderWeightKg: whole(10, 250), minRiderAge: whole(0, 99), maxSessionsPerDay: whole(1, 20), maxSessionsPerWeek: whole(1, 100),
   formats: z.array(z.enum(FORMATS)).optional(),
-  /** The horse's level: its riders and limits then come from the club's settings for that level. */
+  /**
+   * The levels the horse works at. Its riders and limits come from the club's settings for those levels (the strictest limit applies).
+   * `suitableLevels` and a single `level` are older spellings of the same thing and are still accepted.
+   */
+  levels: levels.optional(),
+  suitableLevels: levels.optional(),
   level: z.enum(LEVELS).optional(),
+  /** The types of ride the horse is approved for (beach, desert). Empty means any ride. */
+  rideTypeIds: z.array(uuid).max(LIMITS.horseRideTypesMax).refine((a) => new Set(a).size === a.length, 'must not repeat a ride type').optional(),
 };
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date such as 2026-12-01');
 export const CARE_KINDS = ['health', 'vaccination', 'farrier', 'medication', 'care'] as const;
@@ -31,8 +35,10 @@ export const IdParam = z.object({ id: uuid });
 export const AssignmentParams = z.object({ id: uuid, assignmentId: uuid });
 
 export const CreateHorse = z
-  .object({ ...profile, branchId: uuid.optional(), name: fields.name, suitableLevels: levels.optional(), arenaIds: arenaIds.default([]), notes: fields.notes.optional() })
-  .refine((v) => v.level !== undefined || v.suitableLevels !== undefined, { message: 'choose the horse level', path: ['level'] });
+  .object({ ...profile, branchId: uuid.optional(), name: fields.name, notes: fields.notes.optional() })
+  .refine((v) => v.levels !== undefined || v.suitableLevels !== undefined || v.level !== undefined, { message: 'choose at least one level', path: ['levels'] });
+/** The levels a request asks for, whichever way it spells them; undefined when it does not mention them. */
+export const askedLevels = (b: { levels?: string[]; suitableLevels?: string[]; level?: string }): string[] | undefined => b.levels ?? b.suitableLevels ?? (b.level ? [b.level] : undefined);
 export const UpdateHorse = z
   .object({ ...fields, ...profile })
   .partial()

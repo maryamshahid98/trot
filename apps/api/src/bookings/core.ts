@@ -9,7 +9,7 @@ import { writeAudit } from '../common/audit.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { ensureBookingInvoice } from '../payments/invoices.ts';
 import {
-  AUDIT, BOOKING_STATUS, DOC_KIND, DOC_STATUS, ENTITY, LEDGER_REASON, OCCURRENCE_STATUS, PACKAGE_STATUS, PAY_WITH, PROBLEM, RIDE_FORMAT, WAITLIST_STATUS,
+  AUDIT, BOOKING_STATUS, DOC_KIND, DOC_STATUS, ENTITY, LEDGER_REASON, OCCURRENCE_STATUS, PACKAGE_STATUS, PAY_WITH, PROBLEM, WAITLIST_STATUS,
 } from '../config/constants.ts';
 
 export type { Tx } from '../common/sql.ts';
@@ -140,27 +140,18 @@ export async function checkPackage(c: Tx, packageId: string, riderId: string, oc
   const problems: Reason[] = [];
   const p = (
     await c.query(
-      `SELECT rp.id, rp.status, ${epochMs('rp.valid_until')} AS "validUntil", pt.class_formats::text[] AS formats,
-              pt.ride_type_ids AS "rideTypeIds", pt.arena_ids AS "arenaIds", pt.levels::text[] AS levels,
-              (SELECT NOT (($3::timestamptz AT TIME ZONE b.time_zone)::time >= coalesce(pt.from_time, '00:00') AND ($3::timestamptz AT TIME ZONE b.time_zone)::time <= coalesce(pt.to_time, '23:59:59'))
-                 FROM branches b WHERE b.id = pt.branch_id) AS "outsideTimes",
+      `SELECT rp.id, rp.status, ${epochMs('rp.valid_until')} AS "validUntil", pt.levels::text[] AS levels,
               coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance
          FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
-        WHERE rp.id = $1 AND (rp.rider_id = $2 OR (pt.family AND EXISTS (
-          SELECT 1 FROM guardian_riders a JOIN guardian_riders z ON z.guardian_account_id = a.guardian_account_id WHERE a.rider_id = rp.rider_id AND z.rider_id = $2)))`,
-      [packageId, riderId, new Date(occ.startsAt).toISOString()],
+        WHERE rp.id = $1 AND rp.rider_id = $2`,
+      [packageId, riderId],
     )
   ).rows[0];
-  if (!p) return { problems: [{ code: PROBLEM.PACKAGE_NOT_FOUND, message: 'That package does not belong to this rider.' }], balance: 0, found: false, rideCovered: false };
-  const rideTypeId = (occ as { rideTypeId?: string | null }).rideTypeId;
-  const rideCovered = !!rideTypeId && p.rideTypeIds.includes(rideTypeId);
+  if (!p) return { problems: [{ code: PROBLEM.PACKAGE_NOT_FOUND, message: 'That package does not belong to this rider.' }], balance: 0, found: false };
   if (p.status !== PACKAGE_STATUS.ACTIVE) problems.push({ code: PROBLEM.PACKAGE_NOT_ACTIVE, message: 'This package is not active.' });
   if (Number(p.validUntil) < occ.startsAt) problems.push({ code: PROBLEM.PACKAGE_EXPIRED, message: 'This package will have expired by this class.' });
-  if (occ.format !== RIDE_FORMAT && !p.formats.includes(occ.format)) problems.push({ code: PROBLEM.PACKAGE_FORMAT_MISMATCH, message: 'This package cannot be used for this kind of class.' });
-  if (p.arenaIds.length && !p.arenaIds.includes(occ.arenaId)) problems.push({ code: 'PACKAGE_ARENA_MISMATCH', message: 'This package cannot be used at this arena.' });
   if (p.levels.length && !p.levels.includes(occ.minLevel)) problems.push({ code: 'PACKAGE_LEVEL_MISMATCH', message: 'This package cannot be used for this level.' });
-  if (p.outsideTimes) problems.push({ code: 'PACKAGE_TIME_MISMATCH', message: 'This package cannot be used at this time of day.' });
-  return { problems, balance: p.balance as number, found: true, rideCovered };
+  return { problems, balance: p.balance as number, found: true };
 }
 
 export type Evaluation =
@@ -184,13 +175,11 @@ export async function evaluate(
   const problems: Reason[] = [];
   let packageBalance = 0;
   let packageMissing = false;
-  let rideCovered = false;
   if (p.payWith === PAY_WITH.PACKAGE) {
     const pk = await checkPackage(c, p.packageId as string, p.riderId, p.occ);
     problems.push(...pk.problems);
     packageBalance = pk.balance;
     packageMissing = !pk.found;
-    rideCovered = pk.rideCovered;
   }
   if (!p.ignoreWaitlist) {
     const waiting = await c.query(`SELECT 1 FROM waitlist_entries WHERE occurrence_id = $1 AND rider_id = $2 AND status = ANY($3)`, [
@@ -212,7 +201,7 @@ export async function evaluate(
     if (had.rowCount) problems.push({ code: 'TRIAL_ALREADY_TAKEN', message: 'This rider has already had their trial ride.' });
     if (p.payWith === PAY_WITH.PACKAGE) problems.push({ code: 'SINGLE_VISIT_NO_PACKAGE', message: 'A trial ride is not taken from a package.' });
   }
-  const e = checkEligibility({ rider, occurrence: p.occ, now: p.now, policy: p.policy, payWith: p.payWith, packageBalance, riderBookings, dayKeyOf: dayKeyFor(tz), rideCovered });
+  const e = checkEligibility({ rider, occurrence: p.occ, now: p.now, policy: p.policy, payWith: p.payWith, packageBalance, riderBookings, dayKeyOf: dayKeyFor(tz) });
   // A missing package already has its own, clearer reason.
   const reasons = [...problems, ...e.reasons.filter((r) => !(r.code === 'NO_PACKAGE_BALANCE' && packageMissing))];
   return { kind: 'checked', reasons, inClass, offered };

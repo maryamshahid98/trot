@@ -30,8 +30,6 @@ export interface EligibilityInput {
   packageBalance?: number;
   /** All of this rider's bookings with their occurrences. */
   riderBookings: { booking: Booking; occurrence: Occurrence }[];
-  /** True when the chosen package names this ride type. Without it a package never pays for a ride. */
-  rideCovered?: boolean;
   /** Day grouping, so branches in other time zones count "per day" correctly. Defaults to UTC days. */
   dayKeyOf?: (ms: number) => string;
 }
@@ -102,8 +100,7 @@ export function checkEligibility(i: EligibilityInput): EligibilityResult {
   if (occ.bookUntilHours != null && now > occ.startsAt - occ.bookUntilHours * MS.hour && occ.startsAt > now) add("BOOKING_CLOSED", `Booking closed ${occ.bookUntilHours} hours before the start.`);
   if (i.payWith === "package" && occ.singleVisit) add("SINGLE_VISIT_NO_PACKAGE", "A one-off visit is paid by itself, not from a package.");
 
-  if (i.payWith === "package" && occ.format === "ride" && !i.rideCovered) add("RIDE_NOT_IN_PACKAGE", "A class package does not cover rides. Choose pay at the office.");
-  else if (i.payWith === "package" && (i.packageBalance ?? 0) <= 0) add("NO_PACKAGE_BALANCE", "No classes left in the package.");
+  if (i.payWith === "package" && (i.packageBalance ?? 0) <= 0) add("NO_PACKAGE_BALANCE", "No classes left in the package.");
 
   return { allowed: reasons.length === 0, reasons };
 }

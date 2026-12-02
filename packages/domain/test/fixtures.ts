@@ -20,7 +20,7 @@ export const booking = (o: Partial<Booking> = {}): Booking => ({
 });
 
 export const horse = (o: Partial<Horse> = {}): Horse => ({
-  id: "h1", status: "available", suitableLevels: ["beginner", "intermediate"], suitableArenaIds: ["a2", "a3"], ...o,
+  id: "h1", status: "available", suitableLevels: ["beginner", "intermediate"], ...o,
 });
 
 export const entry = (o: Partial<LedgerEntry> = {}): LedgerEntry => ({

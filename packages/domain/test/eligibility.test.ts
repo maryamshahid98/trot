@@ -92,9 +92,9 @@ test("a ride can be booked and paid for at the office", () => {
   assert.equal(checkEligibility({ ...office, rider: rider(), occurrence: ride() }).allowed, true);
 });
 
-test("a class package can never pay for a ride, even with classes left", () => {
-  const r = checkEligibility({ ...base, rider: rider(), occurrence: ride(), packageBalance: 12 });
-  assert.deepEqual(codes(r), ["RIDE_NOT_IN_PACKAGE"]);
+test("a package can pay for a ride while it has classes left, and not when it has none", () => {
+  assert.equal(checkEligibility({ ...base, rider: rider(), occurrence: ride(), packageBalance: 12 }).allowed, true);
+  assert.deepEqual(codes(checkEligibility({ ...base, rider: rider(), occurrence: ride(), packageBalance: 0 })), ["NO_PACKAGE_BALANCE"]);
 });
 
 test("a rider younger than the ride's minimum age is blocked", () => {

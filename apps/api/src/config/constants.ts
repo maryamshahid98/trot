@@ -167,12 +167,16 @@ export const LIMITS = {
   horseListMax: 500,
   workloadMaxRangeDays: 62,
   horseSuggestionsMax: 50,
+  /** The most ride types one horse can be approved for. */
+  horseRideTypesMax: 50,
   accountsListDefault: 50,
   accountsListMax: 200,
   phoneMin: 8,
   phoneMax: 15,
   arenaNameMax: 80,
   arenaCapacityMax: 100,
+  arenaCoachesMax: 20, // most coaches one arena can have
+  arenaSlotsMax: 6, // most opening slots one arena can have in a day
   closureMaxDays: 366,
   affectedClassesShown: 20,
   jobBatchSize: 500,
@@ -205,10 +209,8 @@ export const LIMITS = {
   horseUpcomingMax: 200, // most upcoming sessions listed when a horse has to be replaced
   horseReplaceCandidates: 15, // horses tried, one after another, for a session when the system picks the replacement
   generateMaxDays: 31, // automatic creation of classes and rides, per run
-  generateBreakMinutes: 15, // and a horse is kept free this long on both sides of a session
   generateMaxSessions: 400,
   generateMaxTypes: 20,
-  generateMaxBreakMinutes: 240,
   moneyDueListLimit: 1000, // most rows on the "unpaid" and "refunds due" lists
   notificationImmediateBatch: 20, // most messages per branch sent while a request is being answered
   notificationLeaseMinutes: 5, // a message claimed by a sender that then died is picked up again after this long
@@ -291,7 +293,6 @@ export const PROBLEM = {
   PACKAGE_NOT_FOUND: 'PACKAGE_NOT_FOUND',
   PACKAGE_NOT_ACTIVE: 'PACKAGE_NOT_ACTIVE',
   PACKAGE_EXPIRED: 'PACKAGE_EXPIRED',
-  PACKAGE_FORMAT_MISMATCH: 'PACKAGE_FORMAT_MISMATCH',
   NO_PACKAGE_BALANCE: 'NO_PACKAGE_BALANCE',
   CANNOT_CANCEL: 'CANNOT_CANCEL',
   ALREADY_WAITLISTED: 'ALREADY_WAITLISTED',
@@ -463,12 +464,11 @@ export const INCIDENT_PROBLEM = {
 export const REPORT_PROBLEM = { RANGE_TOO_LONG: 'RANGE_TOO_LONG', BAD_RANGE: 'BAD_RANGE' } as const;
 
 // ---------- rides ----------
-/** Codes the ride endpoints add. The rules code adds RIDE_NOT_IN_PACKAGE and RIDER_TOO_YOUNG itself. */
+/** Codes the ride endpoints add. The rules code adds RIDER_TOO_YOUNG itself. */
 export const RIDE_PROBLEM = {
   RIDE_TYPE_NOT_FOUND: 'RIDE_TYPE_NOT_FOUND',
   RIDE_TYPE_INACTIVE: 'RIDE_TYPE_INACTIVE',
   OUTSIDE_ACTIVE_DATES: 'OUTSIDE_ACTIVE_DATES',
-  CAPACITY_OVER_TYPE: 'CAPACITY_OVER_TYPE',
   NAME_TAKEN: 'NAME_TAKEN',
   BAD_DATES: 'BAD_DATES',
 } as const;

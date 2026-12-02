@@ -9,6 +9,10 @@ export const saturdayWeekKey = (ms: number) => String(Math.floor((ms - 2 * MS.da
 export interface HorseCheckInput {
   horse: Horse;
   occurrence: Occurrence;
+  /** The levels the arena is approved for. The horse must share at least one. Left out, the arena is not checked. */
+  arenaLevels?: readonly Level[];
+  /** The type of ride, when the session is a ride. A horse approved only for some ride types must be approved for this one. */
+  rideTypeId?: string | null;
   /** Levels of the riders who will ride this horse in the class. */
   riderLevels: Level[];
   /** The riders themselves, for the horse's weight and age limits. */
@@ -28,7 +32,11 @@ export function checkHorse(i: HorseCheckInput): { allowed: boolean; reasons: Rea
   const add = (code: string, message: string) => reasons.push({ code, message });
 
   if (horse.status !== "available") add("HORSE_UNAVAILABLE", `Horse is ${horse.status.replace("_", " ")}.`);
-  if (!horse.suitableArenaIds.includes(occ.arenaId)) add("ARENA_UNSUITABLE", "This horse is not approved for this arena.");
+  // A horse works in an arena when they share a level: a beginner and intermediate horse can work in a beginner, intermediate or mixed arena.
+  const horseLevels = horse.levels?.length ? horse.levels : horse.suitableLevels;
+  if (i.arenaLevels && !i.arenaLevels.some((l) => horseLevels.includes(l))) add("ARENA_UNSUITABLE", "This horse is not suited to the levels of this arena.");
+  // A horse approved only for some types of ride (a beach or desert horse) is not used for the others.
+  if (i.rideTypeId && horse.rideTypeIds?.length && !horse.rideTypeIds.includes(i.rideTypeId)) add("RIDE_TYPE_UNSUITABLE", "This horse is not approved for this type of ride.");
   if (i.riderLevels.some((l) => !horse.suitableLevels.includes(l))) add("LEVEL_UNSUITABLE", "This horse is not suitable for every rider's level.");
 
   if (horse.formats?.length && !horse.formats.includes(occ.format)) add("HORSE_NOT_FOR_THIS_WORK", "This horse is not used for this kind of class or ride.");

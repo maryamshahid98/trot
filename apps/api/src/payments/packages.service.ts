@@ -14,9 +14,9 @@ import { issueReceipt } from './receipts.ts';
 import { pgErrorCode } from '../common/errors.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
-const TYPE_COLS = `pt.id, pt.name, pt.classes, pt.price_minor AS "priceMinor", pt.valid_days AS "validDays", pt.class_formats::text[] AS "classFormats", pt.active,
-  pt.ride_type_ids AS "rideTypeIds", pt.arena_ids AS "arenaIds", pt.levels::text[] AS levels, to_char(pt.from_time, 'HH24:MI') AS "fromTime", to_char(pt.to_time, 'HH24:MI') AS "toTime", pt.family`;
-const LIMIT_COLUMNS: Record<string, [string, string]> = { rideTypeIds: ['ride_type_ids', '::uuid[]'], arenaIds: ['arena_ids', '::uuid[]'], levels: ['levels', '::level[]'], fromTime: ['from_time', ''], toTime: ['to_time', ''], family: ['family', ''] };
+const TYPE_COLS = `pt.id, pt.name, pt.classes, pt.price_minor AS "priceMinor", pt.valid_days AS "validDays", pt.active,
+  pt.levels::text[] AS levels`;
+const LIMIT_COLUMNS: Record<string, [string, string]> = { levels: ['levels', '::level[]'] };
 const MS_DAY = 86_400_000;
 
 @Injectable()
@@ -38,8 +38,8 @@ export class PackagesService {
     const branchId = branchFor(b.branchId, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
       const id: string = (
-        await c.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, class_formats) VALUES ($1,$2,$3,$4,$5,$6::class_format[]) RETURNING id`, [
-          branchId, b.name, b.classes, b.priceMinor, b.validDays, b.classFormats,
+        await c.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [
+          branchId, b.name, b.classes, b.priceMinor, b.validDays,
         ])
       ).rows[0].id;
       const given = b as Record<string, unknown>;
@@ -54,7 +54,7 @@ export class PackagesService {
   async updateType(rawId: string, body: unknown, user: AuthUser) {
     const { id } = parse(IdParam, { id: rawId });
     const b: Record<string, unknown> = parse(UpdatePackageType, body);
-    const COLUMNS: Record<string, string> = { name: 'name', classes: 'classes', priceMinor: 'price_minor', validDays: 'valid_days', classFormats: 'class_formats', active: 'active' };
+    const COLUMNS: Record<string, string> = { name: 'name', classes: 'classes', priceMinor: 'price_minor', validDays: 'valid_days', active: 'active' };
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const t = (await c.query(`SELECT id, branch_id AS "branchId" FROM package_types WHERE id = $1 FOR UPDATE`, [id])).rows[0];
       if (!t) throw new NotFoundException('Package type not found.');
@@ -63,7 +63,7 @@ export class PackagesService {
       for (const [key, col] of Object.entries(COLUMNS)) {
         if (!(key in b)) continue;
         params.push(b[key]);
-        sets.push(`${col} = $${params.length}${key === 'classFormats' ? '::class_format[]' : ''}`);
+        sets.push(`${col} = $${params.length}`);
       }
       for (const [key, [col, cast]] of Object.entries(LIMIT_COLUMNS)) {
         if (b[key] === undefined) continue;
@@ -83,10 +83,10 @@ export class PackagesService {
       await this.rider(c, id, user, false);
       const rows = (
         await c.query(
-          `SELECT rp.id, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, pt.class_formats::text[] AS "classFormats", pt.ride_type_ids AS "rideTypeIds", pt.family, rp.rider_id AS "riderId", (SELECT o.full_name FROM riders o WHERE o.id = rp.rider_id) AS "boughtFor",
+          `SELECT rp.id, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, rp.rider_id AS "riderId",
                   coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance
              FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
-            WHERE rp.rider_id = $1 OR (pt.family AND EXISTS (SELECT 1 FROM guardian_riders a JOIN guardian_riders z ON z.guardian_account_id = a.guardian_account_id WHERE a.rider_id = rp.rider_id AND z.rider_id = $1))
+            WHERE rp.rider_id = $1
             ORDER BY rp.purchased_at DESC`,
           [id],
         )

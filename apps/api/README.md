@@ -43,7 +43,7 @@ Run these from `apps/api`.
 | `POST /waitlist/:id/accept` | Customer (own), reception, manager, owner | Takes up a waitlist offer, paying with a package or at the office. |
 | `POST /waitlist/:id/leave` | Customer (own), reception, manager, owner | Leaves the waitlist or turns down an offer. The next person is offered the place. |
 | `GET /package-types` | Signed in | The price list. Customers see what is on sale; staff can include retired types. |
-| `POST /package-types`, `PATCH /package-types/:id` | Manager, owner | Creates or changes a package type. Changes affect future sales only. |
+| `POST /package-types`, `PATCH /package-types/:id` | Manager, owner | Creates or changes a package type: name, classes, price, days valid, and optionally the levels it is for. A package belongs to the rider it was sold to and pays for any class or ride of those levels. Changes affect future sales only. |
 | `GET /riders/:id/packages`, `GET /packages/:id/ledger` | The rider's customer or guardian, staff | What a rider has left, and the history of every class added or used. |
 | `POST /riders/:id/packages` | Reception, manager, owner | Sells a package at the desk. Creates the package, its classes and the receipt together. |
 | `POST /packages/:id/adjust` | Manager, owner | Adds or removes classes with a written reason. The balance never goes below zero. |
@@ -62,12 +62,12 @@ Run these from `apps/api`.
 | `GET/POST /riders/:id/guardians`, `DELETE /riders/:id/guardians/:accountId` | Reception, manager, owner | Who may book for a child. The last guardian of a child cannot be removed. |
 | `POST /riders/:id/documents`, `GET /riders/:id/documents` | The rider's customer or guardian, staff | Sends in a medical form, waiver or other document, and lists them. |
 | `POST /documents/:id/verify`, `POST /documents/:id/reject` | Reception, manager, owner | Staff check a submitted document. Only verified documents let a rider book. |
-| `GET /ride-types`, `GET /ride-types/:id` | Everyone signed in (customers see only types that are on sale) | The ride catalogue: name, price, length, capacity, minimum level and age, and the dates it is offered. |
-| `POST /ride-types`, `PATCH /ride-types/:id` | Manager, owner | Adds or changes a ride type, or switches it off. Changing a price or length never changes a ride already scheduled. |
+| `GET /ride-types`, `GET /ride-types/:id` | Everyone signed in (customers see only types that are on sale) | The ride catalogue: name, price, length, minimum level and age, and the dates it is offered. A ride has as many places as the arena it runs in holds. |
+| `POST /ride-types`, `PATCH /ride-types/:id` | Manager, owner | Adds or changes a ride type (including its discount in per cent, taken off the price when a ride is scheduled), or switches it off. Changing a price, discount or length never changes a ride already scheduled. |
 | `POST /rides` | Reception, manager, owner | Schedules one ride from a ride type: the type sets the price, length, level and minimum age. Location and guide go through the same clash, closure, leave and override checks as a class. |
 | `GET /schedule?kind=ride` or `kind=class` | Everyone signed in | Shows only rides or only classes. Leave `kind` out to see both. |
 | `GET /horses`, `GET /horses/:id`, `GET /horses/:id/workload` | Coach, stable hand, reception, manager, owner | The stable, and how many sessions a horse has worked each day. |
-| `POST /horses`, `PATCH /horses/:id` | Manager, owner | Adds a horse or changes its levels, arenas and notes. A retired horse cannot be edited. |
+| `POST /horses`, `PATCH /horses/:id` | Manager, owner | Adds a horse or changes its levels (one or several), the ride types it is approved for (none listed means any ride) and its notes. A retired horse cannot be edited. |
 | `POST /horses/:id/status` | Stable hand, manager, owner (retiring: manager, owner) | Rest, training, medical hold, injury or retirement, with a reason. Lists the classes ahead the horse was planned for. |
 | `GET/POST /schedule/:id/horses`, `DELETE /schedule/:id/horses/:assignmentId` | Coach (own class), reception, manager, owner | Gives a horse to a rider or class. Checks status, arena, level, rest gap and daily and weekly limits. |
 | `GET /schedule/:id/horses/suggestions` | Coach (own class), reception, manager, owner | Which horses could take this class, and why the others cannot. |
@@ -75,8 +75,8 @@ Run these from `apps/api`.
 | `POST /accounts/:id/role`, `/status`, `/unlock`, `/reset-password`, `PUT /accounts/:id/branches` | Manager, owner | Changes role, locks or unlocks, resets a staff password, sets branch membership. Locking ends every sign-in at once. |
 | `GET /branches`, `GET /branches/:id`, `PATCH /branches/:id` | Signed in (change: manager, owner) | Your branches, name and time zone. |
 | `GET/PATCH /branches/:id/policy` | Staff read; manager, owner change | The club rules for this branch (cancellation window, hold time, horse limits ...). Null puts a rule back to the default. |
-| `GET/POST /arenas`, `PATCH /arenas/:id` | Staff read; manager, owner change | Arenas of a branch. |
-| `GET/POST /arenas/:id/closures`, `DELETE /arenas/:id/closures/:closureId` | Staff read; manager, owner change | Times an arena is closed. Refused while classes are planned in that time. |
+| `GET/POST /arenas`, `PATCH /arenas/:id` | Staff read; manager, owner change | Arenas of a branch: capacity, levels, opening hours (several slots a day) and its coaches (`coachIds`, one or more; none means any coach). A ride there is led by one of them. |
+| `GET/POST /arenas/:id/closures`, `DELETE /arenas/:id/closures/:closureId` | Staff read; manager, owner change | Times an arena is closed. Refused while rides are planned in that time. |
 | `GET/POST /staff-leave`, `POST /staff-leave/:id/decision`, `DELETE /staff-leave/:id` | Staff (own leave); manager, owner decide | Time off. Refused while the coach still has classes in that time. |
 | `POST /jobs/expiry` | Manager, owner | Runs the clean-up now: releases unpaid holds, passes on unanswered waitlist offers, expires packages past their date. Also runs on a timer (`JOBS_INTERVAL_SECONDS`). |
 | `GET /reports/revenue`, `/reports/attendance`, `/reports/utilisation` | Manager, owner | Money by method and day (less refunds), who came and who did not, and how full classes were. Needs `from` and `to`, at most 366 days. |
@@ -137,4 +137,4 @@ A ride is an ordinary scheduled session (format `ride`) made from a ride type, s
 - **Rules:** minimum level and age (`RIDER_TOO_YOUNG`, judged on the day of the ride), documents, guardian, capacity, overlap and horse checks all apply.
 - **Location and guide:** a ride uses an arena as its route or location, and a coach as its guide. Two rides cannot share one at the same time unless a manager overrides with a reason.
 - **Weather or a closed route:** `POST /schedule/:id/cancel` with `cause: "weather"`. It cancels every booking, frees the horses, and returns nothing to a package because none was used.
-- Not built yet: a package that covers a ride (it needs the club's answer to OD-17), weight limits, and customer messages (there is no notification service yet).
+- Not built yet: weight limits, and customer messages (there is no notification service yet).

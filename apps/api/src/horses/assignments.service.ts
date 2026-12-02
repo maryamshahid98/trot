@@ -22,6 +22,10 @@ class PreviewDone extends Error {
 }
 const iso = (ms: number) => new Date(ms).toISOString();
 const isManager = (u: AuthUser) => u.role === ROLE.MANAGER || u.role === ROLE.OWNER;
+/** A class as the horse rules see it: with its branch, and its ride type when it is a ride. */
+type ClassOcc = Occurrence & { branchId: string; rideTypeId: string | null };
+/** Horses that are not limited to certain ride types, or are approved for this one. `n` is the parameter holding the ride type; null for a class. */
+const rideTypeOk = (n: number) => `($${n}::uuid IS NULL OR NOT EXISTS (SELECT 1 FROM horse_ride_types r WHERE r.horse_id = h.id) OR EXISTS (SELECT 1 FROM horse_ride_types r WHERE r.horse_id = h.id AND r.ride_type_id = $${n}))`;
 const WINDOW = 8 * MS.day; // enough to see the same club week and the neighbouring days
 
 @Injectable()
@@ -33,8 +37,9 @@ export class AssignmentsService {
     const { id } = parse(IdParam, { id: rawId });
     const row = await lockOccurrence(c, id);
     if (!row || (user.role === ROLE.COACH && row.coachId !== user.id)) throw new NotFoundException('Class not found.');
-    const occ = toOccurrence(row) as Occurrence & { branchId: string };
+    const occ = toOccurrence(row) as ClassOcc;
     occ.branchId = row.branchId;
+    occ.rideTypeId = (row as { rideTypeId?: string | null }).rideTypeId ?? null;
     // A draft can be given its horses before it is published.
     const open = (occ.status === OCCURRENCE_STATUS.DRAFT || occ.status === OCCURRENCE_STATUS.PUBLISHED || occ.status === OCCURRENCE_STATUS.IN_PROGRESS) && now < occ.endsAt;
     return { occ, open };
@@ -43,7 +48,7 @@ export class AssignmentsService {
   private async horseFor(c: Tx, horseId: string, lock: boolean): Promise<Horse | undefined> {
     const h = (
       await c.query(
-        `SELECT h.id, h.status, h.suitable_levels::text[] AS "suitableLevels", coalesce(array(SELECT ha.arena_id FROM horse_arenas ha WHERE ha.horse_id = h.id), '{}') AS "suitableArenaIds",
+        `SELECT h.id, h.status, h.suitable_levels::text[] AS "suitableLevels", h.levels::text[] AS levels, ARRAY(SELECT r.ride_type_id::text FROM horse_ride_types r WHERE r.horse_id = h.id) AS "rideTypeIds",
                 h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.formats::text[] AS formats, h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek"
            FROM horses h WHERE h.id = $1${lock ? ' FOR UPDATE OF h' : ''}`,
         [horseId],
@@ -55,7 +60,7 @@ export class AssignmentsService {
   }
 
   /** Every workload and suitability rule for one horse and one class, returned together. */
-  private async reasonsFor(c: Tx, occ: Occurrence & { branchId: string }, horse: Horse, riderLevels: string[], now: number, riderId?: string): Promise<Reason[]> {
+  private async reasonsFor(c: Tx, occ: ClassOcc, horse: Horse, riderLevels: string[], now: number, riderId?: string): Promise<Reason[]> {
     // The weight and age of whoever will ride: the named rider, or everyone booked.
     const riders = (
       await c.query(
@@ -74,8 +79,10 @@ export class AssignmentsService {
     ).rows;
     const tz = (await c.query(`SELECT time_zone FROM branches WHERE id = $1`, [occ.branchId])).rows[0]?.time_zone as string;
     void now;
+    // A horse works in an arena when they share a level.
+    const arenaLevels = ((await c.query(`SELECT supported_levels::text[] AS levels FROM arenas WHERE id = $1`, [occ.arenaId])).rows[0]?.levels ?? undefined) as Level[] | undefined;
     return checkHorse({
-      horse, occurrence: occ, riders, riderLevels: riderLevels as Level[], policy: await loadPolicy(c, occ.branchId), dayKeyOf: dayKeyFor(tz),
+      horse, occurrence: occ, arenaLevels, rideTypeId: occ.rideTypeId, riders, riderLevels: riderLevels as Level[], policy: await loadPolicy(c, occ.branchId), dayKeyOf: dayKeyFor(tz),
       assignments: rows.map((a) => ({ horseId: a.horseId, occurrenceId: a.occurrenceId, startsAt: Number(a.startsAt), endsAt: Number(a.endsAt) })),
     }).reasons;
   }
@@ -126,7 +133,7 @@ export class AssignmentsService {
   }
 
   /** Takes the old horse off one assignment and puts another on, with every rule for assigning by hand. The caller holds the class lock. */
-  private async swap(c: Tx, occ: Occurrence & { branchId: string }, open: boolean, assignmentId: string, b: ReturnType<typeof ReplaceHorse.parse>, user: AuthUser, now: number, bulk = false) {
+  private async swap(c: Tx, occ: ClassOcc, open: boolean, assignmentId: string, b: ReturnType<typeof ReplaceHorse.parse>, user: AuthUser, now: number, bulk = false) {
     const old = (await c.query(`SELECT horse_id AS "horseId", rider_id AS "riderId" FROM horse_assignments WHERE id = $1 AND occurrence_id = $2 FOR UPDATE`, [assignmentId, occ.id])).rows[0];
     if (!old) throw new NotFoundException(problem('That assignment was not found.', HORSE_PROBLEM.ASSIGNMENT_NOT_FOUND));
     if (!open) throw new ConflictException(problem('This class is closed, so its horses can no longer be changed.', HORSE_PROBLEM.CLASS_CLOSED));
@@ -196,7 +203,7 @@ export class AssignmentsService {
           try {
             const { occ, open } = await this.openClass(c, s.occurrenceId, user, now);
             const candidates = chosen ? [chosen] : await this.candidatesFor(c, occ, old.id);
-            if (candidates.length === 0) throw new UnprocessableEntityException(problem('No other fit horse is approved for this arena and free at this time.', HORSE_PROBLEM.NO_REPLACEMENT));
+            if (candidates.length === 0) throw new UnprocessableEntityException(problem('No other fit horse suited to the levels of this arena is free at this time.', HORSE_PROBLEM.NO_REPLACEMENT));
             let given: { id: string; name: string } | undefined;
             let lastWhy = '';
             for (const cand of candidates) {
@@ -240,16 +247,16 @@ export class AssignmentsService {
     }
   }
 
-  /** Horses that could take this session in place of another: fit, approved for its arena, nothing else at that time, the one with the fewest upcoming sessions first, so a run of replacements is shared out. */
-  private async candidatesFor(c: Tx, occ: Occurrence & { branchId: string }, notHorseId: string): Promise<{ id: string; name: string }[]> {
+  /** Horses that could take this session in place of another: fit, sharing a level with its arena, nothing else at that time, the one with the fewest upcoming sessions first, so a run of replacements is shared out. */
+  private async candidatesFor(c: Tx, occ: ClassOcc, notHorseId: string): Promise<{ id: string; name: string }[]> {
     return (
       await c.query(
-        `SELECT h.id, h.name FROM horses h JOIN horse_arenas ha ON ha.horse_id = h.id AND ha.arena_id = $3
-          WHERE h.branch_id = $1 AND h.status = $2 AND h.id <> $6
+        `SELECT h.id, h.name FROM horses h JOIN arenas ar ON ar.id = $3 AND h.levels && ar.supported_levels
+          WHERE h.branch_id = $1 AND h.status = $2 AND h.id <> $6 AND ${rideTypeOk(7)}
             AND NOT EXISTS (SELECT 1 FROM horse_assignments a JOIN occurrences o ON o.id = a.occurrence_id WHERE a.horse_id = h.id AND o.status <> 'cancelled' AND a.during && tstzrange($4::timestamptz, $5::timestamptz))
           ORDER BY (SELECT count(*) FROM horse_assignments a WHERE a.horse_id = h.id AND upper(a.during) > now()), h.name
           LIMIT ${LIMITS.horseReplaceCandidates}`,
-        [occ.branchId, HORSE_STATUS.AVAILABLE, occ.arenaId, iso(occ.startsAt), iso(occ.endsAt), notHorseId],
+        [occ.branchId, HORSE_STATUS.AVAILABLE, occ.arenaId, iso(occ.startsAt), iso(occ.endsAt), notHorseId, occ.rideTypeId],
       )
     ).rows as { id: string; name: string }[];
   }
@@ -302,7 +309,7 @@ export class AssignmentsService {
   }
 
   /** Checks one horse against one class and puts it there. The caller holds the class lock. */
-  private async put(c: Tx, occ: Occurrence & { branchId: string }, b: ReturnType<typeof AssignHorse.parse>, user: AuthUser, now: number) {
+  private async put(c: Tx, occ: ClassOcc, b: ReturnType<typeof AssignHorse.parse>, user: AuthUser, now: number) {
     // The rider must be in the class, and rides one horse at a time.
     let riderLevels: string[];
     if (b.riderId) {
@@ -355,22 +362,22 @@ export class AssignmentsService {
 
   /**
    * Gives a session up to `wanted` more horses that are fit, free and suitable, the least worked that week first, so the
-   * work is shared. A horse working within `apartMinutes` before or after is passed over, so none takes two sessions in a
-   * row. Every rule for assigning by hand applies. Runs inside the caller's transaction; returns how many were given.
+   * work is shared. A horse already working at this time is passed over. Every rule for assigning by hand applies, including the
+   * rest the club asks between a horse's sessions. Runs inside the caller's transaction; returns how many were given.
    */
-  async autoAssign(c: Tx, occurrenceId: string, wanted: number, user: AuthUser, apartMinutes: number): Promise<number> {
+  async autoAssign(c: Tx, occurrenceId: string, wanted: number, user: AuthUser): Promise<number> {
     const now = Date.now();
     const { occ } = await this.openClass(c, occurrenceId, user, now);
-    // Only horses chosen for this arena, fit, and with nothing near this time: the full rules are then checked one by one.
+    // Only horses that share a level with this arena, fit, and not already working at this time: the full rules are then checked one by one.
     const candidates = (
       await c.query(
-        `SELECT h.id FROM horses h JOIN horse_arenas ha ON ha.horse_id = h.id AND ha.arena_id = $3
-          WHERE h.branch_id = $1 AND h.status = $2
+        `SELECT h.id FROM horses h JOIN arenas ar ON ar.id = $3 AND h.levels && ar.supported_levels
+          WHERE h.branch_id = $1 AND h.status = $2 AND ${rideTypeOk(6)}
             AND NOT EXISTS (SELECT 1 FROM horse_assignments a JOIN occurrences o ON o.id = a.occurrence_id
                              WHERE a.horse_id = h.id AND o.status <> 'cancelled'
-                               AND a.during && tstzrange($4::timestamptz - make_interval(mins => $6), $5::timestamptz + make_interval(mins => $6)))
+                               AND a.during && tstzrange($4::timestamptz, $5::timestamptz))
           ORDER BY (SELECT count(*) FROM horse_assignments a WHERE a.horse_id = h.id AND a.during && tstzrange($4::timestamptz - interval '3 days', $4::timestamptz + interval '4 days')), h.name`,
-        [occ.branchId, HORSE_STATUS.AVAILABLE, occ.arenaId, iso(occ.startsAt), iso(occ.endsAt), apartMinutes],
+        [occ.branchId, HORSE_STATUS.AVAILABLE, occ.arenaId, iso(occ.startsAt), iso(occ.endsAt), occ.rideTypeId],
       )
     ).rows as { id: string }[];
     let given = 0;
@@ -415,9 +422,9 @@ export class AssignmentsService {
       } else {
         riderLevels = (await c.query(`SELECT DISTINCT r.level FROM bookings bk JOIN riders r ON r.id = bk.rider_id WHERE bk.occurrence_id = $1 AND bk.status = ANY($2::booking_status[])`, [occ.id, LIVE])).rows.map((x) => x.level);
       }
-      // Horses approved for this session's arena come first, fit ones before the rest, so a club with more horses than the list holds never loses a suitable one.
+      // Horses that suit this session's arena levels come first, fit ones before the rest, so a club with more horses than the list holds never loses a suitable one.
       const found = (await c.query(`SELECT h.id, h.name FROM horses h WHERE h.branch_id = $1 AND h.status <> ALL($2::horse_status[])
-                                   ORDER BY EXISTS (SELECT 1 FROM horse_arenas ha WHERE ha.horse_id = h.id AND ha.arena_id = $4) DESC, (h.status = 'available') DESC, h.name LIMIT $3`, [occ.branchId, HORSE_FINAL_STATUSES, LIMITS.horseSuggestionsMax + 1, occ.arenaId])).rows;
+                                   ORDER BY h.levels && (SELECT supported_levels FROM arenas WHERE id = $4) DESC, ${rideTypeOk(5)} DESC, (h.status = 'available') DESC, h.name LIMIT $3`, [occ.branchId, HORSE_FINAL_STATUSES, LIMITS.horseSuggestionsMax + 1, occ.arenaId, occ.rideTypeId])).rows;
       const truncated = found.length > LIMITS.horseSuggestionsMax;
       const horses = found.slice(0, LIMITS.horseSuggestionsMax);
       const suitable: { id: string; name: string }[] = [];

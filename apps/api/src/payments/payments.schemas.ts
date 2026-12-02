@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { ADJUSTMENT_KINDS, CLASS_FORMATS, LEVELS, LIMITS, OFFICE_METHODS, PAYMENT_METHODS, SETTABLE_PACKAGE_STATUSES } from '../config/constants.ts';
+import { ADJUSTMENT_KINDS, LEVELS, LIMITS, OFFICE_METHODS, PAYMENT_METHODS, SETTABLE_PACKAGE_STATUSES } from '../config/constants.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { isoDayOrTime } from '../common/schemas.ts';
 
 const reason = z.string().trim().min(1, 'a reason is required').max(LIMITS.reasonMax);
 const money = z.number().int().min(0).max(LIMITS.priceMaxMinor);
-const isoDay = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date such as 2026-12-01');
+const isoDay = isoDayOrTime;
 
 export const IdParam = z.object({ id: uuid });
 
@@ -13,13 +14,10 @@ const packageTypeFields = {
   classes: z.number().int().min(1).max(LIMITS.packageClassesMax),
   priceMinor: money,
   validDays: z.number().int().min(1).max(LIMITS.packageValidDaysMax),
-  classFormats: z.array(z.enum(CLASS_FORMATS)).max(CLASS_FORMATS.length).refine((a) => new Set(a).size === a.length, 'must not repeat a format'),
 };
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time such as 08:00').nullable();
-/** Where else the package may or may not be used (PKG-002, PKG-006, RIDE-007). */
-const packageLimits = { rideTypeIds: z.array(uuid).max(50).optional(), arenaIds: z.array(uuid).max(50).optional(), levels: z.array(z.enum(LEVELS)).optional(), fromTime: clock.optional(), toTime: clock.optional(), family: z.boolean().optional() };
-export const CreatePackageType = z.object({ branchId: uuid.optional(), ...packageTypeFields, ...packageLimits })
-  .refine((v) => v.classFormats.length > 0 || (v.rideTypeIds?.length ?? 0) > 0, { message: 'choose at least one', path: ['classFormats'] });
+/** Which levels the package is for. A package belongs to the rider it was sold to, and pays for any class or ride of those levels. */
+const packageLimits = { levels: z.array(z.enum(LEVELS)).optional() };
+export const CreatePackageType = z.object({ branchId: uuid.optional(), ...packageTypeFields, ...packageLimits });
 export const UpdatePackageType = z
   .object({ ...packageTypeFields, ...packageLimits, active: z.boolean() })
   .partial()

@@ -10,6 +10,8 @@ import {
 import { canOverride, MS, RecurrenceError, validateOccurrence, weeklySlots } from '@trot/domain';
 import type { Blackout, Occurrence, Reason } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
+import { fitsSlots, slotsSql, slotsText } from '../common/hours.ts';
+import type { Slot } from '../common/hours.ts';
 import { parse } from '../common/validate.ts';
 import { ACCOUNT_STATUS, AUDIT, ENTITY, LEAVE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT, ROLE, SCHEDULE_KIND, LEVELS } from '../config/constants.ts';
 import { sessionHorses } from '../common/sql.ts';
@@ -48,7 +50,7 @@ export interface OccurrenceSpec {
   capacity: number;
   priceMinor: number;
   override?: { reason: string };
-  classTypeId?: string;
+  singleVisit?: boolean;
 }
 /** What a ride adds: it is run inside the same transaction, so the ride type it reads cannot change before the ride is saved. */
 export interface RideFill {
@@ -166,19 +168,19 @@ export class ScheduleService {
 
       const places = (
         await c.query(
-          `SELECT a.id, a.name, a.coach_id AS "coachId", a.shared_use AS shared, a.supported_levels::text[] AS levels, to_char(a.opens_at, 'HH24:MI') AS "opensAt", to_char(a.closes_at, 'HH24:MI') AS "closesAt", EXISTS (SELECT 1 FROM arena_closures x WHERE x.arena_id = a.id AND x.during && tstzrange($2::timestamptz, $3::timestamptz)) AS closed
+          `SELECT a.id, a.name, ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = a.id) AS "coachIds", a.shared_use AS shared, a.supported_levels::text[] AS levels, ${slotsSql('a.id')} AS hours, EXISTS (SELECT 1 FROM arena_closures x WHERE x.arena_id = a.id AND x.during && tstzrange($2::timestamptz, $3::timestamptz)) AS closed
              FROM arenas a WHERE a.branch_id = $1 AND a.removed_at IS NULL ORDER BY a.name`,
           [branchId, from, to],
         )
-      ).rows as { id: string; name: string; shared: boolean; closed: boolean; levels: string[]; opensAt: string | null; closesAt: string | null; coachId: string | null }[];
+      ).rows as { id: string; name: string; shared: boolean; closed: boolean; levels: string[]; hours: Slot[]; coachIds: string[] }[];
       const level = q.minLevel ?? cur?.minLevel;
       const arenas = places.map((a) => {
         // A shared arena takes several sessions at once; its limit is checked by places when saving.
         const reasons = a.shared ? [] : busy.filter((b) => b.arenaId === a.id).map((b) => `Used by ${b.title} at ${b.at}.`);
         if (a.closed) reasons.push('Closed at this time.');
-        if (a.opensAt && a.closesAt && (local.from < a.opensAt || local.to > a.closesAt)) reasons.push(`Open ${a.opensAt} to ${a.closesAt} only.`);
+        if (!fitsSlots(a.hours, local.from, local.to)) reasons.push(`Open ${slotsText(a.hours)} only.`);
         if (level && !a.levels.includes(level)) reasons.push(`Not for ${level} riders.`);
-        return { id: a.id, name: a.name, free: reasons.length === 0, reasons, coachId: a.coachId };
+        return { id: a.id, name: a.name, free: reasons.length === 0, reasons, coachIds: a.coachIds };
       });
       return { coaches, arenas };
     });
@@ -309,7 +311,7 @@ export class ScheduleService {
       const tz = (await c.query(`SELECT time_zone FROM branches WHERE id = $1`, [branchId])).rows[0]?.time_zone as string | undefined;
       if (!tz) throw new BadRequestException('Unknown branch.');
       // A one-off visit is one dated session, by definition (BKG-013).
-      if (b.classTypeId && (await c.query(`SELECT 1 FROM class_types WHERE id = $1 AND single_visit`, [b.classTypeId])).rowCount) {
+      if (b.singleVisit) {
         const message = 'A one-off Trial or Single Class cannot repeat.';
         throw new UnprocessableEntityException({ message, problems: [{ code: 'SINGLE_VISIT_NO_SERIES', message }] });
       }
@@ -417,8 +419,9 @@ export class ScheduleService {
 
     // The arena and the coach must belong to this branch (row-level security hides other branches' arenas).
     const arena = (
-      await c.query(`SELECT max_capacity AS "maxCapacity", supported_levels::text[] AS levels, shared_use AS shared, to_char(opens_at, 'HH24:MI') AS "opensAt", to_char(closes_at, 'HH24:MI') AS "closesAt",
-              coach_id AS "coachId", (SELECT s.full_name FROM accounts s WHERE s.id = arenas.coach_id) AS "coachName" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
+      await c.query(`SELECT max_capacity AS "maxCapacity", supported_levels::text[] AS levels, shared_use AS shared, ${slotsSql('arenas.id')} AS hours,
+              ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id) AS "coachIds",
+              (SELECT string_agg(s.full_name, ', ' ORDER BY s.full_name) FROM arena_coaches ac JOIN accounts s ON s.id = ac.coach_id WHERE ac.arena_id = arenas.id) AS "coachNames" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
     ).rows[0];
     if (!arena) throw new BadRequestException('Unknown arena for this branch.');
     const coach = await c.query(
@@ -476,15 +479,7 @@ export class ScheduleService {
         [from, to, branchId],
       )
     ).rows[0];
-    let typeCapacity: number | undefined;
-    if (b.classTypeId && !extra.replacing) {
-      const t = (await c.query(`SELECT format::text AS format, capacity, min_age_years AS "minAge", max_age_years AS "maxAge", cancel_hours AS "cancelHours", single_visit AS "singleVisit", active FROM class_types WHERE id = $1 AND branch_id = $2`, [b.classTypeId, branchId])).rows[0];
-      if (!t || !t.active) throw new BadRequestException('That class type is not available in this branch.');
-      b = { ...b, format: t.format };
-      minAgeYears = t.minAge;
-      typeCapacity = t.capacity;
-      copied = { class_type_id: b.classTypeId, max_age_years: t.maxAge, cancel_hours: t.cancelHours, single_visit: t.singleVisit };
-    }
+    if (b.singleVisit && !extra.replacing) copied = { single_visit: true };
     // A new session takes the youngest age and heaviest rider set for its level (Administration, Horse levels).
     if (!extra.replacing) {
       const limit = (await c.query(`SELECT min_rider_age AS age, max_rider_weight_kg AS weight FROM horse_levels WHERE branch_id = $1 AND level = $2`, [branchId, b.minLevel])).rows[0] as { age: number | null; weight: number | null } | undefined;
@@ -492,16 +487,15 @@ export class ScheduleService {
       if (limit?.weight && !copied.max_rider_weight_kg) copied = { ...copied, max_rider_weight_kg: limit.weight };
     }
     const formatReasons: Reason[] = [];
-    if (arena.coachId && arena.coachId !== b.coachId) formatReasons.push({ code: 'ARENA_COACH', message: `${arena.coachName} is the coach for this arena.` });
+    if (arena.coachIds.length && !arena.coachIds.includes(b.coachId)) formatReasons.push({ code: 'ARENA_COACH', message: arena.coachIds.length === 1 ? `${arena.coachNames} is the coach for this arena.` : `The coaches for this arena are ${arena.coachNames}.` });
     if (b.format === 'private' && b.capacity > 1) formatReasons.push({ code: 'FORMAT_CAPACITY', message: 'A private class takes one rider.' });
     if (b.format === 'semi_private' && b.capacity > 3) formatReasons.push({ code: 'FORMAT_CAPACITY', message: 'A semi-private class takes at most three riders.' });
-    if (typeCapacity !== undefined && b.capacity > typeCapacity) formatReasons.push({ code: 'CLASS_TYPE_CAPACITY', message: `This class type takes at most ${typeCapacity} riders.` });
     const extraReasons = await this.instructorReasons(c, b, local as { from: string; to: string; day: string; dow: number; tz: string }, extra.replacing);
 
     const reasons = validateOccurrence(
       { id: extra.replacing ?? 'new', startsAt, endsAt, capacity: b.capacity, arenaId: b.arenaId, coachId: b.coachId }, existing, blackouts,
       { arenaCapacity: arena.maxCapacity, arenaLevels: arena.levels, minLevel: b.minLevel, outsideOpeningHours: open?.outside === true, onHoliday: open?.holiday === true, now: Date.now(),
-        arenaShared: arena.shared === true, outsideArenaHours: arena.opensAt !== null && (local.from < arena.opensAt || local.to > arena.closesAt), extra: [...formatReasons, ...extraReasons] },
+        arenaShared: arena.shared === true, outsideArenaHours: !fitsSlots(arena.hours as Slot[], local.from, local.to), extra: [...formatReasons, ...extraReasons] },
     );
     const decision = canOverride(reasons, override);
     if (!decision.ok) {
