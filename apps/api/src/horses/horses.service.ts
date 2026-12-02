@@ -6,13 +6,16 @@ import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import { epochMs } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
-import { AUDIT, ENTITY, HORSE_PROBLEM, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, ROLE } from '../config/constants.ts';
+import { AUDIT, ENTITY, HORSE_FINAL_STATUSES, HORSE_PROBLEM, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import type { Tx } from '../bookings/core.ts';
 import { AddCare, CreateHorse, IdParam, ListHorses, SetHorseStatus, UpdateHorse, WorkloadQuery } from './horses.schemas.ts';
 import { pgErrorCode } from '../common/errors.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
+/** The refusal for a horse that can never work again. Its code says which of the final statuses it is in. */
+const finalHorse = (status: string, verb: 'edited' | 'changed') =>
+  status === HORSE_STATUS.DECEASED ? problem(`A horse that has died cannot be ${verb}.`, HORSE_PROBLEM.HORSE_DECEASED) : problem(`A retired horse cannot be ${verb}.`, HORSE_PROBLEM.HORSE_RETIRED);
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 /** Request field -> column for the profile details. Only these names ever reach the SQL. */
 const PROFILE: Record<string, string> = { owner: 'owner', stable: 'stable', stall: 'stall', maxRiderWeightKg: 'max_rider_weight_kg', minRiderAge: 'min_rider_age', maxSessionsPerDay: 'max_sessions_per_day', maxSessionsPerWeek: 'max_sessions_per_week', formats: 'formats' };
@@ -38,15 +41,20 @@ export class HorsesService {
   async list(query: unknown, user: AuthUser) {
     const q = parse(ListHorses, query);
     const branchId = branchFor(q.branchId, user);
-    return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => ({
-      horses: (
-        await c.query(
-          `SELECT ${HORSE_COLS} FROM horses h WHERE h.branch_id = $1 AND ($2::horse_status IS NULL OR h.status = $2)
-              AND ($3::text IS NULL OR h.name ILIKE $3 ESCAPE '\\') ORDER BY h.name LIMIT $4`,
-          [branchId, q.status ?? null, q.q ? likePattern(q.q) : null, LIMITS.horseListMax],
-        )
-      ).rows,
-    }));
+    return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
+      const where = `h.branch_id = $1 AND ($2::horse_status[] IS NULL OR h.status = ANY($2::horse_status[])) AND ($3::text IS NULL OR unaccent(h.name) ILIKE unaccent($3) ESCAPE '\\')`;
+      const args = [branchId, q.status ?? null, q.q ? likePattern(q.q) : null];
+      const total = Number((await c.query(`SELECT count(*) AS n FROM horses h WHERE ${where}`, args)).rows[0].n);
+      // How many sessions each horse has today, on the branch's own clock.
+      const today = `(SELECT count(DISTINCT ha.occurrence_id)::int FROM horse_assignments ha JOIN occurrences o ON o.id = ha.occurrence_id
+                       WHERE ha.horse_id = h.id AND o.status <> 'cancelled'
+                         AND (lower(ha.during) AT TIME ZONE (SELECT time_zone FROM branches WHERE id = h.branch_id))::date = (now() AT TIME ZONE (SELECT time_zone FROM branches WHERE id = h.branch_id))::date)`;
+      const horses = (await c.query(`SELECT ${HORSE_COLS}, ${today} AS "todaySessions" FROM horses h WHERE ${where} ORDER BY h.name, h.id LIMIT $4 OFFSET $5`, [...args, q.limit ?? LIMITS.horseListMax, q.offset])).rows;
+      const counts: Record<string, number> = {};
+      for (const r of (await c.query(`SELECT status::text AS status, count(*)::int AS n FROM horses WHERE branch_id = $1 GROUP BY status`, [branchId])).rows) counts[r.status] = r.n;
+      const workingToday = Number((await c.query(`SELECT count(*) AS n FROM horses h WHERE h.branch_id = $1 AND ${today} > 0`, [branchId])).rows[0].n);
+      return { total, horses, counts, workingToday };
+    });
   }
 
   async get(rawId: string, user: AuthUser) {
@@ -137,7 +145,7 @@ export class HorsesService {
       return await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
         const h = (await c.query(`SELECT id, branch_id AS "branchId", status FROM horses WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!h) throw new NotFoundException(problem('Horse not found.', HORSE_PROBLEM.HORSE_NOT_FOUND));
-        if (h.status === HORSE_STATUS.RETIRED) throw new ConflictException(problem('A retired horse cannot be edited.', HORSE_PROBLEM.HORSE_RETIRED));
+        if (HORSE_FINAL_STATUSES.includes(h.status)) throw new ConflictException(finalHorse(h.status, 'edited'));
         const sets: string[] = [];
         const params: unknown[] = [id];
         const col = { name: 'name = $', suitableLevels: 'suitable_levels = $', notes: 'notes = $' } as const;
@@ -174,8 +182,10 @@ export class HorsesService {
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const h = (await c.query(`SELECT id, branch_id AS "branchId", status FROM horses WHERE id = $1 FOR UPDATE`, [id])).rows[0];
       if (!h) throw new NotFoundException(problem('Horse not found.', HORSE_PROBLEM.HORSE_NOT_FOUND));
-      if (h.status === HORSE_STATUS.RETIRED) throw new ConflictException(problem('A retired horse cannot be changed.', HORSE_PROBLEM.HORSE_RETIRED));
-      if (b.status === HORSE_STATUS.RETIRED && user.role !== ROLE.MANAGER && user.role !== ROLE.OWNER) throw new ForbiddenException('Only a manager can retire a horse.');
+      if (HORSE_FINAL_STATUSES.includes(h.status)) throw new ConflictException(finalHorse(h.status, 'changed'));
+      if (HORSE_FINAL_STATUSES.includes(b.status) && user.role !== ROLE.MANAGER && user.role !== ROLE.OWNER) {
+        throw new ForbiddenException(b.status === HORSE_STATUS.DECEASED ? 'Only a manager can record that a horse has died.' : 'Only a manager can retire a horse.');
+      }
       if (h.status === b.status) throw new ConflictException(problem(`The horse is already ${b.status}.`, HORSE_PROBLEM.SAME_STATUS));
       if (b.status !== HORSE_STATUS.AVAILABLE && !b.reason) {
         throw new BadRequestException({ message: 'A reason is required.', problems: [{ field: 'reason', message: 'is required unless making the horse available' }] });

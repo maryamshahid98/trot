@@ -33,7 +33,7 @@ export interface Occurrence {
   minLevel: Level;
   status: OccurrenceStatus;
   format: "private" | "semi_private" | "group" | "trial" | "camp" | "assessment" | "open_riding" | "ride";
-  priceMinor: number; // minor units (halalas)
+  priceMinor: number; // minor units (fils)
   /** Rides only: the youngest age, in whole years, on the day of the ride. Copied from the ride type when the ride is scheduled. */
   minAgeYears?: number;
   /** Further limits copied from the class or ride type; null or undefined means none. */
@@ -71,7 +71,7 @@ export interface Booking {
 
 export interface Horse {
   id: Id;
-  status: "available" | "resting" | "reserved" | "under_training" | "medical_hold" | "injured" | "retired";
+  status: "available" | "resting" | "reserved" | "under_training" | "medical_hold" | "injured" | "retired" | "deceased";
   suitableLevels: Level[];
   suitableArenaIds: Id[];
   /** Safety limits; undefined means none recorded. */

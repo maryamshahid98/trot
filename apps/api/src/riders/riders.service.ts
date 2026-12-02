@@ -146,7 +146,7 @@ export class RidersService {
         await c.query(
           `SELECT ${SUMMARY}, count(*) OVER ()::int AS total FROM riders r
             WHERE r.branch_id = $1 AND r.anonymised_at IS NULL
-              AND ($2::text IS NULL OR r.full_name ILIKE $2 ESCAPE '\\')
+              AND ($2::text IS NULL OR unaccent(r.full_name) ILIKE unaccent($2) ESCAPE '\\')
               AND ($3::rider_status IS NULL OR r.status = $3)
               AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM bookings k JOIN occurrences o ON o.id = k.occurrence_id WHERE k.rider_id = r.id AND o.coach_id = $6 AND k.status <> 'cancelled'))
             ORDER BY r.full_name, r.id LIMIT $4 OFFSET $5`,
