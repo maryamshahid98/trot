@@ -1,6 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, BRANCH, makeAccount, makeBranch, startApp, stopApp } from './helpers.ts';
+import { api, BRANCH, ctx, makeAccount, makeBranch, startApp, stopApp } from './helpers.ts';
 import { customer, staff } from './flow-helpers.ts';
 import type { Json } from './helpers.ts';
 
@@ -18,6 +18,8 @@ describe('staff list for pickers', () => {
   test('reception sees active coaches of their own branch only, with names and roles', async () => {
     const reception = await staff('reception');
     const coach = await staff('coach');
+    // The list is cut at 200 by name, and every test coach is called "Test coach": a name that sorts first keeps this test independent of how many others exist.
+    await ctx.admin.query(`UPDATE accounts SET full_name = '0 First coach' WHERE id = $1`, [coach.id]);
     const other = await makeBranch();
     const away = await makeAccount({ role: 'coach', branchIds: [other] });
     const locked = await makeAccount({ role: 'coach', branchIds: [BRANCH], status: 'locked' });
