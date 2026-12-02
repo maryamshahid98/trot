@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { CREATABLE_OCCURRENCE_STATUSES, LEVELS, LIMITS, OCCURRENCE_STATUS } from '../config/constants.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { isoTime } from '../common/schemas.ts';
 
-const isoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date such as 2026-12-01').refine((s) => !Number.isNaN(Date.parse(s)), 'must be a real date');
 
 const fields = {

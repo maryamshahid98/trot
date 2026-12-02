@@ -1,10 +1,8 @@
 import { z } from 'zod';
 import { CLASS_FORMATS, CREATABLE_OCCURRENCE_STATUSES, LEVELS, LIMITS, OCCURRENCE_STATUS, SCHEDULE_KINDS, UUID_RE } from '../config/constants.ts';
+import { isoTime } from '../common/schemas.ts';
 
 export const uuid = z.string().regex(UUID_RE, 'must be an id');
-const isoTime = z
-  .string()
-  .refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 
 export const ListQuery = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime, kind: z.enum(SCHEDULE_KINDS as [string, ...string[]]).optional() });
 
@@ -21,7 +19,7 @@ export const CreateClass = z.object({
   startsAt: isoTime,
   endsAt: isoTime,
   capacity: z.number().int(),
-  priceMinor: z.number().int().min(0).default(0),
+  priceMinor: z.number().int().min(0).max(LIMITS.priceMaxMinor).default(0),
   /** The catalogue entry this class is made from: its age limits, cancellation rule and one-off flag are copied. */
   classTypeId: uuid.optional(),
   // Who is overriding is the signed-in user, never a field the caller can fill in.

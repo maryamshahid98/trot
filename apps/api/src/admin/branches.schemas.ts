@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { DECISIONS, HORSE_SELECTION_MODES, LEVELS, LIMITS, POLICY_BOUNDS, POLICY_FLAGS } from '../config/constants.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { isoTime } from '../common/schemas.ts';
 
-const isoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 const reason = z.string().trim().min(1, 'a reason is required').max(LIMITS.reasonMax);
 const knownZone = (z0: string) => {
   try { new Intl.DateTimeFormat('en', { timeZone: z0 }); return true; } catch { return false; }
@@ -14,17 +14,17 @@ const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time such
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date such as 2026-12-01').refine((s) => !Number.isNaN(Date.parse(s)), 'must be a real date');
 const branchFields = {
   name: z.string().trim().min(1).max(LIMITS.nameMax),
-  timeZone: z.string().trim().min(1).max(64).refine(knownZone, 'is not a known time zone, for example Asia/Riyadh'),
+  timeZone: z.string().trim().min(1).max(64).refine(knownZone, 'is not a known time zone, for example Asia/Dubai'),
   address: z.string().trim().max(300).nullable(),
   opensAt: clock.nullable(),
   closesAt: clock.nullable(),
   holidays: z.array(isoDate).max(100),
 };
-export const CreateBranch = z.object({ name: branchFields.name, timeZone: branchFields.timeZone, currency: z.string().regex(/^[A-Z]{3}$/, 'must be a currency code such as SAR').default('SAR'), address: branchFields.address.optional() });
+export const CreateBranch = z.object({ name: branchFields.name, timeZone: branchFields.timeZone, currency: z.string().regex(/^[A-Z]{3}$/, 'must be a currency code such as AED').default('AED'), address: branchFields.address.optional() });
 const text = (max: number) => z.string().trim().max(max).nullable();
 export const UpdateOrganisation = z
   .object({ name: z.string().trim().min(1).max(LIMITS.nameMax), legalName: text(200), taxNumber: text(40), address: text(300), phone: text(40), email: text(LIMITS.identifierMax), logoUrl: z.string().max(70_000).regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'must be a small PNG or JPEG picture').nullable(),
-    defaultCurrency: z.string().regex(/^[A-Z]{3}$/, 'must be a currency code such as SAR'), defaultTimeZone: z.string().trim().max(64).refine(knownZone, 'is not a known time zone'), languages: z.array(z.enum(['en', 'ar'])).min(1) })
+    defaultCurrency: z.string().regex(/^[A-Z]{3}$/, 'must be a currency code such as AED'), defaultTimeZone: z.string().trim().max(64).refine(knownZone, 'is not a known time zone'), languages: z.array(z.enum(['en', 'ar'])).min(1) })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'send at least one field to change');
 export const UpdateBranch = z

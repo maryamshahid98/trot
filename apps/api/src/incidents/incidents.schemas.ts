@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { INCIDENT_SEVERITIES, INCIDENT_STATUSES, LIMITS } from '../config/constants.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { isoTime } from '../common/schemas.ts';
 
-const isoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 
 export const IdParam = z.object({ id: uuid });
 export const CreateIncident = z.object({

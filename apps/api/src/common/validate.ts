@@ -14,8 +14,27 @@ function plain(i: Issue): string {
   return 'is not valid';
 }
 
+/**
+ * Where a NUL character (0x00) is hiding in the input, as a field path, or null. PostgreSQL cannot store it, so it would otherwise reach the
+ * database and come back as a 500. It is never part of a real name, note or search. Very deep nesting is refused the same way.
+ */
+function findNul(v: unknown, path: string, depth = 0): string | null {
+  if (typeof v === 'string') return v.includes('\u0000') ? path : null;
+  if (v === null || typeof v !== 'object') return null;
+  if (depth > 32) return path;
+  for (const [k, x] of Object.entries(v)) {
+    const here = path ? `${path}.${k}` : k;
+    if (k.includes('\u0000')) return here;
+    const hit = findNul(x, here, depth + 1);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
 /** Checks input against a zod schema. Unknown fields are dropped. A bad request becomes a 400 listing each field. */
 export function parse<T>(schema: ZodType<T>, input: unknown): T {
+  const bad = findNul(input, '');
+  if (bad !== null) throw new BadRequestException({ message: 'The request is not valid.', problems: [{ field: bad, message: 'contains a character that is not allowed' }] });
   const r = schema.safeParse(input ?? {});
   if (!r.success) {
     throw new BadRequestException({

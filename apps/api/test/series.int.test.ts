@@ -1,7 +1,7 @@
 // Repeating classes: one series, every date checked like a single class, all inside one transaction.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, at, BRANCH, ctx, makeAccount, makeArena, makeBranch, randomDay, startApp, stopApp, tokenFor } from './helpers.ts';
+import { api, at, BRANCH, ctx, makeAccount, makeArena, makeBranch, startApp, stopApp, tokenFor } from './helpers.ts';
 import type { Json } from './helpers.ts';
 import { balanceOf, DAY, HOUR, makePackage, readyRider } from './booking-helpers.ts';
 import { auditActions, directBooking, statusOf } from './flow-helpers.ts';
@@ -15,7 +15,7 @@ let otherBranchManager = '';
 
 before(async () => {
   await startApp();
-  day = randomDay();
+  day = Math.floor(Date.now() / DAY) * DAY + (30 + Math.floor(Math.random() * 400)) * DAY; // near enough that a dozen ten-week slots stay inside the 10-year limit
   coachId = (await makeAccount({ role: 'coach' })).id;
   coach2Id = (await makeAccount({ role: 'coach' })).id;
   for (const role of ['owner', 'manager', 'reception', 'coach', 'customer']) tokens[role] = await tokenFor(await makeAccount({ role }));
