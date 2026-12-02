@@ -1,3 +1,4 @@
+import { DateField } from '../ui/DateField';
 import { useState } from 'react';
 import { addDays, dayEndIso, dayStartIso, fmtDate, fmtTime, label, money, todayLocal } from '../lib/format';
 import { useBranch } from '../lib/branch';
@@ -27,7 +28,7 @@ export function Bookings() {
       <PageHead title="Bookings" sub={`${branch?.name ?? ''} · ${fmtDate(dayStartIso(day))}`} actions={
         <>
           <Btn onClick={() => setDay(addDays(day, -1))}>‹ Day</Btn>
-          <input className="chip" type="date" aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          <DateField className="chip" type="date" aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
           <Btn onClick={() => setDay(todayLocal())}>Today</Btn>
           <Btn onClick={() => setDay(addDays(day, 1))}>Day ›</Btn>
           {canBook && <Btn kind="primary" onClick={() => setAdding(true)}>New booking</Btn>}
@@ -38,7 +39,8 @@ export function Bookings() {
         {can('POST /schedule') && sessions.ready && !sessions.list.length && (
           <div className="note">{tr('There is nothing to book yet. First use “Create classes and rides” on the Calendar.')} <Link to={PATH.CALENDAR}>{tr('Open the Calendar')}</Link></div>
         )}
-        <Card title="Classes and rides on this day (click one to see its riders)" flex>
+        <Card title="Classes and rides on this day" flex>
+          <p className="sub" style={{ marginTop: -8 }}>Click one to see its riders.</p>
           <Load q={q}>{(list) => (
             <Table rowKey={(o) => o.id} rows={[...list].sort((a, b) => a.startsAt.localeCompare(b.startsAt))} empty="Nothing is scheduled this day." onRow={setOpen} cols={[
               { head: 'Time', cell: (o) => `${fmtTime(o.startsAt)}–${fmtTime(o.endsAt)}`, width: '0.9fr' }, { head: 'Class or ride', cell: (o) => <b>{o.title}</b>, width: '1.6fr' },

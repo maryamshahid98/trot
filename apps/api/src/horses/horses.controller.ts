@@ -33,6 +33,10 @@ export class HorsesController {
   @Get(':id/upcoming') @Roles(...PLANNERS)
   upcoming(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.assignments.upcoming(id, u); }
 
+  /** Replaces the horse on all of its upcoming sessions at once (one named horse, or automatic). `preview: true` changes nothing. */
+  @Post(':id/replace-all') @Roles(...PLANNERS)
+  replaceAll(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.assignments.replaceAll(id, b, u); }
+
   @Get() @Roles(...HORSE_READERS)
   list(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.horses.list(q, u); }
 

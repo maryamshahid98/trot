@@ -7,7 +7,12 @@ export interface Override {
 }
 
 /** Problems that are never allowed, with or without an override. */
-const HARD = new Set(["BAD_TIME", "BAD_CAPACITY", "IN_THE_PAST"]);
+const HARD = new Set(["BAD_TIME", "BAD_CAPACITY", "IN_THE_PAST", "TOO_FAR_AHEAD"]);
+
+/** A session is at least this long (rides already have the same minimum) and at most a day (a camp day), and cannot be set up further ahead than this. */
+export const MIN_SESSION_MINUTES = 5;
+export const MAX_SESSION_MINUTES = 24 * 60;
+export const MAX_DAYS_AHEAD = 10 * 365;
 
 /** What the branch and the arena allow. Anything left out is not checked. */
 export interface SiteRules {
@@ -37,6 +42,10 @@ export function validateOccurrence(
 
   if (candidate.endsAt <= candidate.startsAt) add("BAD_TIME", "The end time must be after the start time.");
   if (!Number.isInteger(candidate.capacity) || candidate.capacity < 1) add("BAD_CAPACITY", "Capacity must be at least 1.");
+  const minutes = (candidate.endsAt - candidate.startsAt) / 60_000;
+  if (candidate.endsAt > candidate.startsAt && minutes < MIN_SESSION_MINUTES) add("BAD_TIME", `A session must be at least ${MIN_SESSION_MINUTES} minutes long.`);
+  if (minutes > MAX_SESSION_MINUTES) add("BAD_TIME", "A session can be at most 24 hours long.");
+  if (site.now !== undefined && candidate.startsAt > site.now + MAX_DAYS_AHEAD * 86_400_000) add("TOO_FAR_AHEAD", "A session cannot be set up more than 10 years ahead.");
 
   if (site.now !== undefined && candidate.startsAt <= site.now) add("IN_THE_PAST", "The start time has already passed.");
   if (site.arenaCapacity !== undefined && candidate.capacity > site.arenaCapacity) add("ARENA_CAPACITY", `The arena holds at most ${site.arenaCapacity} riders.`);

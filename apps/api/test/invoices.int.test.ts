@@ -35,12 +35,12 @@ describe('the invoice for a booking', () => {
     assert.equal(b.status, 201, b.text);
     const inv = await invoiceOf(b.body.id);
     assert.match(inv.number, /^I-\d+$/);
-    assert.deepEqual([inv.status, inv.gross_minor, inv.vat_minor, Number(inv.vat_percent), inv.currency, inv.paid_at, inv.receipt_id], ['issued', 11500, 1500, 15, 'SAR', null, null]);
+    assert.deepEqual([inv.status, inv.gross_minor, inv.vat_minor, Number(inv.vat_percent), inv.currency, inv.paid_at, inv.receipt_id], ['issued', 11500, 548, 5, 'AED', null, null]);
     assert.equal(inv.payer_account_id, f.id);
     const lines = (await ctx.admin.query(`SELECT description, quantity, total_minor, vat_minor FROM invoice_lines WHERE invoice_id = $1`, [inv.id])).rows;
     assert.equal(lines.length, 1);
     assert.match(lines[0].description, /^Jumping basics · /);
-    assert.deepEqual([lines[0].quantity, lines[0].total_minor, lines[0].vat_minor], [1, 11500, 1500]);
+    assert.deepEqual([lines[0].quantity, lines[0].total_minor, lines[0].vat_minor], [1, 11500, 548]);
     assert.ok((await auditActions(inv.id)).includes('invoice.issue'));
   });
 
@@ -72,7 +72,7 @@ describe('the invoice for a booking', () => {
     assert.equal(view.status, 200);
     assert.equal(view.body.receiptNumber, paid.body.receipt.number);
     assert.equal(view.body.payerName, f.email ? view.body.payerName : null);
-    assert.deepEqual([view.body.grossMinor, view.body.vatMinor, view.body.vatPercent], [11500, 1500, 15]);
+    assert.deepEqual([view.body.grossMinor, view.body.vatMinor, view.body.vatPercent], [11500, 548, 5]);
   });
 
   test('selling a package issues an invoice that is paid at once, with the package named on it', async () => {
@@ -82,7 +82,7 @@ describe('the invoice for a booking', () => {
     const sold = await api('POST', `/riders/${f.riderId}/packages`, { token: k.reception.token, body: { packageTypeId: type, method: 'card_at_desk' } });
     assert.equal(sold.status, 201, sold.text);
     const inv = (await ctx.admin.query(`SELECT i.*, l.description FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id WHERE i.rider_package_id = $1`, [sold.body.id])).rows[0];
-    assert.deepEqual([inv.status, inv.gross_minor, inv.vat_minor, inv.receipt_id], ['paid', 115000, 15000, sold.body.receipt.id]);
+    assert.deepEqual([inv.status, inv.gross_minor, inv.vat_minor, inv.receipt_id], ['paid', 115000, 5476, sold.body.receipt.id]);
     assert.equal(inv.description, 'Ten classes (10 classes)');
   });
 
@@ -145,7 +145,7 @@ describe('credit notes', () => {
     let notes = (await ctx.admin.query(`SELECT number, amount_minor, vat_minor, reason, adjustment_id FROM credit_notes WHERE invoice_id = $1 ORDER BY issued_at`, [inv.id])).rows;
     assert.equal(notes.length, 1);
     assert.match(notes[0].number, /^CN-\d+$/);
-    assert.deepEqual([notes[0].amount_minor, notes[0].vat_minor, notes[0].reason, notes[0].adjustment_id], [5750, 750, 'Class cut short', part.body.id]);
+    assert.deepEqual([notes[0].amount_minor, notes[0].vat_minor, notes[0].reason, notes[0].adjustment_id], [5750, 274, 'Class cut short', part.body.id]);
     assert.equal((await adjust(k.manager.token, rid, { kind: 'refund', amountMinor: 5750, reason: 'The rest' })).status, 201);
     assert.equal((await invoiceOf(b.body.id)).status, 'credited');
     notes = (await ctx.admin.query(`SELECT amount_minor FROM credit_notes WHERE invoice_id = $1`, [inv.id])).rows;
@@ -185,7 +185,7 @@ describe('what the database refuses', () => {
     const b = await book(f.token, await classWith(k, 11500), f.riderId);
     const inv = await invoiceOf(b.body.id);
     for (const [change, why] of [
-      ['gross_minor = 1', 'the amount'], ['vat_minor = 0', 'the VAT'], ['vat_percent = 5', 'the VAT rate'], ["number = 'I-1'", 'the number'], ['rider_id = (SELECT id FROM riders LIMIT 1 OFFSET 7)', 'the rider'],
+      ['gross_minor = 1', 'the amount'], ['vat_minor = 0', 'the VAT'], ['vat_percent = 6', 'the VAT rate'], ["number = 'I-1'", 'the number'], ['rider_id = (SELECT id FROM riders LIMIT 1 OFFSET 7)', 'the rider'],
     ] as const) {
       await assert.rejects(ctx.admin.query(`UPDATE invoices SET ${change} WHERE id = $1`, [inv.id]), /cannot be changed|restrict|violates/, why);
     }
@@ -276,7 +276,7 @@ describe('the account statement', () => {
     assert.deepEqual(a.entries.map((e: Json) => e.type), ['invoice', 'receipt', 'credit_note', 'refund_paid']);
     assert.equal(a.balanceMinor, 0, 'credited 5000 and paid 5000 back: nothing owed either way');
     assert.deepEqual(a.entries.map((e: Json) => e.balanceMinor), [11500, 0, -5000, 0]);
-    assert.equal(a.currency, 'SAR');
+    assert.equal(a.currency, 'AED');
   });
 
   test('a period shows an opening balance, and a voided invoice never appears', async () => {

@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useAuth } from '../auth/AuthContext';
 import { t } from '../i18n';
 import { LanguageButton } from '../ui/LanguageButton';
@@ -15,9 +16,9 @@ export function CustomerApp() {
       <div className="top">
         <span style={{ marginInlineEnd: 'auto' }}><Logo size={24} /></span>
         {branches.length > 1 && (
-          <select className="chip" aria-label={t.shell.branch} value={branchId ?? ''} onChange={(e) => setBranchId(e.target.value)}>
+          <Select className="chip" aria-label={t.shell.branch} value={branchId ?? ''} onChange={(e) => setBranchId(e.target.value)}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </Select>
         )}
         <LanguageButton />
         <button className="chip" onClick={() => void signOut()}>{t.shell.signOut}</button>

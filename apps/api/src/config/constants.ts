@@ -203,6 +203,7 @@ export const LIMITS = {
   mfaRecoveryCodes: 10,
   notificationBatch: 50, // messages sent per branch per run of the sender
   horseUpcomingMax: 200, // most upcoming sessions listed when a horse has to be replaced
+  horseReplaceCandidates: 15, // horses tried, one after another, for a session when the system picks the replacement
   generateMaxDays: 31, // automatic creation of classes and rides, per run
   generateBreakMinutes: 15, // and a horse is kept free this long on both sides of a session
   generateMaxSessions: 400,
@@ -338,7 +339,7 @@ export const OFFICE_METHODS = ['cash', 'card_at_desk'] as const;
 export const ADJUSTMENT_KINDS = ['refund', 'credit', 'write_off', 'correction'] as const;
 export const ADJUSTMENT_KIND = { REFUND: 'refund', CREDIT: 'credit', WRITE_OFF: 'write_off', CORRECTION: 'correction' } as const;
 /** Prices are shown VAT-inclusive; this is the share of a price that is VAT. Saudi standard rate. Confirm with the club's accountant. */
-export const VAT_PERCENT = 15;
+export const VAT_PERCENT = 5; // the UAE rate; receipts and invoices already issued keep the rate they were issued at
 export const RECEIPT_PREFIX = 'R-';
 export const INVOICE_PREFIX = 'I-';
 export const CREDIT_NOTE_PREFIX = 'CN-';
@@ -359,9 +360,11 @@ export const PAYMENT_PROBLEM = {
 
 // ---------- horses ----------
 export const HORSE_STATUS = {
-  AVAILABLE: 'available', RESTING: 'resting', RESERVED: 'reserved', UNDER_TRAINING: 'under_training', MEDICAL_HOLD: 'medical_hold', INJURED: 'injured', RETIRED: 'retired',
+  AVAILABLE: 'available', RESTING: 'resting', RESERVED: 'reserved', UNDER_TRAINING: 'under_training', MEDICAL_HOLD: 'medical_hold', INJURED: 'injured', RETIRED: 'retired', DECEASED: 'deceased',
 } as const;
 export const HORSE_STATUSES = Object.values(HORSE_STATUS);
+/** A horse in one of these can never work again: its status cannot be changed back and it is never offered for a session. */
+export const HORSE_FINAL_STATUSES: readonly string[] = [HORSE_STATUS.RETIRED, HORSE_STATUS.DECEASED];
 /**
  * Workload rules a manager may knowingly break, with a written reason (OD-03).
  * Safety rules (a horse that is injured, not approved for the arena, or too strong for the rider) can never be overridden.
@@ -377,6 +380,10 @@ export const HORSE_PROBLEM = {
   HORSE_NOT_FOUND: 'HORSE_NOT_FOUND',
   SAME_STATUS: 'SAME_STATUS',
   HORSE_RETIRED: 'HORSE_RETIRED',
+  HORSE_DECEASED: 'HORSE_DECEASED',
+  HORSE_STILL_FIT: 'HORSE_STILL_FIT',
+  REPLACEMENT_INVALID: 'REPLACEMENT_INVALID',
+  NO_REPLACEMENT: 'NO_REPLACEMENT',
   ASSIGNMENT_NOT_FOUND: 'ASSIGNMENT_NOT_FOUND',
 } as const;
 

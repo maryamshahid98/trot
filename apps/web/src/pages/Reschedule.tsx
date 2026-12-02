@@ -1,3 +1,5 @@
+import { DateField } from '../ui/DateField';
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { tr } from '../i18n';
@@ -16,10 +18,10 @@ export function ScopeChoice({ value, onChange }: { value: 'one' | 'all'; onChang
   return (
     <div className="field">
       <label htmlFor="scope">{tr('Which dates?')}</label>
-      <select id="scope" value={value} onChange={(e) => onChange(e.target.value as 'one' | 'all')}>
+      <Select id="scope" value={value} onChange={(e) => onChange(e.target.value as 'one' | 'all')}>
         <option value="one">{tr('Only this date')}</option>
         <option value="all">{tr('All upcoming dates of this weekly booking')}</option>
-      </select>
+      </Select>
     </div>
   );
 }
@@ -58,17 +60,17 @@ export function RescheduleDialog({ booking, onClose, onDone }: { booking: Change
         {booking.seriesId && <ScopeChoice value={scope} onChange={(v) => { setScope(v); setMoves(null); }} />}
         <div className="field">
           <label htmlFor="rs-from">{tr('Look from')}</label>
-          <input id="rs-from" type="date" min={todayLocal()} value={from} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); setTarget(''); setMoves(null); } }} />
+          <DateField id="rs-from" type="date" min={todayLocal()} value={from} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); setTarget(''); setMoves(null); } }} />
         </div>
         <Load q={q}>{(list) => {
           const open = list.filter((o) => o.title === booking.title && Date.parse(o.startsAt) > openedAt && o.startsAt !== booking.startsAt);
           return (
             <div className="field">
               <label htmlFor="rs-to">{tr('New date and time')}</label>
-              <select id="rs-to" value={target} onChange={(e) => { setTarget(e.target.value); setMoves(null); }}>
+              <Select id="rs-to" value={target} onChange={(e) => { setTarget(e.target.value); setMoves(null); }}>
                 <option value="">{tr(open.length ? 'Choose…' : 'No other dates in these 4 weeks')}</option>
                 {open.map((o) => <option key={o.id} value={o.id}>{`${fmtDateTime(o.startsAt)} · ${o.arenaName} · ${Math.max(0, (o.places ?? o.capacity) - o.booked)} free`}</option>)}
-              </select>
+              </Select>
               {scope === 'all' && <span className="hint">{tr('The other dates move by the same number of days, to the same time.')}</span>}
             </div>
           );

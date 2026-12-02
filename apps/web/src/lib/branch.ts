@@ -7,7 +7,7 @@ export function useBranch(): { branchId: string | null; branch: Branch | null; c
   const { branches, branchId } = useAuth();
   const branch = branches.find((b) => b.id === branchId) ?? null;
   if (branch) setZone(branch.timeZone);
-  return { branchId, branch, currency: branch?.currency ?? 'SAR' };
+  return { branchId, branch, currency: branch?.currency ?? 'AED' };
 }
 
 export interface Option { value: string; label: string }

@@ -526,7 +526,7 @@ describe('replacing a horse that cannot work', () => {
 });
 
 describe('lists offer only what is free', () => {
-  const at = Date.UTC(2031, 0, 5, 6) + Math.floor(Math.random() * 500) * 7 * 24 * HOUR;
+  const at = Date.UTC(2027, 0, 4, 6) + Math.floor(Math.random() * 400) * 7 * 24 * HOUR;
 
   test('a horse already on the session is not suggested, and asking for it says so plainly', async () => {
     const m = await staff('manager');
@@ -594,7 +594,7 @@ describe('what each role may do', () => {
 
     const has = (role: string, k: string) => lists.get(role)!.can.has(k);
     assert.deepEqual([has('coach', 'POST /schedule'), has('reception', 'POST /schedule'), has('scheduler', 'POST /riders'), has('reception', 'POST /riders')], [false, true, false, true]);
-    assert.deepEqual([has('finance', 'POST /adjustments/:/approve'), has('auditor', 'GET /riders'), has('auditor', 'POST /riders'), has('manager', 'PATCH /organisation'), has('owner', 'PATCH /organisation')], [true, true, false, false, true]);
+    assert.deepEqual([has('finance', 'POST /adjustments/:/approve'), has('auditor', 'GET /riders'), has('auditor', 'POST /riders'), has('manager', 'PATCH /organisation'), has('owner', 'PATCH /organisation')], [true, true, false, true, true]);
 
     let refused = 0;
     for (const [role, { token, can }] of lists) {
@@ -611,7 +611,7 @@ describe('what each role may do', () => {
 });
 
 describe('arenas: levels, hours and removal', () => {
-  const at = Date.UTC(2032, 0, 4, 6) + Math.floor(Math.random() * 500) * 7 * 24 * HOUR;
+  const at = Date.UTC(2027, 0, 4, 6) + Math.floor(Math.random() * 400) * 7 * 24 * HOUR;
   const make = async (token: string, more: object = {}) => (await post('/arenas', token, { branchId: BRANCH, name: `Level ${Date.now()}-${Math.random()}`, maxCapacity: 6, supportedLevels: ['advanced'], ...more })).body.id as string;
 
   test('a session of another level is refused unless a manager overrides, and the arena is not offered', async () => {

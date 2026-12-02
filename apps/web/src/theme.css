@@ -1,15 +1,15 @@
 :root, [data-theme='light'] {
-  --bg: #F4F2EE; --ink: #111114; --card: #FFFFFF; --muted: #5C5A55; --line: #D8D4CC; --side: #111114; --nav-off: #B5B3AE;
-  --nav-on-bg: #FFFFFF; --nav-on-fg: #111114; --accent: #FF6B4A; --accent-fg: #2A0E05; --link: #3B3BF5; --field: #F4F2EE; --danger: #C62828;
-  --field-line: #85817A; /* the edge of an input: at least 3:1 against the page, so a field is visible */
+  --bg: #F6F1E7; --ink: #1B1A17; --card: #FFFFFF; --muted: #5E5A50; --line: #DCD3C0; --side: #14241D; --nav-off: #B7C2BB;
+  --nav-on-bg: #FFFFFF; --nav-on-fg: #14241D; --accent: #D2693A; --accent-fg: #201005; --link: #1F5C45; --field: #F6F1E7; --danger: #C62828;
+  --field-line: #8A8473; /* the edge of an input: at least 3:1 against the page, so a field is visible */
 }
 [data-theme='dark'] {
-  --bg: #0E0E12; --ink: #F4F2EE; --card: #1A1A21; --muted: #A8A6B0; --line: #2C2C36; --side: #26262F; --nav-off: #A8A6B0;
-  --nav-on-bg: #F4F2EE; --nav-on-fg: #111114; --accent: #FF7A5A; --accent-fg: #2A0E05; --link: #A5A5FF; --field: #0E0E12; --danger: #FF8A80;
-  --field-line: #767585;
+  --bg: #0F1411; --ink: #F3EFE6; --card: #18211C; --muted: #A9B3AC; --line: #2A352F; --side: #1E2B24; --nav-off: #A9B3AC;
+  --nav-on-bg: #F3EFE6; --nav-on-fg: #14241D; --accent: #E58455; --accent-fg: #201005; --link: #7FD1AA; --field: #0F1411; --danger: #FF8A80;
+  --field-line: #6F7A73;
 }
 /* One scale for the whole app: spacing in steps of 4px, two control heights, three corner sizes. */
-:root { --h: 40px; --h-sm: 32px; --r-sm: 8px; --r: 10px; --r-lg: 14px; --gutter: 32px; --bar: 72px; }
+:root { --display: Fraunces, 'IBM Plex Sans Arabic', Georgia, serif; --h: 40px; --h-sm: 32px; --r-sm: 8px; --r: 10px; --r-lg: 14px; --gutter: 32px; --bar: 72px; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--ink); font-family: Inter, 'IBM Plex Sans Arabic', sans-serif; font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased }
@@ -19,17 +19,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 option { background: var(--card); color: var(--ink); }
 button { cursor: pointer; }
 a { color: var(--link); }
-.display { font-family: Unbounded, sans-serif; letter-spacing: -0.5px; }
+.display { font-family: var(--display); letter-spacing: -0.5px; }
 
 .shell { display: flex; height: 100%; }
-.side { width: 232px; display: flex; flex-direction: column; flex: none; background: var(--side); color: #F4F2EE; --ink: #F4F2EE }
-.brand { height: var(--bar); flex: none; display: flex; align-items: center; padding: 0 24px; font-family: Unbounded, sans-serif; font-weight: 800; letter-spacing: -0.5px }
+.side { width: 232px; display: flex; flex-direction: column; flex: none; background: var(--side); color: #F6F1E7; --ink: #F6F1E7 }
+.brand { height: var(--bar); flex: none; display: flex; align-items: center; padding: 0 24px; font-family: var(--display); font-weight: 800; letter-spacing: -0.5px }
 .rail { padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 2px; flex: 1; overflow: auto }
+.rail-head { padding: 14px 12px 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.55; font-weight: 600 }
 .nav { height: var(--h); flex: none; border-radius: var(--r); padding: 0 12px; display: flex; align-items: center; gap: 12px; font-weight: 500; color: var(--nav-off); text-decoration: none }
-.nav:hover { background: rgba(255, 255, 255, 0.07); color: #F4F2EE; }
+.nav:hover { background: rgba(255, 255, 255, 0.07); color: #F6F1E7; }
 .nav.active, .nav.active:hover { background: var(--nav-on-bg); color: var(--nav-on-fg); font-weight: 600; }
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column }
-.top { height: var(--bar); flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 var(--gutter); border-bottom: 1px solid var(--line) }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-gutter: stable }
+.top { position: sticky; top: 0; z-index: 10; background: var(--bg); height: var(--bar); flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 var(--gutter); border-bottom: 1px solid var(--line) }
 .search { flex: 1; min-width: 0; max-width: 420px; margin-inline-end: auto; height: var(--h); border-radius: var(--r); background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 12px; color: var(--muted) }
 .search input { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; outline: none; color: var(--ink); }
 .search input::placeholder { color: var(--muted); opacity: 1; }
@@ -38,7 +39,7 @@ a { color: var(--link); }
 select.chip { appearance: auto; padding-inline: 10px }
 .round { width: var(--h); padding: 0 }
 .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px }
-.title { font-family: Unbounded, sans-serif; font-weight: 700; font-size: 24px; line-height: 1.25; letter-spacing: -0.5px; margin: 0 }
+.title { font-family: var(--display); font-weight: 700; font-size: 24px; line-height: 1.25; letter-spacing: -0.5px; margin: 0 }
 .sub { font-size: 13px; color: var(--muted); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px }
 .btn { height: 44px; padding: 0 20px; border-radius: var(--r); border: none; background: var(--accent); color: var(--accent-fg); font-weight: 700; font-size: 14px }
@@ -53,7 +54,7 @@ select.chip { appearance: auto; padding-inline: 10px }
 .error { color: var(--danger); font-size: 13px; }
 
 .logo { display: inline-flex; align-items: center; gap: 10px; }
-.logo-word { font-family: Unbounded, sans-serif; font-weight: 800; letter-spacing: -1px; }
+.logo-word { font-family: var(--display); font-weight: 800; letter-spacing: -1px; }
 
 /* Sign-in: when public/images/signin-horse.jpg exists the page adds the class "has-photo" and the photo fills the background. */
 .login.has-photo {
@@ -67,16 +68,16 @@ select.chip { appearance: auto; padding-inline: 10px }
 .head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .page > * { flex-shrink: 0; }
-.page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow: auto }
+.page { display: flex; flex-direction: column; gap: 16px }
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px }
 .row > * { min-width: 0; }
 .card { color: var(--ink); }
 .card-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--h-sm); margin-bottom: 16px; gap: 12px }
-.card-title { font-family: Unbounded, sans-serif; font-weight: 600; font-size: 14px; margin: 0 }
+.card-title { font-family: var(--display); font-weight: 600; font-size: 14px; margin: 0 }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; display: flex; flex-direction: column; gap: 4px }
 .stat.hot { background: var(--accent); border-color: var(--accent); color: var(--accent-fg) }
 .stat-l { font-size: 13px; font-weight: 500; opacity: 0.8 }
-.stat-v { font-family: Unbounded, sans-serif; font-weight: 700; font-size: clamp(18px, 2vw, 24px); line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums }
+.stat-v { font-family: var(--display); font-weight: 700; font-size: clamp(18px, 2vw, 24px); line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums }
 .stat-s { font-size: 12px; opacity: 0.8 }
 .empty { padding: 40px 16px; color: var(--muted); text-align: center; border: 1px dashed var(--line); border-radius: var(--r) }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line) }
@@ -146,7 +147,7 @@ select.chip { appearance: auto; padding-inline: 10px }
 
 
 /* ---------- page structure ---------- */
-.content { flex: 1; min-height: 0; width: 100%; max-width: 1440px; margin-inline: auto; padding: 24px var(--gutter); display: flex; flex-direction: column; gap: 20px; outline: none }
+.content { flex: 1 0 auto; width: 100%; padding: 24px var(--gutter); display: flex; flex-direction: column; gap: 20px; outline: none }
 .menu-btn, .mobile-logo, .backdrop { display: none; }
 .skip { position: absolute; inset-inline-start: 12px; top: -60px; z-index: 100; padding: 10px 16px; border-radius: 20px; background: var(--ink); color: var(--bg); font-weight: 600; text-decoration: none; }
 .skip:focus { top: 12px; }
@@ -286,11 +287,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .portal-tabs a { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* Light mode: every button looks the same: white, black lettering, light grey border. */
-[data-theme='light'] .btn,
-[data-theme='light'] .btn2,
-[data-theme='light'] .btn2.primary,
-[data-theme='light'] .btn2.danger,
-[data-theme='light'] button.chip { background: #FFFFFF; border: 1px solid #B9B4AA; color: #111114; }
+[data-theme='light'] .btn2:not(.primary),
+[data-theme='light'] button.chip { background: #FFFFFF; border: 1px solid #CFCAC0; color: #111114; }
+[data-theme='light'] .btn2.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
 [data-theme='light'] .btn2:not(:disabled):hover,
 [data-theme='light'] button.chip:hover,
 [data-theme='light'] .btn:not(:disabled):hover { filter: brightness(0.96); }
@@ -309,3 +308,119 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .login { grid-template-columns: minmax(0, 1fr); }
 .login .card { justify-self: center; width: min(420px, 100%); }
 .google-slot { min-width: 0; overflow: hidden; }
+
+.more { position: relative; display: inline-block }
+.more > summary { list-style: none; cursor: pointer }
+.more > summary::-webkit-details-marker { display: none }
+.more-list { position: absolute; z-index: 20; inset-inline-end: 0; top: calc(100% + 4px); min-width: 170px; background: var(--card); border: 1px solid var(--line, #ddd); border-radius: var(--r, 8px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); padding: 4px; display: flex; flex-direction: column }
+.more-list button { text-align: start; background: none; border: 0; padding: 9px 12px; border-radius: 6px; cursor: pointer; font: inherit; color: inherit }
+.more-list button:hover, .more-list button:focus-visible { background: var(--field) }
+.more-list .danger { color: var(--danger, #b3261e) }
+
+/* ---------- design pass: one calm system ---------- */
+/* Page head: a clear title, a quiet line under it, the actions at the far side. */
+.head { padding-bottom: 4px }
+.title { font-size: 22px; font-weight: 700; letter-spacing: -0.3px }
+.head-text .sub { font-size: 13px }
+
+/* Cards: a hairline and a soft shadow, so they sit on the page instead of floating. */
+.card, .stat { box-shadow: 0 1px 2px rgba(17, 17, 20, 0.04); }
+.card-title { font-size: 15px }
+
+/* Menu: lighter group headings, tighter rows, a slim marker for the open screen. */
+.rail { padding-top: 4px; gap: 1px }
+.rail-head { padding: 18px 12px 6px; font-size: 11px; opacity: 0.5; letter-spacing: 0.08em }
+.rail-head:first-child { padding-top: 8px }
+.nav { height: 38px; font-size: 14px; position: relative }
+.nav svg { opacity: 0.85 }
+.nav.active::before { content: ''; position: absolute; inset-inline-start: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent) }
+
+/* Fields: the search box, the filters and the forms all look alike. */
+.filters input, .filters select, .search { background: var(--card); border-color: var(--line) }
+.filters input:focus, .filters select:focus { outline: 2px solid var(--accent); outline-offset: 1px }
+.filters { gap: 10px }
+
+/* Tables: no grey band, a quiet header line, rows that read at a glance. */
+.tr.th > span { background: transparent; border-bottom: 1px solid var(--line); min-height: 36px; box-shadow: none !important }
+.tr > span { min-height: 48px; padding: 8px 14px }
+.tr:not(.th) > span:first-child { font-weight: 600 }
+.table > .tr:not(.th):hover > span { background: var(--field) }
+.table > .tr:last-child > span { border-bottom: none }
+
+/* A list with nothing in it says so kindly. */
+.empty { background: var(--field); border: 1px dashed var(--field-line); padding: 36px 20px; font-size: 14px }
+
+/* Page-turning bar. */
+
+
+/* The week: compact events, the time first, how full it is at the end. */
+.week { gap: 10px }
+.day { padding: 10px; border-radius: var(--r-lg); min-height: 320px }
+.day-h { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 2px 8px }
+.day.today .day-h { color: var(--accent) }
+.ev { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 6px; padding: 8px 10px; border-inline-start: 3px solid var(--accent); background: var(--field); cursor: pointer; text-align: start }
+.ev:hover { filter: brightness(0.97) }
+.ev-time { font-weight: 700; font-size: 12px; font-variant-numeric: tabular-nums }
+.ev-title { grid-column: 1 / -1; font-size: 13px; line-height: 1.3 }
+.ev-meta { grid-column: 1 / -1; font-size: 11px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ev-free { font-size: 11px; font-weight: 600; white-space: nowrap; padding: 1px 7px; border-radius: 10px; background: #D7F2DF; color: #14532D }
+.ev-free.full { background: var(--line); color: var(--ink) }
+[data-theme='dark'] .ev-free { background: #14391F; color: #A8E8B8 }
+[data-theme='dark'] .ev-free.full { background: var(--line) }
+.ev.ride { border-inline-start-color: #5B5BF0 }
+.ev.draft { border-inline-start-color: var(--field-line) }
+.ev.cancelled { border-inline-start-color: var(--danger) }
+
+/* Stat tiles on the dashboard. */
+.stat-v { font-size: clamp(20px, 2vw, 26px) }
+
+/* Forms: short fields (a choice, a number, a date) sit two to a row; text, notes and tick lists take the full width. */
+.modal { width: 600px }
+.form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-items: start }
+.form > * { grid-column: 1 / -1 }
+.form > .field:has(> select), .form > .field:has(> input[type='number']), .form > .field:has(> input[type='date']), .form > .field:has(> input[type='time']), .form > .field:has(> input[type='datetime-local']) { grid-column: auto }
+.form > .field:has(> input[type='number']) .hint, .form > .field:has(> select) .hint { min-height: 0 }
+@media (max-width: 640px) { .form { grid-template-columns: 1fr } .form > .field:has(> select), .form > .field:has(> input) { grid-column: 1 / -1 } }
+
+/* ---------- second pass, after looking at every screen ---------- */
+/* Titles inside cards are plain: the page title is the only big heading. */
+.card-title { font-family: inherit; font-weight: 650; font-size: 16px; letter-spacing: 0 }
+/* A row that opens something shows an arrow at its end. */
+.tr.click > span:last-child::after { content: '›'; margin-inline-start: auto; opacity: 0.35; font-size: 18px }
+[dir='rtl'] .tr.click > span:last-child::after { content: '‹' }
+.tr.th > span { white-space: nowrap }
+/* In a table row only the page's own buttons are coloured; row buttons are quiet. */
+.tr .btn2.primary { background: var(--card); border-color: var(--line); color: var(--ink); font-weight: 600 }
+[data-theme='light'] .tr .btn2.primary { background: #FFFFFF; border: 1px solid #CFCAC0; color: #111114 }
+/* The More button lines up with its neighbours. */
+.more > summary { display: inline-flex; align-items: center; justify-content: center }
+/* Many tabs wrap onto a second line instead of hiding behind a scroll bar. */
+.tabs { flex-wrap: wrap; overflow: visible }
+/* Details lists: tighter, and two cards can sit side by side. */
+.kv { grid-template-columns: 170px 1fr; gap: 6px 12px }
+/* A card inside a dialog does not need its own frame. */
+.modal .card { border: none; box-shadow: none; padding: 0 }
+/* The customer's classes left: one tile each. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px }
+.tile { display: flex; align-items: center; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px }
+.tile-n { font-family: var(--display); font-weight: 700; font-size: 28px; min-width: 40px; text-align: center; color: var(--accent) }
+
+/* The page bar: always in view at the foot of the window, however long the list. */
+.pager { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 8px -20px -20px; padding: 12px 20px; background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-lg) var(--r-lg) }
+.pager-pages { display: flex; align-items: center; gap: 4px; flex-wrap: wrap }
+.pg { min-width: var(--h-sm); height: var(--h-sm); padding: 0 8px; border-radius: var(--r-sm); border: 1px solid transparent; background: transparent; font-weight: 600; font-size: 13px; color: var(--ink) }
+.pg:hover { background: var(--field) }
+.pg.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent) }
+@media (max-width: 900px) { .pager { margin: 8px -16px -16px; padding-inline: 16px } }
+
+/* Short screens: the menu is tighter so every item fits without its own scroll bar. */
+@media (max-height: 940px) and (min-width: 901px) {
+  .nav { height: 34px }
+  .rail-head { padding: 10px 12px 2px }
+  .rail-head:first-child { padding-top: 2px }
+  .brand { height: 56px }
+}
+
+/* The menu has no scroll bar of its own. It is made to fit, and still scrolls with the wheel or a swipe if a screen is very short. */
+.rail { scrollbar-width: none; -ms-overflow-style: none }
+.rail::-webkit-scrollbar { display: none }

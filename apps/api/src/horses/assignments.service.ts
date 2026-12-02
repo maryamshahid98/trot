@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { checkHorse, MS } from '@trot/domain';
 import type { Horse, Level, Occurrence, Reason } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
@@ -8,12 +8,18 @@ import { loadPolicy } from '../common/policy.ts';
 import { writeAudit } from '../common/audit.ts';
 import { dayKeyFor, epochMs } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
-import { AUDIT, ENTITY, HORSE_PROBLEM, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, OVERRIDABLE_HORSE_CODES, PG_ERROR, ROLE } from '../config/constants.ts';
+import { AUDIT, ENTITY, HORSE_FINAL_STATUSES, HORSE_PROBLEM, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, OVERRIDABLE_HORSE_CODES, PG_ERROR, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
-import { AssignHorse, AssignmentParams, FreeQuery, IdParam, ReplaceHorse, SuggestQuery } from './horses.schemas.ts';
+import { AssignHorse, AssignmentParams, FreeQuery, IdParam, ReplaceAll, ReplaceHorse, SuggestQuery } from './horses.schemas.ts';
 import { pgErrorCode } from '../common/errors.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
+/** Thrown at the end of a preview to roll the transaction back; carries what the preview found. */
+class PreviewDone extends Error {
+  constructor(readonly result: unknown) {
+    super('preview');
+  }
+}
 const iso = (ms: number) => new Date(ms).toISOString();
 const isManager = (u: AuthUser) => u.role === ROLE.MANAGER || u.role === ROLE.OWNER;
 const WINDOW = 8 * MS.day; // enough to see the same club week and the neighbouring days
@@ -112,18 +118,140 @@ export class AssignmentsService {
     try {
       return await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
         const { occ, open } = await this.openClass(c, rawId, user, now);
-        const old = (await c.query(`SELECT horse_id AS "horseId", rider_id AS "riderId" FROM horse_assignments WHERE id = $1 AND occurrence_id = $2 FOR UPDATE`, [assignmentId, occ.id])).rows[0];
-        if (!old) throw new NotFoundException(problem('That assignment was not found.', HORSE_PROBLEM.ASSIGNMENT_NOT_FOUND));
-        if (!open) throw new ConflictException(problem('This class is closed, so its horses can no longer be changed.', HORSE_PROBLEM.CLASS_CLOSED));
-        // The new horse goes to the same rider, unless that rider is no longer booked.
-        const stillBooked = old.riderId && (await c.query(`SELECT 1 FROM bookings WHERE occurrence_id = $1 AND rider_id = $2 AND status = ANY($3::booking_status[])`, [occ.id, old.riderId, LIVE])).rowCount;
-        await c.query(`DELETE FROM horse_assignments WHERE id = $1`, [assignmentId]);
-        await writeAudit(c, user, occ.branchId, AUDIT.HORSE_UNASSIGN, ENTITY.ASSIGNMENT, assignmentId, { occurrenceId: occ.id, horseId: old.horseId, riderId: old.riderId, replacedBy: b.horseId });
-        return this.put(c, occ, { ...b, riderId: stillBooked ? (old.riderId as string) : undefined }, user, now);
+        return this.swap(c, occ, open, assignmentId, b, user, now);
       });
     } catch (e: unknown) {
       throw this.dbError(e);
     }
+  }
+
+  /** Takes the old horse off one assignment and puts another on, with every rule for assigning by hand. The caller holds the class lock. */
+  private async swap(c: Tx, occ: Occurrence & { branchId: string }, open: boolean, assignmentId: string, b: ReturnType<typeof ReplaceHorse.parse>, user: AuthUser, now: number, bulk = false) {
+    const old = (await c.query(`SELECT horse_id AS "horseId", rider_id AS "riderId" FROM horse_assignments WHERE id = $1 AND occurrence_id = $2 FOR UPDATE`, [assignmentId, occ.id])).rows[0];
+    if (!old) throw new NotFoundException(problem('That assignment was not found.', HORSE_PROBLEM.ASSIGNMENT_NOT_FOUND));
+    if (!open) throw new ConflictException(problem('This class is closed, so its horses can no longer be changed.', HORSE_PROBLEM.CLASS_CLOSED));
+    // The new horse goes to the same rider, unless that rider is no longer booked.
+    const stillBooked = old.riderId && (await c.query(`SELECT 1 FROM bookings WHERE occurrence_id = $1 AND rider_id = $2 AND status = ANY($3::booking_status[])`, [occ.id, old.riderId, LIVE])).rowCount;
+    await c.query(`DELETE FROM horse_assignments WHERE id = $1`, [assignmentId]);
+    await writeAudit(c, user, occ.branchId, AUDIT.HORSE_UNASSIGN, ENTITY.ASSIGNMENT, assignmentId, { occurrenceId: occ.id, horseId: old.horseId, riderId: old.riderId, replacedBy: b.horseId, ...(bulk ? { bulk: true } : {}) });
+    return this.put(c, occ, { ...b, riderId: stillBooked ? (old.riderId as string) : undefined }, user, now);
+  }
+
+  /** The plain-words reason a refused change gives, or undefined when the error is not a refusal (a real fault, which must not be hidden). */
+  private whyNot(e: unknown): string | undefined {
+    const err = this.dbError(e);
+    if (!(err instanceof HttpException)) return undefined;
+    const body = err.getResponse();
+    const problems = typeof body === 'object' && body !== null && 'problems' in body && Array.isArray(body.problems) ? (body.problems as { message?: string }[]) : [];
+    const text = problems.map((p) => p.message).filter(Boolean).join(' ');
+    return text || err.message;
+  }
+
+  /**
+   * Replaces a horse that cannot work on all its upcoming sessions in one go: with one named horse, or with whichever fit horse suits each
+   * session (the least worked that week first). Each session is checked by the same rules as a single swap and is its own step, so a session
+   * that cannot be covered keeps the old horse and is reported with the reason, and the others still go through. With `preview` the whole
+   * thing runs and is then rolled back, so what is shown is exactly what would happen.
+   */
+  async replaceAll(rawId: string, body: unknown, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    const b = parse(ReplaceAll, body);
+    const now = Date.now();
+    try {
+      return await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+        const old = (
+          await c.query(`SELECT h.id, h.name, h.status::text AS status, h.branch_id AS "branchId", br.time_zone AS tz FROM horses h JOIN branches br ON br.id = h.branch_id WHERE h.id = $1 FOR UPDATE OF h`, [id])
+        ).rows[0];
+        if (!old) throw new NotFoundException(problem('Horse not found.', HORSE_PROBLEM.HORSE_NOT_FOUND));
+        if (old.status === HORSE_STATUS.AVAILABLE) throw new ConflictException(problem('This horse is fit for work. Mark it unfit first, or change a single session by hand.', HORSE_PROBLEM.HORSE_STILL_FIT));
+
+        let chosen: { id: string; name: string } | undefined;
+        if (b.horseId) {
+          const n = (await c.query(`SELECT id, name, branch_id AS "branchId", status::text AS status FROM horses WHERE id = $1`, [b.horseId])).rows[0];
+          if (!n) throw new NotFoundException(problem('The replacement horse was not found.', HORSE_PROBLEM.HORSE_NOT_FOUND));
+          if (n.id === old.id) throw new UnprocessableEntityException(problem('A horse cannot replace itself.', HORSE_PROBLEM.REPLACEMENT_INVALID));
+          if (n.branchId !== old.branchId) throw new UnprocessableEntityException(problem('The replacement must be a horse of the same club.', HORSE_PROBLEM.REPLACEMENT_INVALID));
+          if (n.status !== HORSE_STATUS.AVAILABLE) throw new UnprocessableEntityException(problem(`${n.name} is not available for work.`, HORSE_PROBLEM.REPLACEMENT_INVALID));
+          chosen = { id: n.id, name: n.name };
+        }
+
+        const found = (
+          await c.query(
+            `SELECT ha.id AS "assignmentId", o.id AS "occurrenceId", o.title, lower(o.during) AS "startsAt", r.full_name AS "riderName",
+                    ($3::date IS NOT NULL AND lower(o.during) >= (($3::date + 1)::timestamp AT TIME ZONE $4)) AS later
+               FROM horse_assignments ha JOIN occurrences o ON o.id = ha.occurrence_id LEFT JOIN riders r ON r.id = ha.rider_id
+              WHERE ha.horse_id = $1 AND upper(o.during) > now() AND o.status = ANY($2::occurrence_status[]) AND ($5::uuid IS NULL OR o.coach_id = $5)
+              ORDER BY lower(o.during) LIMIT $6`,
+            [id, [OCCURRENCE_STATUS.DRAFT, OCCURRENCE_STATUS.PUBLISHED, OCCURRENCE_STATUS.IN_PROGRESS], b.until ?? null, old.tz, user.role === ROLE.COACH ? user.id : null, LIMITS.horseUpcomingMax + 1],
+          )
+        ).rows as { assignmentId: string; occurrenceId: string; title: string; startsAt: string; riderName: string | null; later: boolean }[];
+        const more = found.length > LIMITS.horseUpcomingMax;
+        const sessions = found.slice(0, LIMITS.horseUpcomingMax);
+
+        const replaced: unknown[] = [];
+        const skipped: unknown[] = [];
+        for (const s of sessions.filter((x) => !x.later)) {
+          const shown = { assignmentId: s.assignmentId, occurrenceId: s.occurrenceId, title: s.title, startsAt: s.startsAt, riderName: s.riderName };
+          await c.query('SAVEPOINT bulk_session');
+          try {
+            const { occ, open } = await this.openClass(c, s.occurrenceId, user, now);
+            const candidates = chosen ? [chosen] : await this.candidatesFor(c, occ, old.id);
+            if (candidates.length === 0) throw new UnprocessableEntityException(problem('No other fit horse is approved for this arena and free at this time.', HORSE_PROBLEM.NO_REPLACEMENT));
+            let given: { id: string; name: string } | undefined;
+            let lastWhy = '';
+            for (const cand of candidates) {
+              await c.query('SAVEPOINT bulk_try');
+              try {
+                await this.swap(c, occ, open, s.assignmentId, { horseId: cand.id }, user, now, true);
+                await c.query('RELEASE SAVEPOINT bulk_try');
+                given = cand;
+                break;
+              } catch (e) {
+                await c.query('ROLLBACK TO SAVEPOINT bulk_try');
+                await c.query('RELEASE SAVEPOINT bulk_try');
+                const why = this.whyNot(e);
+                if (why === undefined) throw e;
+                lastWhy = chosen ? why : `${cand.name}: ${why}`;
+              }
+            }
+            // With one named horse the answer is its own reason; with several tried, say which one the reason is about.
+            if (!given) throw new UnprocessableEntityException(problem(chosen ? lastWhy : `No fit horse could take this session. Last tried, ${lastWhy}`, HORSE_PROBLEM.NO_REPLACEMENT));
+            await c.query('RELEASE SAVEPOINT bulk_session');
+            replaced.push({ ...shown, horseId: given.id, horseName: given.name });
+          } catch (e) {
+            await c.query('ROLLBACK TO SAVEPOINT bulk_session');
+            await c.query('RELEASE SAVEPOINT bulk_session');
+            const why = this.whyNot(e);
+            if (why === undefined) throw e;
+            skipped.push({ ...shown, reason: why });
+          }
+        }
+        const result = {
+          horse: { id: old.id as string, name: old.name as string, status: old.status as string },
+          preview: b.preview, replaced, skipped, leftAlone: sessions.filter((x) => x.later).length, more,
+        };
+        // A preview has done all the work; undo it so nothing is kept.
+        if (b.preview) throw new PreviewDone(result);
+        return result;
+      });
+    } catch (e: unknown) {
+      if (e instanceof PreviewDone) return e.result;
+      throw this.dbError(e);
+    }
+  }
+
+  /** Horses that could take this session in place of another: fit, approved for its arena, nothing else at that time, the one with the fewest upcoming sessions first, so a run of replacements is shared out. */
+  private async candidatesFor(c: Tx, occ: Occurrence & { branchId: string }, notHorseId: string): Promise<{ id: string; name: string }[]> {
+    return (
+      await c.query(
+        `SELECT h.id, h.name FROM horses h JOIN horse_arenas ha ON ha.horse_id = h.id AND ha.arena_id = $3
+          WHERE h.branch_id = $1 AND h.status = $2 AND h.id <> $6
+            AND NOT EXISTS (SELECT 1 FROM horse_assignments a JOIN occurrences o ON o.id = a.occurrence_id WHERE a.horse_id = h.id AND o.status <> 'cancelled' AND a.during && tstzrange($4::timestamptz, $5::timestamptz))
+          ORDER BY (SELECT count(*) FROM horse_assignments a WHERE a.horse_id = h.id AND upper(a.during) > now()), h.name
+          LIMIT ${LIMITS.horseReplaceCandidates}`,
+        [occ.branchId, HORSE_STATUS.AVAILABLE, occ.arenaId, iso(occ.startsAt), iso(occ.endsAt), notHorseId],
+      )
+    ).rows as { id: string; name: string }[];
   }
 
   /** For each session: the horse the rider already has, and those still free for them. Booking gives the first. */
@@ -287,7 +415,11 @@ export class AssignmentsService {
       } else {
         riderLevels = (await c.query(`SELECT DISTINCT r.level FROM bookings bk JOIN riders r ON r.id = bk.rider_id WHERE bk.occurrence_id = $1 AND bk.status = ANY($2::booking_status[])`, [occ.id, LIVE])).rows.map((x) => x.level);
       }
-      const horses = (await c.query(`SELECT h.id, h.name FROM horses h WHERE h.branch_id = $1 AND h.status <> $2 ORDER BY h.name LIMIT $3`, [occ.branchId, HORSE_STATUS.RETIRED, LIMITS.horseSuggestionsMax])).rows;
+      // Horses approved for this session's arena come first, fit ones before the rest, so a club with more horses than the list holds never loses a suitable one.
+      const found = (await c.query(`SELECT h.id, h.name FROM horses h WHERE h.branch_id = $1 AND h.status <> ALL($2::horse_status[])
+                                   ORDER BY EXISTS (SELECT 1 FROM horse_arenas ha WHERE ha.horse_id = h.id AND ha.arena_id = $4) DESC, (h.status = 'available') DESC, h.name LIMIT $3`, [occ.branchId, HORSE_FINAL_STATUSES, LIMITS.horseSuggestionsMax + 1, occ.arenaId])).rows;
+      const truncated = found.length > LIMITS.horseSuggestionsMax;
+      const horses = found.slice(0, LIMITS.horseSuggestionsMax);
       const suitable: { id: string; name: string }[] = [];
       const unsuitable: { id: string; name: string; problems: Reason[] }[] = [];
       // For a named rider, a session horse that nobody is on yet may still be chosen.
@@ -299,7 +431,7 @@ export class AssignmentsService {
         if (reasons.length === 0) suitable.push({ id: h.id, name: h.name });
         else unsuitable.push({ id: h.id, name: h.name, problems: reasons });
       }
-      return { suitable, unsuitable };
+      return { suitable, unsuitable, truncated };
     });
   }
 }

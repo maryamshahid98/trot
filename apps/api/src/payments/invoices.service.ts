@@ -5,9 +5,9 @@ import { OWNS_RIDER } from '../common/audit.ts';
 import { parse } from '../common/validate.ts';
 import { ROLE, UUID_RE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
+import { isoTime } from '../common/schemas.ts';
 
 const uuid = z.string().regex(UUID_RE, 'must be an id');
-const isoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 const STATUSES = ['issued', 'paid', 'voided', 'credited'] as const;
 const IdParam = z.object({ id: uuid });
 const ListQuery = z.object({

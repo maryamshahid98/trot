@@ -39,7 +39,7 @@ export function EditSessionDialog({ occ, onClose, onDone }: { occ: Occurrence; o
     { name: 'startsAt', label: 'Starts', type: 'datetime', required: true, hint: ride ? 'The ride keeps its length.' : undefined },
     ...(ride ? [] : [{ name: 'endsAt', label: 'Ends', type: 'datetime', required: true } as const]),
     { name: 'capacity', label: 'Places', type: 'number', required: true, min: 1, hint: occ.booked ? `${occ.booked} booked. Booked riders are told about a new time, place or coach.` : undefined },
-    ...(ride ? [] : [{ name: 'price', label: 'Price (SAR, VAT included)', type: 'money', min: 0 } as const]),
+    ...(ride ? [] : [{ name: 'price', label: 'Price (AED, VAT included)', type: 'money', min: 0 } as const]),
     OVERRIDE,
   ];
   return (

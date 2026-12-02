@@ -1,6 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, BRANCH, ctx, makeAccount, makeArena, makeBranch, randomDay, startApp, stopApp, tokenFor } from './helpers.ts';
+import { api, BRANCH, ctx, makeAccount, makeArena, makeBranch, randomDay, startApp, stopApp, tokenFor, PAPERS_ON } from './helpers.ts';
 import { codes, DAY, HOUR, makeClass } from './booking-helpers.ts';
 import { auditActions, customer, post, staff } from './flow-helpers.ts';
 import type { Json } from './helpers.ts';
@@ -72,7 +72,7 @@ describe('branch rules (policy)', () => {
       {}, { nonsense: 1 }, { officeHoldMinutes: 0 }, { officeHoldMinutes: 99999 }, { officeHoldMinutes: 1.5 }, { officeHoldMinutes: '30' }, { requireWaiver: 'yes' },
       { horseSelection: 'random' }, { freeCancelHoursBefore: -1 }, { maxBookingsPerRiderPerDay: 0 },
     ]) assert.equal((await patch(`/branches/${branch}/policy`, manager.token, bad)).status, 400, JSON.stringify(bad));
-    assert.deepEqual(await policyOf(branch), {});
+    assert.deepEqual(await policyOf(branch), JSON.parse(PAPERS_ON), "a refused change saves nothing");
   });
 
   test('a weekly horse limit below the daily limit is refused', async () => {
@@ -81,7 +81,7 @@ describe('branch rules (policy)', () => {
     const res = await patch(`/branches/${branch}/policy`, manager.token, { horseMaxSessionsPerDay: 5, horseMaxSessionsPerWeek: 3 });
     assert.equal(res.status, 422);
     assert.ok(codes(res).includes('POLICY_INCONSISTENT'));
-    assert.deepEqual(await policyOf(branch), {});
+    assert.deepEqual(await policyOf(branch), JSON.parse(PAPERS_ON), "a refused change saves nothing");
   });
 
   test('only an owner may change the approval limit or the unpaid-confirmation rule', async () => {
@@ -108,10 +108,11 @@ describe('branch rules (policy)', () => {
 
   test('damaged saved data is ignored, so a rule can never switch off by accident', async () => {
     const branch = await makeBranch();
-    await ctx.admin.query(`UPDATE branches SET policy = $2::jsonb WHERE id = $1`, [branch, JSON.stringify({ officeHoldMinutes: 'abc', requireWaiver: 'no', horseMaxSessionsPerDay: -4, freeCancelHoursBefore: 48, bogus: 1 })]);
+    await ctx.admin.query(`UPDATE branches SET policy = $2::jsonb WHERE id = $1`, [branch, JSON.stringify({ officeHoldMinutes: 'abc', lateCancelConsumesClass: 'no', horseMaxSessionsPerDay: -4, freeCancelHoursBefore: 48, bogus: 1 })]);
     const res = await get(`/branches/${branch}/policy`, (await staff('manager', [branch])).token);
     assert.equal(res.body.policy.officeHoldMinutes, 10);
-    assert.equal(res.body.policy.requireWaiver, true);
+    assert.equal(res.body.policy.lateCancelConsumesClass, true, "a damaged value falls back to the default, here on");
+    assert.equal(res.body.policy.requireWaiver, false, "papers are not required by default");
     assert.equal(res.body.policy.horseMaxSessionsPerDay, 3);
     assert.equal(res.body.policy.freeCancelHoursBefore, 48);
     assert.ok(!('bogus' in res.body.policy));

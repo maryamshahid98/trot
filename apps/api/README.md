@@ -51,7 +51,7 @@ Run these from `apps/api`.
 | `POST /bookings/:id/payment` | Reception, manager, owner | Records payment at the desk for a pay-at-office booking: issues the receipt and confirms the booking. |
 | `POST /bookings/:id/confirm-unpaid` | Manager, owner | Confirms a booking before payment, with a reason that is kept on record. |
 | `GET /receipts`, `GET /receipts/mine`, `GET /receipts/:id` | Staff, or the customer for their own | Receipts with VAT. Receipts are never edited or deleted. |
-| `POST /receipts/:id/adjustments` | Reception (up to SAR 500), manager, owner | Refund, credit, write-off or correction, with a reason. Refunds can never total more than was paid. |
+| `POST /receipts/:id/adjustments` | Reception (up to AED 500), manager, owner | Refund, credit, write-off or correction, with a reason. Refunds can never total more than was paid. |
 | `POST /riders` | Customer, reception, manager, owner | Adds a rider. A customer adds themselves or a child they guard and it waits for approval. Staff-created riders are approved straight away. |
 | `GET /riders/mine` | Customer | The customer's own profile and their children. |
 | `GET /riders` | Reception, manager, owner | Search riders by name or status. No medical details in the list. |

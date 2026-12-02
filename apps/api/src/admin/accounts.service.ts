@@ -75,8 +75,8 @@ export class AccountsService {
     const q = parse(ListAccounts, query);
     if (q.branchId && !user.branchIds.includes(q.branchId)) throw new ForbiddenException('You do not work in that branch.');
     const branches = q.branchId ? [q.branchId] : user.branchIds;
-    const where = `${VISIBLE} AND ($2::account_role IS NULL OR a.role = $2) AND ($3::text IS NULL OR a.status = $3)
-        AND ($4::text IS NULL OR a.full_name ILIKE $4 ESCAPE '\\' OR a.email ILIKE $4 ESCAPE '\\' OR a.phone ILIKE $4 ESCAPE '\\')`;
+    const where = `${VISIBLE} ${q.staff === 'true' ? "AND a.role <> 'customer'" : ''} AND ($2::account_role IS NULL OR a.role = $2) AND ($3::text IS NULL OR a.status = $3)
+        AND ($4::text IS NULL OR unaccent(a.full_name) ILIKE unaccent($4) ESCAPE '\\' OR unaccent(a.email) ILIKE unaccent($4) ESCAPE '\\' OR unaccent(a.phone) ILIKE unaccent($4) ESCAPE '\\')`;
     const params = [branches, q.role ?? null, q.status ?? null, q.q ? likePattern(q.q) : null];
     const total = Number((await this.db.query(`SELECT count(*) AS n FROM accounts a WHERE ${where}`, params)).rows[0].n);
     const rows = (await this.db.query(`SELECT ${VIEW} FROM accounts a WHERE ${where} ORDER BY a.full_name NULLS LAST, a.id LIMIT $5 OFFSET $6`, [...params, q.limit, q.offset])).rows;
@@ -101,7 +101,7 @@ export class AccountsService {
                   coalesce((SELECT json_agg(json_build_object('id', r.id, 'fullName', r.full_name, 'level', r.level, 'status', r.status) ORDER BY r.full_name)
                               FROM riders r WHERE r.branch_id = $1 AND (r.account_id = a.id OR EXISTS (SELECT 1 FROM guardian_riders g WHERE g.rider_id = r.id AND g.guardian_account_id = a.id))), '[]') AS riders
              FROM accounts a JOIN account_branches ab ON ab.account_id = a.id AND ab.branch_id = $1
-            WHERE a.role = $2 AND a.status = $3 AND (a.full_name ILIKE $4 ESCAPE '\\' OR a.email ILIKE $4 ESCAPE '\\' OR a.phone ILIKE $4 ESCAPE '\\')
+            WHERE a.role = $2 AND a.status = $3 AND (unaccent(a.full_name) ILIKE unaccent($4) ESCAPE '\\' OR unaccent(a.email) ILIKE unaccent($4) ESCAPE '\\' OR unaccent(a.phone) ILIKE unaccent($4) ESCAPE '\\')
             ORDER BY a.full_name, a.id LIMIT 10`,
           [branchId, ROLE.CUSTOMER, ACCOUNT_STATUS.ACTIVE, likePattern(q.q)],
         )

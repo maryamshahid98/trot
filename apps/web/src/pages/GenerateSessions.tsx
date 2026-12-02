@@ -1,3 +1,5 @@
+import { DateField } from '../ui/DateField';
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { tr } from '../i18n';
@@ -103,16 +105,16 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
         {!saved && <>
           <div className="field">
             <label htmlFor="g-arena">{tr('Arena or route')} *</label>
-            <select id="g-arena" value={arenaId} onChange={(e) => { change(setArena)(e.target.value); setOff([]); }}>
+            <Select id="g-arena" value={arenaId} onChange={(e) => { change(setArena)(e.target.value); setOff([]); }}>
               <option value="">{tr('Choose…')}</option>
               {(arenas.data?.arenas ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
+            </Select>
             {arena && <span className="hint">{arena.supportedLevels.map(label).join(', ')} · {arena.opensAt ? `${arena.opensAt}–${arena.closesAt}` : tr('no timings')} · {tr('capacity')} {arena.maxCapacity} · {arena.coachName ?? tr('any coach')} · {arena.horseCount} {tr('horses')}</span>}
           </div>
           {arena && !arena.horseCount && <div className="error" role="alert">{tr('Choose the horses of this arena first, under Administration. Without horses nothing is created.')}</div>}
           {arena && !arena.opensAt && <div className="error" role="alert">{tr('Set the opening and closing times of this arena first, under Administration.')}</div>}
-          <div className="field"><label htmlFor="g-from">{tr('From date')} *</label><input id="g-from" type="date" min={todayLocal()} value={from} onChange={(e) => change(setFrom)(e.target.value)} /></div>
-          <div className="field"><label htmlFor="g-to">{tr('To date')} *</label><input id="g-to" type="date" min={from} value={to} onChange={(e) => change(setTo)(e.target.value)} /><span className="hint">{tr('At most 3 months (93 days) at a time.')}</span></div>
+          <div className="field"><label htmlFor="g-from">{tr('From date')} *</label><DateField id="g-from" type="date" min={todayLocal()} value={from} onChange={(e) => change(setFrom)(e.target.value)} /></div>
+          <div className="field"><label htmlFor="g-to">{tr('To date')} *</label><DateField id="g-to" type="date" min={from} value={to} onChange={(e) => change(setTo)(e.target.value)} /><span className="hint">{tr('At most 3 months (93 days) at a time.')}</span></div>
           <div className="field">
             <label>{tr('Days')} *</label>
             <div className="checks">
@@ -128,10 +130,10 @@ export function GenerateSessionsDialog({ onClose, onDone }: { onClose: () => voi
           {arena && !arena.coachId && (
             <div className="field">
               <label htmlFor="g-coach">{tr('Coach')} *</label>
-              <select id="g-coach" value={coachId} onChange={(e) => change(setCoach)(e.target.value)}>
+              <Select id="g-coach" value={coachId} onChange={(e) => change(setCoach)(e.target.value)}>
                 <option value="">{tr('Choose…')}</option>
                 {coaches.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              </Select>
             </div>
           )}
           {arena?.opensAt && (

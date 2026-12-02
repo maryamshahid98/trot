@@ -1,4 +1,6 @@
+import { Select } from '../ui/Select';
 import { useState } from 'react';
+import { LoginArt } from '../ui/LoginArt';
 import type { FormEvent } from 'react';
 import { post } from '../api/client';
 import { tr } from '../i18n';
@@ -41,6 +43,7 @@ export function SignUp({ options, onBack }: { options: SignInOptions | null; onB
   const ready = sent ? code.length === 6 && password.length >= 10 : !!fullName.trim() && isEmail(id) && (branches.length < 2 || !!branchId);
   return (
     <main className="login">
+      <LoginArt />
       <form className="card" onSubmit={go} noValidate>
         <Logo size={34} />
         <h1 className="title" style={{ fontSize: 26 }}>{tr('Create account')}</h1>
@@ -50,7 +53,7 @@ export function SignUp({ options, onBack }: { options: SignInOptions | null; onB
           <div className="field"><label htmlFor="sid">{tr('Email')}</label><input id="sid" type="email" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} /></div>
           {branches.length > 1 && (
             <div className="field"><label htmlFor="sbranch">{tr('Club branch')}</label>
-              <select id="sbranch" value={branchId} onChange={(e) => setBranch(e.target.value)}><option value="">{tr('Choose…')}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+              <Select id="sbranch" value={branchId} onChange={(e) => setBranch(e.target.value)}><option value="">{tr('Choose…')}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
             </div>
           )}
         </>}

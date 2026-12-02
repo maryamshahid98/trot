@@ -83,7 +83,7 @@ export class PackagesService {
       await this.rider(c, id, user, false);
       const rows = (
         await c.query(
-          `SELECT rp.id, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, pt.class_formats::text[] AS "classFormats", pt.ride_type_ids AS "rideTypeIds", pt.family,
+          `SELECT rp.id, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, pt.class_formats::text[] AS "classFormats", pt.ride_type_ids AS "rideTypeIds", pt.family, rp.rider_id AS "riderId", (SELECT o.full_name FROM riders o WHERE o.id = rp.rider_id) AS "boughtFor",
                   coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance
              FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
             WHERE rp.rider_id = $1 OR (pt.family AND EXISTS (SELECT 1 FROM guardian_riders a JOIN guardian_riders z ON z.guardian_account_id = a.guardian_account_id WHERE a.rider_id = rp.rider_id AND z.rider_id = $1))
@@ -102,7 +102,7 @@ export class PackagesService {
         await c.query(`SELECT rp.id FROM rider_packages rp JOIN riders r ON r.id = rp.rider_id WHERE rp.id = $1 AND ($2::boolean = false OR ${OWNS_RIDER('r', '$3')})`, [id, user.role === ROLE.CUSTOMER, user.id])
       ).rows[0];
       if (!pk) throw new NotFoundException('Package not found.');
-      const entries = (await c.query(`SELECT id, delta, reason, note, booking_id AS "bookingId", at FROM package_ledger WHERE rider_package_id = $1 ORDER BY at, id`, [id])).rows;
+      const entries = (await c.query(`SELECT l.id, l.delta, l.reason, l.note, l.booking_id AS "bookingId", l.at, (SELECT r.full_name FROM bookings b JOIN riders r ON r.id = b.rider_id WHERE b.id = l.booking_id) AS "riderName" FROM package_ledger l WHERE l.rider_package_id = $1 ORDER BY l.at, l.id`, [id])).rows;
       return { entries, balance: entries.reduce((s: number, e) => s + e.delta, 0) };
     });
   }

@@ -30,8 +30,8 @@ export function Dashboard() {
       <div className="page">
         {figures && (
           <Row>
-            <Stat label="Taken today" value={rev.data ? money(rev.data.netMinor, currency) : '—'} sub={rev.data ? `${rev.data.receipts} receipts` : undefined} hot />
-            <Stat label="Places filled" value={util.data ? pct(util.data.utilisation) : '—'} sub={util.data ? `${util.data.filled} of ${util.data.places} places` : undefined} />
+            <Stat label="Taken today" value={rev.data ? money(rev.data.netMinor, currency) : '—'} sub={rev.data ? `${rev.data.receipts} ${rev.data.receipts === 1 ? 'receipt' : 'receipts'}` : undefined} tone="indigo" />
+            <Stat label="Places filled" tone="coral" value={util.data ? pct(util.data.utilisation) : '—'} sub={util.data ? `${util.data.filled} of ${util.data.places} places` : undefined} />
             <Stat label="Classes and rides" value={String(live.length)} sub="not cancelled" />
             <Stat label="Owed by riders" value={unpaid.data ? money(unpaid.data.owedMinor, currency) : '—'} sub={unpaid.data ? `${unpaid.data.unpaid.length} let in without paying` : undefined} />
           </Row>

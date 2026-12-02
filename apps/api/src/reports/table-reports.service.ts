@@ -7,8 +7,8 @@ import { parse } from '../common/validate.ts';
 import { ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { isoTime } from '../common/schemas.ts';
 
-const isoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 const Query = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime });
 /** money: minor units, shown as an amount. when: an instant, shown on the branch's clock. */
 type Kind = 'text' | 'money' | 'when';

@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { fetchFile, post } from '../api/client';
 import { BOOKING_STATUS, PAY_WITH } from '../constants';
 import { useBranch } from '../lib/branch';
-import { fmtDate, fmtDateTime, fmtTime, money } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtDay, fmtTime, money } from '../lib/format';
 import { errorText, useQuery } from '../lib/useApi';
 import { RescheduleDialog, ScopeChoice } from '../pages/Reschedule';
-import { Badge, Btn, Card, Load, Modal, PageHead, Table, useAct, useToast } from '../ui/kit';
+import { Badge, Btn, Card, Load, Modal, More, PageHead, Table, useAct, useToast } from '../ui/kit';
+import { tr } from '../i18n';
 
 interface Booking { id: string; status: string; payWith: string; holdExpiresAt: string | null; riderName: string; title: string; startsAt: string; endsAt: string; seriesId: string | null; payAtSession: boolean; inReview: boolean; reviewNote: string | null; priceMinor: number; receiptNumber: string | null }
 interface Wait { id: string; status: string; offerExpiresAt: string | null; riderName: string; title: string; startsAt: string }
@@ -21,12 +22,12 @@ async function addToCalendar(bookingId?: string) {
 }
 
 interface Mine { id: string; fullName: string }
-interface Pack { id: string; name: string; balance: number; status: string; validUntil: string }
+interface Pack { id: string; riderId: string; family: boolean; name: string; balance: number; status: string; validUntil: string }
 
 function RiderPackages({ rider }: { rider: Mine }) {
   const q = useQuery<{ packages: Pack[] }>(`/riders/${rider.id}/packages`);
-  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active').map((p) => (
-    <div key={p.id}><b>{rider.fullName}</b> · {p.name}: <b>{p.balance}</b> left · valid until {fmtDate(p.validUntil)}</div>
+  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active' && (!p.family || p.riderId === rider.id)).map((p) => (
+    <div className="tile" key={p.id}><span className="tile-n">{p.balance}</span><span><b>{p.family ? tr('Family') : rider.fullName}</b><br /><span className="sub">{p.name}{p.family ? ` (${rider.fullName})` : ''} · {tr('valid until')} {fmtDate(p.validUntil)}</span></span></div>
   ))}</>;
 }
 
@@ -34,7 +35,7 @@ function RiderPackages({ rider }: { rider: Mine }) {
 function ClassesLeft() {
   const q = useQuery<{ riders: Mine[] }>('/riders/mine');
   if (!q.data?.riders.length) return null;
-  return <div className="note">{q.data.riders.map((r) => <RiderPackages key={r.id} rider={r} />)}</div>;
+  return <div className="tiles">{q.data.riders.map((r) => <RiderPackages key={r.id} rider={r} />)}</div>;
 }
 
 /** Cancelling asks which dates when the booking is a weekly one. */
@@ -90,9 +91,10 @@ export function MyBookings() {
       <PageHead title="My bookings" actions={<Btn onClick={() => void act(() => addToCalendar())}>Add all to calendar</Btn>} />
       <div className="page">
         {/* read again whenever a booking changes, so the number left is never stale */}
-        <ClassesLeft key={(q.data?.bookings ?? []).map((b) => b.id + b.status).join()} />
         <Load q={q}>{(d) => (
           <>
+            {(() => { const next = d.bookings.filter(upcoming).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0]; return next ? (<div className="hero"><span className="hero-l">{tr('Next lesson')} · {fmtDay(next.startsAt)}</span><span className="hero-t">{fmtTime(next.startsAt)}</span><span className="hero-s">{next.title} · {next.riderName}</span></div>) : null; })()}
+            <ClassesLeft key={d.bookings.map((b) => b.id + b.status).join()} />
             <Card title="Coming up">
               {owed(d.bookings.filter(upcoming)) > 0 && <p className="sub">Still to pay at the office: <b>{money(owed(d.bookings.filter(upcoming)), currency)}</b>. You can pay everything at once or each date as it comes.</p>}
               <Table rowKey={(b) => b.id} rows={d.bookings.filter(upcoming).reverse()} empty="No upcoming bookings." cols={[
@@ -101,8 +103,8 @@ export function MyBookings() {
                 { head: 'Payment', cell: paid },
                 { head: '', right: true, width: '1.8fr', cell: (b) => (
                   <span className="actions">
-                    <Btn small onClick={() => void act(() => addToCalendar(b.id))}>Add to calendar</Btn>
-                    {b.status !== BOOKING_STATUS.CHECKED_IN && Date.parse(b.startsAt) > openedAt && <>{!b.inReview && <Btn small onClick={() => setMove(b)}>Reschedule</Btn>}<Btn small kind="danger" onClick={() => setDrop(b)}>Cancel</Btn></>}
+                    {b.status !== BOOKING_STATUS.CHECKED_IN && Date.parse(b.startsAt) > openedAt && !b.inReview && <Btn small onClick={() => setMove(b)}>Reschedule</Btn>}
+                    <More items={[{ label: 'Add to calendar', onClick: () => void act(() => addToCalendar(b.id)) }, b.status !== BOOKING_STATUS.CHECKED_IN && Date.parse(b.startsAt) > openedAt && { label: 'Cancel', danger: true, onClick: () => setDrop(b) }]} />
                   </span>
                 ) },
               ]} />

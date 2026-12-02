@@ -1,8 +1,10 @@
+import { DateField } from '../ui/DateField';
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { useBranch } from '../lib/branch';
 import { dayEndIso, dayStartIso, fmtDate, fmtDateTime, label, money } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
-import { Badge, Btn, Card, Load, Modal, Table } from '../ui/kit';
+import { Badge, Btn, Card, Load, Pager, Modal, Table } from '../ui/kit';
 
 interface InvoiceRow {
   id: string; number: string; status: string; riderName: string; currency: string; grossMinor: number; vatMinor: number; vatPercent: number;
@@ -27,9 +29,9 @@ export function InvoicesTab() {
   return (
     <Card flex>
       <div className="filters">
-        <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
+        <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
           <option value="">Any status</option>{STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-        </select>
+        </Select>
         <input aria-label="Invoice number" placeholder="Number, for example I-30001" value={number} onChange={(e) => { setNumber(e.target.value); setOffset(0); }} />
       </div>
       <Load q={list}>{(d) => (
@@ -42,11 +44,7 @@ export function InvoicesTab() {
             { head: 'Status', cell: (i) => <Badge value={i.status} /> },
             { head: 'Issued', cell: (i) => fmtDate(i.issuedAt) },
           ]} />
-          <div className="actions" style={{ paddingTop: 12 }}>
-            <Btn small disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>‹ Previous</Btn>
-            <span className="sub">{d.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE, d.total)} of {d.total}</span>
-            <Btn small disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next ›</Btn>
-          </div>
+          <Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} />
         </>
       )}</Load>
       {open && <InvoiceDialog id={open} onClose={() => setOpen(null)} />}
@@ -111,8 +109,8 @@ export function AccountPanel({ riderId }: { riderId: string }) {
   return (
     <Card title="Account">
       <div className="filters">
-        <label className="sub">From <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="sub">To <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="sub">From <DateField type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="sub">To <DateField type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
       <Load q={q}>{(a) => (
         <div className="print-area">

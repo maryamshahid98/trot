@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { DOC_KINDS, LEVELS, LIMITS, RELATIONS, SETTABLE_RIDER_STATUSES, RIDER_STATUSES } from '../config/constants.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { isoTime } from '../common/schemas.ts';
 
 const plain = (max: number) => z.string().trim().min(1).max(max);
-const isoTime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time such as 2026-12-01T16:00:00+03:00');
 
 /** A real calendar date, not in the future, not absurdly old. */
 export const birthDate = z
@@ -16,7 +16,7 @@ export const birthDate = z
   .refine((s) => Date.parse(`${s}T00:00:00Z`) <= Date.now(), 'cannot be in the future')
   .refine((s) => Number(s.slice(0, 4)) >= LIMITS.earliestBirthYear, 'is too long ago');
 
-const phoneNumber = plain(40).refine((s) => /^\+?[0-9 ()-]+$/.test(s) && s.replace(/\D/g, '').length >= 3, 'must be a phone number, for example +966500000000');
+const phoneNumber = plain(40).refine((s) => /^\+?[0-9 ()-]+$/.test(s) && s.replace(/\D/g, '').length >= 3, 'must be a phone number, for example +971500000000');
 const emergencyContact = z.object({ name: plain(LIMITS.nameMax), phone: phoneNumber, relationship: plain(60).optional() }).strict();
 const notes = z.string().trim().max(LIMITS.notesMax);
 

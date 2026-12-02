@@ -1,14 +1,14 @@
 -- Demo data for local development only. Safe to run twice. Never run in production.
 INSERT INTO organisations (id, name) VALUES ('00000000-0000-0000-0000-000000000001', '[Your club name]') ON CONFLICT DO NOTHING;
-INSERT INTO branches (id, organisation_id, name) VALUES ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000001', 'Riyadh') ON CONFLICT DO NOTHING;
+INSERT INTO branches (id, organisation_id, name) VALUES ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000001', 'Ajman') ON CONFLICT DO NOTHING;
 
 INSERT INTO accounts (id, role, full_name, email, phone) VALUES
-  ('00000000-0000-0000-0000-0000000000a1', 'owner',    'Dev Owner', 'owner@example.test',   '+966500000001'),
-  ('00000000-0000-0000-0000-0000000000a2', 'coach',    'Faisal',    'faisal@example.test',  '+966500000002'),
-  ('00000000-0000-0000-0000-0000000000a3', 'coach',    'Hana',      'hana@example.test',    '+966500000003'),
-  ('00000000-0000-0000-0000-0000000000a4', 'customer', 'Reem',      'reem@example.test',    '+966500000004'),
-  ('00000000-0000-0000-0000-0000000000a5', 'manager',  'Maha',      'maha@example.test',    '+966500000005'),
-  ('00000000-0000-0000-0000-0000000000a6', 'reception','Sara',      'sara@example.test',    '+966500000006')
+  ('00000000-0000-0000-0000-0000000000a1', 'owner',    'Dev Owner', 'owner@example.test',   '+971500000001'),
+  ('00000000-0000-0000-0000-0000000000a2', 'coach',    'Faisal',    'faisal@example.test',  '+971500000002'),
+  ('00000000-0000-0000-0000-0000000000a3', 'coach',    'Hana',      'hana@example.test',    '+971500000003'),
+  ('00000000-0000-0000-0000-0000000000a4', 'customer', 'Reem',      'reem@example.test',    '+971500000004'),
+  ('00000000-0000-0000-0000-0000000000a5', 'manager',  'Maha',      'maha@example.test',    '+971500000005'),
+  ('00000000-0000-0000-0000-0000000000a6', 'reception','Sara',      'sara@example.test',    '+971500000006')
 ON CONFLICT DO NOTHING;
 INSERT INTO account_branches (account_id, branch_id)
   SELECT id, '00000000-0000-0000-0000-0000000000b1' FROM accounts ON CONFLICT DO NOTHING;
@@ -44,7 +44,7 @@ INSERT INTO horse_arenas VALUES
   ('00000000-0000-0000-0000-0000000000d3','00000000-0000-0000-0000-0000000000c5')
 ON CONFLICT DO NOTHING;
 
--- The BRD's example ride types (RIDE-001). Prices are in halalas and are made up; the club sets the real ones.
+-- The BRD's example ride types (RIDE-001). Prices are in fils and are made up; the club sets the real ones.
 INSERT INTO ride_types (id, branch_id, name, description, price_minor, duration_minutes, capacity, min_level, min_age_years, arena_id, horse_required) VALUES
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', 'Beach Ride',       'A guided ride along the beach.',          30000,  60, 6, 'beginner',     12,   '00000000-0000-0000-0000-0000000000c4', true),
   ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', 'Desert Ride',      'A guided ride on the desert trail.',      45000,  90, 6, 'intermediate', 14,   '00000000-0000-0000-0000-0000000000c5', true),

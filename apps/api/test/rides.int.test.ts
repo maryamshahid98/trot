@@ -269,7 +269,7 @@ describe('scheduling a ride', () => {
     assert.deepEqual([after.res.status, ...codes(after.res)], [422, 'OUTSIDE_ACTIVE_DATES']);
     assert.equal((await scheduleRide(await makeType({ from: ymd(day), to: ymd(day) }))).res.status, 201);
 
-    // Riyadh is 3 hours ahead of UTC, so 22:00 UTC on `day` is 01:00 the NEXT local day.
+    // Dubai is 4 hours ahead of UTC, so 22:00 UTC on `day` is 02:00 the NEXT local day.
     const lateOnLastDay = await scheduleRide(await makeType({ to: ymd(day) }), { hour: 22 });
     assert.deepEqual([lateOnLastDay.res.status, ...codes(lateOnLastDay.res)], [422, 'OUTSIDE_ACTIVE_DATES']);
     assert.equal((await scheduleRide(await makeType({ from: ymd(day + DAY) }), { hour: 22 })).res.status, 201);
@@ -392,7 +392,7 @@ describe('booking and paying for a ride', () => {
     const pay = await post(`/bookings/${b.body.id}/payment`, R.token, { method: 'cash', amountMinor: 11500 });
     assert.equal(pay.status, 201, pay.text);
     assert.equal(pay.body.status, 'confirmed');
-    assert.equal(pay.body.receipt.vatMinor, 1500);
+    assert.equal(pay.body.receipt.vatMinor, 548);
     assert.equal(await statusOf(b.body.id), 'confirmed');
   });
 
@@ -412,8 +412,8 @@ describe('booking and paying for a ride', () => {
     const t = await makeType({ minAge: 3 });
     const ride = await rideId(t);
     const guardian = await makeAccount({ role: 'customer' });
-    const child = await makeRider({ dob: '2034-06-01', name: 'Walk-in child' });
-    const sibling = await makeRider({ dob: '2033-02-01', name: 'Sibling' });
+    const child = await makeRider({ dob: '2022-06-01', name: 'Walk-in child' });
+    const sibling = await makeRider({ dob: '2022-02-01', name: 'Sibling' });
     for (const r of [child, sibling]) { await verifyDocs(r); await guard(guardian.id, r); }
     const pack = await makePackage(sibling, { balance: 5 });
 
@@ -432,7 +432,7 @@ describe('booking and paying for a ride', () => {
     const t = await makeType({ minLevel: 'advanced', minAge: 15 });
     const ride = await rideId(t);
     const guardian = await makeAccount({ role: 'customer' });
-    const child = await makeRider({ dob: '2034-06-01', level: 'beginner' }); // at most 14 on the day of any test ride
+    const child = await makeRider({ dob: '2022-06-01', level: 'beginner' }); // 4 to 11 on the day of any test ride
     await guard(guardian.id, child);
     const res = await book(R.token, ride, child);
     assert.equal(res.status, 422);
@@ -579,7 +579,7 @@ describe('the rides report', () => {
     const before = (await get(today, M.token)).body;
     assert.equal((await post(`/bookings/${b.body.id}/payment`, R.token, { method: 'cash', amountMinor: 11500 })).status, 201);
     const after = (await get(today, M.token)).body;
-    assert.deepEqual([after.receipts - before.receipts, after.grossMinor - before.grossMinor, after.vatMinor - before.vatMinor], [1, 11500, 1500]);
+    assert.deepEqual([after.receipts - before.receipts, after.grossMinor - before.grossMinor, after.vatMinor - before.vatMinor], [1, 11500, 548]);
     assert.equal(after.netMinor - before.netMinor, 11500);
   });
 

@@ -52,6 +52,8 @@ export const resetRateLimits = () => ctx.admin.query('DELETE FROM rate_limits WH
 
 export async function startApp() {
   ctx.admin = new pg.Pool({ connectionString: need('TEST_ADMIN_DATABASE_URL') });
+  // The club asks for no papers by default. Most tests are about the document rule, so the test branch switches it on.
+  await ctx.admin.query(`UPDATE branches SET policy = policy || $2::jsonb WHERE id = $1`, [BRANCH, PAPERS_ON]);
   ctx.app = await NestFactory.create(AppModule, { logger: false });
   configureApp(ctx.app);
   await ctx.app.listen(0);
@@ -81,8 +83,10 @@ export async function makeAccount(opts: { role: string; branchIds?: string[]; pa
   }
   return { id, email };
 }
+/** The booking rule that asks for a medical form and a signed waiver, which the club has switched off by default. */
+export const PAPERS_ON = JSON.stringify({ requireMedicalForm: true, requireWaiver: true });
 export async function makeBranch(): Promise<string> {
-  return (await ctx.admin.query(`INSERT INTO branches (organisation_id, name) VALUES ($1,$2) RETURNING id`, [ORG, `Test branch ${uniq()}`])).rows[0].id;
+  return (await ctx.admin.query(`INSERT INTO branches (organisation_id, name, policy) VALUES ($1,$2,$3::jsonb) RETURNING id`, [ORG, `Test branch ${uniq()}`, PAPERS_ON])).rows[0].id;
 }
 export async function makeArena(branchId = BRANCH): Promise<string> {
   return (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,$2,8) RETURNING id`, [branchId, `Test arena ${uniq()}`])).rows[0].id;
@@ -109,6 +113,6 @@ export async function tokenFor(account: { email: string }, password = PASSWORD):
   return r.body.accessToken;
 }
 
-/** A random day far in the future, so nothing else in the dev data is ever in the way. */
-export const randomDay = () => Date.UTC(2040, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000;
+/** A random day between a month and about 6.5 years ahead (the club cannot schedule beyond 10 years), so nothing else in the dev data is in the way. */
+export const randomDay = () => Math.floor(Date.now() / 86_400_000) * 86_400_000 + (30 + Math.floor(Math.random() * 2400)) * 86_400_000;
 export const at = (day: number, hours: number) => new Date(day + hours * 3_600_000).toISOString();

@@ -1,0 +1,317 @@
+/*
+ * The look of the app, taken from the design canvas: a calm cream page, a floating black menu, pill buttons and tabs,
+ * big serif headings (Fraunces), coloured tiles (indigo, coral, sand) and soft cards. It sits on top of theme.css, which
+ * keeps the structure (layout, tables, forms, phones); this file only changes how things look.
+ */
+:root, [data-theme='light'] {
+  --primary: #1F5C45; --on-primary: #FFFFFF; --alt: #E8DFCC; --link: #1F5C45;
+  --good-bg: #E1F0E6; --good-fg: #1F5C45; --warn-bg: #FBE4D8; --warn-fg: #8A2E14;
+  --radius-card: 28px; --radius-pill: 999px; --rail: #14241D;
+}
+[data-theme='dark'] {
+  --primary: #2A8260; --on-primary: #FFFFFF; --alt: #141C17; --link: #7FD1AA;
+  --good-bg: #16301F; --good-fg: #8FD9A8; --warn-bg: #3A1E12; --warn-fg: #F0A27C; --rail: #1E2B24;
+}
+
+/* ---------- the page: no bar across the top, a floating menu on the left ---------- */
+.shell { padding: 0 }
+.side { background: transparent; padding: 14px 0 14px 14px; width: 244px; --ink: inherit; color: var(--ink) }
+.brand { height: auto; padding: 8px 16px 18px; color: var(--ink); --ink: #1B1A17 }
+[data-theme='dark'] .brand { --ink: #F3EFE6 }
+.rail { background: var(--rail); border-radius: 32px; padding: 12px 10px; gap: 2px; color: #F3EFE6; --ink: #F3EFE6 }
+.rail-head { color: #F3EFE6; opacity: 0.45; padding: 16px 14px 4px }
+.rail-head:first-child { padding-top: 6px }
+.nav { border-radius: var(--radius-pill); height: 40px; padding: 0 14px; font-size: 14px; color: #B5B3AE }
+.nav.active, .nav.active:hover { background: #FFFFFF; color: #1B1A17 }
+.nav.active::before { display: none }
+.main { background: var(--bg) }
+.top { background: var(--bg); border-bottom: none; padding-block: 14px; gap: 10px; height: auto; min-height: 72px }
+.search { height: 44px; border-radius: var(--radius-pill); background: var(--card); border: none; padding-inline: 18px; max-width: none }
+.chip { height: 44px; border-radius: var(--radius-pill); background: var(--card); border: none; padding-inline: 18px }
+.round { width: 44px; padding: 0 }
+[data-theme='light'] button.chip { border: none }
+.content { padding-top: 6px }
+
+/* ---------- headings ---------- */
+.title { font-family: var(--display); font-weight: 800; font-size: 34px; line-height: 1.1; letter-spacing: -0.5px; padding-inline-end: 4px }
+.head-text .sub { font-size: 14px; margin-top: 4px }
+.head { padding-bottom: 8px }
+
+/* ---------- buttons: pills; the one main action is coral ---------- */
+.btn2 { border-radius: var(--radius-pill); border: none; background: var(--card); height: 40px; padding: 0 18px }
+[data-theme='light'] .btn2:not(.primary):not(.danger), [data-theme='light'] button.chip { background: #FFFFFF; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--line) inset }
+.btn2.small { height: 32px; padding: 0 14px; border-radius: var(--radius-pill) }
+.btn2.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: -0.2px }
+.head .btn2.primary, .card-head .btn2.primary { height: 48px; padding: 0 24px }
+.btn2.danger { border: 1px solid var(--danger); background: transparent }
+.tr .btn2.primary { background: var(--card); color: var(--ink); font-family: inherit; font-weight: 600; letter-spacing: 0; box-shadow: 0 0 0 1px var(--line) inset }
+.btn { border-radius: var(--radius-pill); background: var(--primary); color: var(--on-primary); font-family: var(--display); font-weight: 700; font-size: 14px; height: 48px }
+[data-theme='light'] .btn, [data-theme='light'] .btn:not(:disabled):hover { background: var(--primary); color: var(--on-primary); border: none }
+.btn:disabled { opacity: 0.45 }
+
+/* ---------- tabs are pills ---------- */
+.tabs { border-bottom: none; gap: 8px; padding-bottom: 4px }
+.tab { height: 38px; padding: 0 18px; margin: 0; border: none; border-radius: var(--radius-pill); background: var(--card); color: var(--ink); font-weight: 600 }
+.tab.on { background: var(--rail); color: #FFFFFF; border: none }
+[data-theme='dark'] .tab.on { background: #F3EFE6; color: #1B1A17 }
+
+/* ---------- cards and tiles ---------- */
+.card { border: none; border-radius: var(--radius-card); padding: 24px; box-shadow: none }
+.stat { border: none; border-radius: var(--radius-card); padding: 22px 24px; gap: 6px }
+.stat.hot, .stat.coral { background: var(--accent); color: var(--accent-fg) }
+.stat.indigo { background: var(--primary); color: var(--on-primary) }
+.stat.indigo .stat-v, .stat.indigo .stat-l, .stat.indigo .stat-s { color: var(--on-primary) }
+.stat-l { font-size: 13px; font-weight: 600 }
+.stat-v { font-family: var(--display); font-weight: 800; font-size: clamp(20px, 1.8vw, 28px); letter-spacing: -0.5px; line-height: 1.2 }
+.card-title { font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: -0.3px }
+.modal { border-radius: 28px }
+.empty { border-radius: 20px }
+.note { border-radius: 16px }
+
+/* ---------- tables: light, with a hairline between rows ---------- */
+.tr.th > span { background: transparent; color: var(--muted); border-bottom: 1px solid var(--line) }
+.tr > span { border-bottom: 1px solid var(--line) }
+.tr.click:hover > span, .table > .tr:not(.th):hover > span { background: transparent }
+.tr.click:hover > span:first-child, .table > .tr:not(.th):hover > span:first-child { border-radius: 14px 0 0 14px }
+.avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: inline-grid; place-items: center; font-weight: 700; font-size: 13px; margin-inline-end: 4px }
+.who { display: inline-flex; align-items: center; gap: 10px; min-width: 0 }
+
+/* ---------- badges: soft pills ---------- */
+.badge { border-radius: var(--radius-pill); height: 24px; padding: 0 10px }
+.badge.good { background: var(--good-bg); color: var(--good-fg) }
+.badge.warn { background: var(--warn-bg); color: var(--warn-fg) }
+.badge.bad { background: #FFD1C7; color: #8A1C10 }
+[data-theme='dark'] .badge.bad { background: #4A1B12; color: #FFB4AA }
+.badge.neutral { background: var(--alt); color: var(--ink) }
+
+/* ---------- fields: pills ---------- */
+.field input, .field select, .filters input, .filters select { border-radius: var(--radius-pill); padding-inline: 18px }
+.field textarea { border-radius: 20px; padding: 12px 18px }
+.field input, .field select { background: var(--card); border: 1px solid var(--line) }
+.filters input, .filters select { background: var(--card); border: 1px solid var(--line) }
+.field input:focus, .field select:focus, .field textarea:focus, .filters input:focus, .filters select:focus { outline: 2px solid var(--primary); outline-offset: 1px }
+.search:focus-within { outline: 2px solid var(--primary) }
+.field label { color: var(--muted) }
+.x { border-radius: 50% }
+a, .link-btn { color: var(--link) }
+
+/* ---------- the pager ---------- */
+.pager { border-radius: 0 0 var(--radius-card) var(--radius-card); margin-inline: -24px; margin-bottom: -24px; padding-inline: 24px }
+.pg { border-radius: var(--radius-pill) }
+.pg.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary) }
+
+/* ---------- the week: coloured tiles ---------- */
+.day { border: none; border-radius: var(--radius-card); padding: 12px }
+.day.today { box-shadow: inset 0 0 0 2px var(--accent) }
+.ev { border: none; border-radius: 20px; padding: 10px 12px; background: var(--alt); color: var(--ink) }
+.ev-group { background: var(--primary); color: var(--on-primary) }
+.ev.ride { background: var(--accent); color: var(--accent-fg) }
+.ev.draft { outline: 2px dashed var(--field-line); outline-offset: -3px }
+.ev.cancelled { opacity: 0.5 }
+.ev-free { background: rgba(255, 255, 255, 0.85); color: #14532D }
+.ev-free.full { background: rgba(17, 17, 20, 0.18); color: inherit }
+[data-theme='dark'] .ev-free { background: rgba(255, 255, 255, 0.85); color: #14532D }
+[data-theme='dark'] .ev:not(.ev-group):not(.ride) { color: var(--ink) }
+.ev-meta { opacity: 0.85 }
+
+/* ---------- the customer's tiles ---------- */
+.tile { border: none; border-radius: var(--radius-card); padding: 18px 20px }
+.tile-n { color: var(--ink) }
+.hero { background: var(--primary); color: var(--on-primary); border-radius: var(--radius-card); padding: 24px 28px; display: flex; flex-direction: column; gap: 6px; position: relative; overflow: hidden }
+.hero::after { content: ''; position: absolute; inset-inline-end: -40px; top: -40px; width: 180px; height: 180px; border-radius: 50%; background: rgba(255, 255, 255, 0.12) }
+.hero-l { font-size: 13px; font-weight: 600; opacity: 0.85 }
+.hero-t { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 6vw, 44px); letter-spacing: -1.5px; line-height: 1.1 }
+.hero-s { font-size: 15px; font-weight: 600 }
+.hello { font-family: var(--display); font-weight: 800; font-size: clamp(26px, 5vw, 38px); letter-spacing: -1px; line-height: 1.1; margin: 0 }
+
+/* ---------- sign-in: what the app does on the left, the form on the right ---------- */
+.login { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); place-items: stretch; padding: 0; background: var(--bg) }
+.login > .card { align-self: center; justify-self: center; width: min(400px, calc(100% - 48px)); background: transparent; box-shadow: none; padding: 32px 0; gap: 16px }
+.login .card .title { font-size: 32px }
+.login .card .sub { margin-top: -8px }
+.login .field input { height: 52px }
+.login .card .btn { height: 54px; width: 100% }
+.login-top { position: absolute; top: 20px; inset-inline-end: 28px; display: flex; gap: 8px; z-index: 2 }
+.pw { position: relative }
+.pw input { width: 100%; padding-inline-end: 52px }
+.pw-eye { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: none; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center }
+.pw-eye:hover { background: var(--field) }
+.signup { background: var(--alt); border-radius: 20px; padding: 14px 16px; margin: 4px 0 0 }
+.login-art { background: var(--primary); color: #FFFFFF; position: relative; overflow: hidden; padding: 40px 56px; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; min-height: 100vh }
+.login-art::before { content: ''; position: absolute; width: 560px; height: 560px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); inset-inline-end: -200px; top: -200px }
+.login-art > * { position: relative; z-index: 1 }
+.login-art .logo-word { color: #FFFFFF }
+.art-body { display: flex; flex-direction: column; gap: 22px }
+.login-art h2 { margin: 0; font-family: var(--display); font-weight: 800; font-size: clamp(30px, 3.2vw, 46px); letter-spacing: -1px; line-height: 1.1; max-width: 520px }
+.art-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: 16px; font-weight: 500 }
+.art-points li { display: flex; align-items: center; gap: 12px }
+.art-tick { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: inline-grid; place-items: center; flex: none }
+.art-preview { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px; max-width: 520px }
+.art-card { grid-row: span 2; background: #FFFFFF; color: #1B1A17; border-radius: 24px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px }
+.art-card-h { font-family: var(--display); font-weight: 700; font-size: 14px }
+.art-row { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 8px; font-size: 13px; border-top: 1px solid #E8DFCC; padding-top: 10px }
+.art-pill { font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #E8DFCC }
+.art-pill.ok { background: #E1F0E6; color: #1F5C45 }
+.art-tile { border-radius: 24px; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 600 }
+.art-tile b { font-family: var(--display); font-weight: 800; font-size: 28px; letter-spacing: -1px }
+.art-tile.coral { background: var(--accent); color: var(--accent-fg) }
+.art-tile.sand { background: #E8DFCC; color: #1B1A17 }
+@media (max-width: 900px) { .login { grid-template-columns: 1fr } .login-art { display: none } .login > .card { padding: 24px 0 } .login-top { inset-inline-end: 16px } }
+@media (max-height: 760px) and (min-width: 901px) { .art-preview { display: none } }
+
+@media (min-width: 901px) { .login > .card > .logo { display: none } }
+/* ---------- phones: the menu drawer needs its own background again ---------- */
+@media (max-width: 900px) {
+  .side { background: var(--bg); padding: 14px; width: min(300px, 88vw) }
+  .title { font-size: 28px }
+  .pager { margin-inline: -16px; margin-bottom: -16px; padding-inline: 16px }
+}
+
+/* Screens that are not very tall: the menu is tighter so all of it shows. */
+@media (max-height: 940px) and (min-width: 901px) {
+  .nav { height: 34px }
+  .rail { padding: 8px 10px }
+  .rail-head { padding: 9px 14px 2px }
+  .rail-head:first-child { padding-top: 4px }
+  .brand { padding-bottom: 8px }
+}
+
+/* ---------- the schedule: hours down the side, days (or arenas, or coaches) across ---------- */
+.sched-card { background: var(--card); border-radius: var(--radius-card); padding: 20px 22px }
+.sched-wrap { overflow-x: auto }
+.sched { display: grid; gap: 8px; align-items: stretch; min-width: fit-content }
+.sched-h { text-align: center; font-size: 13px; font-weight: 600; color: var(--muted); padding: 2px 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.sched-h.today { color: var(--accent) }
+.sched-t { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 8px }
+.slot { background: var(--field); border-radius: 20px; min-height: 88px; display: flex; flex-direction: column; gap: 6px }
+.slot.has { background: transparent }
+.slot .ev { flex: 1 }
+
+/* ---------- the one list ---------- */
+.tr > span { min-height: 60px; padding-block: 8px }
+.tr.th > span { min-height: 40px }
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere }
+.dash { color: var(--muted); opacity: 0.6 }
+.tr > span.end { gap: 8px; flex-wrap: nowrap }
+.tr > span .actions { flex-wrap: nowrap; justify-content: flex-end }
+
+/* In dark mode the quiet buttons keep a thin outline, so they still read as buttons. */
+[data-theme='dark'] .btn2:not(.primary):not(.danger), [data-theme='dark'] button.chip { box-shadow: 0 0 0 1px var(--line) inset }
+
+/* ---------- lists, the designer's way: the name in bold, everything else quiet, a small menu at the end ---------- */
+.tr:not(.th) > span:not(:first-child) { color: var(--muted) }
+.tr:not(.th) > span .badge, .tr:not(.th) > span .btn2, .tr:not(.th) > span b { color: inherit }
+.tr:not(.th) > span:not(:first-child) .badge.good { color: var(--good-fg) }
+.tr:not(.th) > span:not(:first-child) .badge.warn { color: var(--warn-fg) }
+.tr:not(.th) > span:not(:first-child) .badge.bad { color: #8A1C10 }
+[data-theme='dark'] .tr:not(.th) > span:not(:first-child) .badge.bad { color: #FFB4AA }
+.more-dots { list-style: none; width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 800; letter-spacing: 1px; color: var(--muted); cursor: pointer; user-select: none }
+.more-dots::-webkit-details-marker { display: none }
+.more-dots:hover, .more[open] > .more-dots { background: var(--field); color: var(--ink) }
+.tab-n { margin-inline-start: 8px; font-size: 12px; font-weight: 700; opacity: 0.65 }
+.tab.on .tab-n { opacity: 0.85 }
+
+/* A row with its own menu does not also need the arrow. */
+.tr.click > span:last-child:has(.more)::after { display: none }
+
+/* Packages as price tiles. */
+.plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px }
+.plan { text-align: start; border: none; border-radius: var(--radius-card); background: var(--card); color: var(--ink); padding: 20px 22px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; font: inherit }
+.plan:hover { box-shadow: 0 0 0 2px var(--line) inset }
+.plan.best { background: var(--accent); color: var(--accent-fg) }
+.plan-n { font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: -0.3px }
+.plan-s { font-size: 13px; opacity: 0.8 }
+.plan-p { font-family: var(--display); font-weight: 800; font-size: 28px; letter-spacing: -0.8px; margin-top: 10px }
+
+/* ---------- the booking rules: sections, each rule a sentence with its value at the end ---------- */
+.rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; align-items: start }
+.rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.rule-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line) }
+.rule-list li:first-child { border-top: none }
+.rule-t { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.rule-t .sub { font-size: 12px }
+.rule-v { font-family: var(--display); font-weight: 700; font-size: 18px; white-space: nowrap }
+.rule-v small { font-family: Inter, sans-serif; font-size: 12px; font-weight: 500; color: var(--muted) }
+.rule-card .card-head { align-items: flex-start; margin-bottom: 8px }
+
+/* ---------- the club ---------- */
+.club-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap }
+.club-head .avatar { width: 56px; height: 56px; font-size: 22px }
+.club-logo { width: 56px; height: 56px; border-radius: 16px; object-fit: contain; background: var(--field) }
+.club-name { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px }
+.club-title { margin: 0; font-family: var(--display); font-weight: 800; font-size: 26px; letter-spacing: -0.5px }
+.club-v { font-weight: 500; text-align: end }
+.club-head label.btn2 { display: inline-flex; align-items: center; cursor: pointer }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+
+/* A second, smaller row of pills under the main ones. */
+.subtabs { margin-top: -4px }
+.subtabs .tab { height: 32px; padding: 0 14px; font-size: 13px; background: transparent; box-shadow: 0 0 0 1px var(--line) inset }
+.subtabs .tab.on { background: var(--primary); color: var(--on-primary); box-shadow: none }
+
+/* ---------- the dropdown ---------- */
+.sel-btn { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 44px; padding: 0 12px 0 18px; border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; text-align: start; cursor: pointer }
+.sel-btn:hover:not(:disabled) { border-color: var(--field-line) }
+.sel-btn[aria-expanded='true'] { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent }
+.sel-btn:disabled { opacity: 0.55; cursor: default }
+.sel-btn.ph .sel-v { color: var(--muted) }
+.sel-btn svg { flex: none; opacity: 0.6; transition: transform 0.15s }
+.sel-btn[aria-expanded='true'] svg { transform: rotate(180deg) }
+.sel-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.sel-btn.chip { width: auto; border: none; font-weight: 600; font-size: 13px; padding-inline: 18px 12px }
+.filters .sel-btn { width: auto; min-width: 200px; height: var(--h) }
+.tr .sel-btn { height: 36px; font-size: 13px }
+.sel-list { position: fixed; z-index: 120; margin: 0; padding: 6px; list-style: none; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.2); overflow-y: auto; overscroll-behavior: contain }
+.sel-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 0 14px; border-radius: 12px; cursor: pointer; font-size: 14px }
+.sel-opt.hot { background: var(--field) }
+.sel-opt[aria-selected='true'] { font-weight: 700; color: var(--primary) }
+.sel-opt[aria-disabled='true'] { opacity: 0.4; cursor: default }
+.sel-opt.ph { color: var(--muted) }
+
+/* ---------- the date and time picker ---------- */
+.dt-btn { gap: 12px }
+.dp { position: fixed; z-index: 120; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.2); padding: 16px; overflow-y: auto; overscroll-behavior: contain }
+.dp-body { display: flex; gap: 16px; align-items: flex-start }
+.dp-cal { width: 300px }
+.dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px }
+.dp-title { border: none; background: transparent; font-family: var(--display); font-weight: 700; font-size: 16px; color: var(--ink); padding: 6px 12px; border-radius: 999px; cursor: pointer }
+.dp-title:hover, .dp-nav:hover { background: var(--field) }
+.dp-nav { width: 36px; height: 36px; border: none; border-radius: 50%; background: transparent; color: var(--ink); display: grid; place-items: center; cursor: pointer }
+.dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px }
+.dp-wd span { text-align: center; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 6px 0 }
+.dp-day { height: 38px; border: none; border-radius: 50%; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer }
+.dp-day:hover:not(:disabled) { background: var(--field) }
+.dp-day.out { color: var(--muted); opacity: 0.5 }
+.dp-day.today { box-shadow: 0 0 0 1.5px var(--accent) inset }
+.dp-day.sel, .dp-day.sel:hover { background: var(--primary); color: var(--on-primary); font-weight: 700; opacity: 1 }
+.dp-day:disabled { opacity: 0.25; cursor: default }
+.dp-cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding-top: 6px }
+.dp-cell { height: 48px; border: none; border-radius: 14px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer }
+.dp-cell:hover { background: var(--field) }
+.dp-cell.sel { background: var(--primary); color: var(--on-primary); font-weight: 700 }
+.dp-time { display: flex; gap: 8px }
+.dp-col { display: flex; flex-direction: column; gap: 2px; max-height: 290px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none }
+.dp-col::-webkit-scrollbar { display: none }
+.dp-t { width: 52px; height: 36px; flex: none; border: none; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer }
+.dp-t:hover { background: var(--field) }
+.dp-t.on { background: var(--primary); color: var(--on-primary); font-weight: 700 }
+.dp-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
+@media (max-width: 520px) { .dp-body { flex-direction: column } .dp-cal { width: 100%; min-width: 280px } .dp-time { align-self: stretch } }
+
+.sel-list, .dp { scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+.sel-list::-webkit-scrollbar { width: 8px }
+.sel-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px }
+
+/* ---------- a rider at a glance ---------- */
+.rider-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px }
+.rider-head .avatar { width: 52px; height: 52px; font-size: 20px }
+.rider-who { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1; min-width: 160px }
+.rider-who .sub { font-size: 14px }
+.rules.tight { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)) }
+.modal .rules.tight .card, .modal .row + .rules { margin-top: 0 }
+.modal .rule-card { background: var(--field); border-radius: 22px; padding: 18px 20px }
+.modal .stat { box-shadow: none }
+
+.modal .stat:not(.indigo):not(.coral) { background: var(--field) }
+.modal .row { margin-bottom: 14px }
+.modal .subtabs { margin-top: 0 }

@@ -33,7 +33,7 @@ export class AccountsController {
 export class OrganisationController {
   constructor(@Inject(BranchesService) private readonly branches: BranchesService) {}
   @Get() @Roles(...STAFF) get(@CurrentUser() u: AuthUser) { return this.branches.organisation(u); }
-  @Patch() @Roles(ROLE.OWNER) update(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.branches.updateOrganisation(b, u); }
+  @Patch() @Roles(...MANAGERS) update(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.branches.updateOrganisation(b, u); }
 }
 
 @Controller('branches')

@@ -20,7 +20,7 @@ const fields = (levelHint: string): FieldDef[] => [
   { name: 'minLevel', label: 'Level', type: 'select', options: opts(LEVELS), required: true, hint: levelHint },
   { name: 'durationMinutes', label: 'Length (minutes)', type: 'number', required: true, min: 5 },
   { name: 'capacity', label: 'Places', type: 'number', min: 1, hint: 'Empty uses the usual number for the format: private 1, semi-private 2, group 6.' },
-  { name: 'price', label: 'Price (SAR, VAT included)', type: 'money', required: true, hint: '0 means free.' },
+  { name: 'price', label: 'Price (AED, VAT included)', type: 'money', required: true, hint: '0 means free.' },
   { name: 'active', label: 'Active (can be scheduled)', type: 'checkbox' },
   { name: 'more', label: 'More options', type: 'checkbox' },
   { name: 'cancelHours', label: 'Free cancellation (hours before)', type: 'number', min: 0, showIf: more, hint: 'Empty uses the club rule.' },
@@ -41,7 +41,7 @@ export function ClassTypesTab({ manager }: { manager: boolean }) {
   const done = () => { setEdit(null); q.reload(); };
   return (
     <Card flex title="Class catalogue" actions={manager ? <Btn kind="primary" onClick={() => setEdit('new')}>New class type</Btn> : undefined}>
-      <Load q={q}>{(d) => <Table rowKey={(t) => t.id} rows={d.classTypes} empty="No class types yet." cols={[
+      <Load q={q}>{(d) => <Table rowKey={(t) => t.id} rows={d.classTypes} empty="No class types yet. Add group, semi-private and private classes for each level." cols={[
         { head: 'Name', cell: (t) => <b>{t.name}</b>, width: '1.4fr' }, { head: 'Format', cell: (t) => label(t.format) }, { head: 'Minutes', cell: (t) => t.durationMinutes, width: '0.6fr' },
         { head: 'Places', cell: (t) => t.capacity, width: '0.6fr' }, { head: 'Level', cell: (t) => label(t.minLevel) }, { head: 'Price', cell: (t) => money(t.priceMinor, currency) },
         { head: 'Status', cell: (t) => <Badge value={t.active ? 'active' : 'inactive'} /> },
@@ -70,7 +70,7 @@ export function RatesDialog({ ride, manager, onClose, onChanged }: { ride: RideT
         { head: '', right: true, cell: (r) => (manager ? <Btn small kind="danger" onClick={() => void api('DELETE', `/ride-types/${ride.id}/rates/${r.id}`).then(refresh)}>Remove</Btn> : null) },
       ]} />
       {adding && <FormDialog title="Add dated rate" onClose={() => setAdding(false)} onDone={() => { setAdding(false); void refresh(); }} initial={{ fromDate: todayLocal(), price: fromMinor(ride.priceMinor), durationMinutes: String(ride.durationMinutes) }}
-        fields={[{ name: 'fromDate', label: 'From', type: 'date', required: true }, { name: 'price', label: 'Price (SAR)', type: 'money', required: true }, { name: 'durationMinutes', label: 'Length (minutes)', type: 'number', required: true, min: 5 }]}
+        fields={[{ name: 'fromDate', label: 'From', type: 'date', required: true }, { name: 'price', label: 'Price (AED)', type: 'money', required: true }, { name: 'durationMinutes', label: 'Length (minutes)', type: 'number', required: true, min: 5 }]}
         onSubmit={(v) => post(`/ride-types/${ride.id}/rates`, { fromDate: v.fromDate, priceMinor: toMinor(String(v.price)), durationMinutes: Number(v.durationMinutes) })} />}
     </Modal>
   );

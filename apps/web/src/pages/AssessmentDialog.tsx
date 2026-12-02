@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { post, api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -70,9 +71,9 @@ export function AssessmentDialog({ id, onClose, onChanged }: { id: string; onClo
           <Card title="Recommendation">
             {editable ? (
               <div className="field">
-                <select aria-label="Recommendation" value={recommendation} onChange={(e) => setDraft({ ...draft, recommendation: e.target.value })}>
+                <Select aria-label="Recommendation" value={recommendation} onChange={(e) => setDraft({ ...draft, recommendation: e.target.value })}>
                   {RECOMMENDATIONS.filter((r) => r.value !== 'promote' || d.fromLevel !== LEVELS[LEVELS.length - 1]).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                </select>
+                </Select>
               </div>
             ) : <p>{RECOMMENDATIONS.find((r) => r.value === d.recommendation)?.label}</p>}
           </Card>
@@ -91,10 +92,10 @@ export function AssessmentDialog({ id, onClose, onChanged }: { id: string; onClo
                         <span role="cell" data-label="Skill"><b>{sk.name}</b>{sk.description && <span className="sub"> {sk.description}</span>}</span>
                         <span role="cell" data-label="Rating">
                           {editable ? (
-                            <select aria-label={`Rating for ${sk.name}`} value={value} onChange={(e) => setDraft({ ...draft, ratings: { ...draft.ratings, [sk.id]: Number(e.target.value) } })}>
+                            <Select aria-label={`Rating for ${sk.name}`} value={value} onChange={(e) => setDraft({ ...draft, ratings: { ...draft.ratings, [sk.id]: Number(e.target.value) } })}>
                               <option value="" disabled>Not rated</option>
                               {SCALE.map((l, i) => <option key={l} value={i + 1}>{i + 1} · {l}</option>)}
-                            </select>
+                            </Select>
                           ) : r ? <span><Badge value={r.rating >= PASS ? 'passed' : 'below'} /> {r.rating} · {SCALE[r.rating - 1]}</span> : <span className="sub">Not rated</span>}
                         </span>
                       </div>

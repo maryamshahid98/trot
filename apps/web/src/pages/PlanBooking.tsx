@@ -1,3 +1,5 @@
+import { DateField } from '../ui/DateField';
+import { Select } from '../ui/Select';
 import { horseLine, useRiderHorses } from '../lib/riderHorses';
 import { useState } from 'react';
 import { get, post } from '../api/client';
@@ -171,36 +173,36 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
                   <input type="checkbox" checked={times[i] !== undefined} onChange={() => { setTimes((t) => { const next = { ...t }; if (next[i] === undefined) next[i] = DEFAULT_TIME; else delete next[i]; return next; }); reset(); }} />
                   {tr(name)}
                 </label>
-                {times[i] !== undefined && <input type="time" aria-label={`${name} time`} value={times[i]} onChange={(e) => { setTimes((t) => ({ ...t, [i]: e.target.value })); reset(); }} />}
+                {times[i] !== undefined && <DateField type="time" aria-label={`${name} time`} value={times[i]} onChange={(e) => { setTimes((t) => ({ ...t, [i]: e.target.value })); reset(); }} />}
               </div>
             ))}
           </div>
-          <div className="field"><label htmlFor="p-start">{tr('Start from')}</label><input id="p-start" type="date" min={todayLocal()} value={start} onChange={(e) => { setStart(e.target.value); reset(); }} /></div>
+          <div className="field"><label htmlFor="p-start">{tr('Start from')}</label><DateField id="p-start" type="date" min={todayLocal()} value={start} onChange={(e) => { setStart(e.target.value); reset(); }} /></div>
           <div className="field"><label htmlFor="p-count">{tr('Number of sessions')}</label><input id="p-count" type="number" min={1} max={pkg.balance} value={count} onChange={(e) => { setCount(e.target.value); reset(); }} /></div>
           <div className="field">
             <label htmlFor="p-type">{tr('If there is no class at that time, create this')}</label>
-            <select id="p-type" value={typeId} onChange={(e) => { setType(e.target.value); setArena(''); }}>
+            <Select id="p-type" value={typeId} onChange={(e) => { setType(e.target.value); setArena(''); }}>
               <option value="">{tr('Do not create new classes')}</option>
               {types.map((t) => <option key={t.id} value={t.id}>{t.name} · {label(t.level)}</option>)}
-            </select>
+            </Select>
             <span className="hint">{tr('A new class is as long as its type says and gets a free horse of the arena.')}</span>
           </div>
           {type && (
             <div className="field">
               <label htmlFor="p-arena">{tr('In which arena or route')}</label>
-              <select id="p-arena" value={arenaId} onChange={(e) => setArena(e.target.value)}>
+              <Select id="p-arena" value={arenaId} onChange={(e) => setArena(e.target.value)}>
                 <option value="">{tr('Choose…')}</option>
                 {placesFor.map((a) => <option key={a.id} value={a.id}>{a.name}{a.opensAt ? ` · ${a.opensAt}–${a.closesAt}` : ''}</option>)}
-              </select>
+              </Select>
             </div>
           )}
           {arena && !arena.coachId && (
             <div className="field">
               <label htmlFor="p-coach">{tr('Coach')}</label>
-              <select id="p-coach" value={coachId} onChange={(e) => setCoach(e.target.value)}>
+              <Select id="p-coach" value={coachId} onChange={(e) => setCoach(e.target.value)}>
                 <option value="">{tr('Choose…')}</option>
                 {coaches.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              </Select>
             </div>
           )}
 
@@ -212,12 +214,12 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
                   <div className="note" key={row.date}>
                     <b>{tr(WEEKDAYS[weekdayOf(row.date)]!)} {fmtDate(dayStartIso(row.date))} · {row.time}</b>
                     {!row.exact && <span className="sub"> {tr(row.full ? 'The class at this time is full.' : 'No class at this time.')}</span>}
-                    <select aria-label={`Choice for ${row.date}`} value={picks[i]} onChange={(e) => setChoices((c) => ({ ...c, [row.date]: e.target.value }))}>
+                    <Select aria-label={`Choice for ${row.date}`} value={picks[i]} onChange={(e) => setChoices((c) => ({ ...c, [row.date]: e.target.value }))}>
                       {row.exact && <option value={row.exact.id}>{row.time} · {row.exact.title} · {row.exact.arenaName} · {places(free(row.exact))} {tr('free')}</option>}
                       {row.canCreate && <option value={CREATE}>{tr('Create a new class at')} {row.time}</option>}
                       {row.others.map((o) => <option key={o.id} value={o.id}>{tr('Instead')}: {localTime(o.startsAt)} · {o.title} · {o.arenaName}</option>)}
                       <option value={SKIP}>{tr('Skip this date, take a later week')}</option>
-                    </select>
+                    </Select>
                     <span className="sub">{tr('Horse')}: {picks[i] === CREATE ? tr('a free horse is chosen when you confirm') : picks[i] === SKIP ? '—' : horseLine(horses[picks[i]!])}</span>
                   </div>
                 ))}

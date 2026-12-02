@@ -1,3 +1,4 @@
+import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { post } from '../api/client';
 import { BOOKING_STATUS, PAY_WITH } from '../constants';
@@ -72,26 +73,26 @@ export function BookDialog({ occ, rider, onClose, onDone }: { occ: Occurrence; r
           <>
             <div className="field">
               <label htmlFor="bk-pay">{tr('Payment')}</label>
-              <select id="bk-pay" value={pay} onChange={(e) => { setPay(e.target.value); setDays(null); }}>
+              <Select id="bk-pay" value={pay} onChange={(e) => { setPay(e.target.value); setDays(null); }}>
                 <option value={PAY_WITH.OFFICE}>{tr('Pay at the office')}</option>
                 {usable.map((p) => <option key={p.id} value={p.id}>{`${tr('Package')}: ${p.name} (${p.balance})`}</option>)}
-              </select>
+              </Select>
             </div>
             {pay === PAY_WITH.OFFICE && occ.priceMinor > 0 && (
               <div className="field">
                 <label htmlFor="bk-when">{tr('When will you pay?')}</label>
-                <select id="bk-when" value={payAtSession ? 'each' : 'now'} onChange={(e) => setPayAtSession(e.target.value === 'each')}>
+                <Select id="bk-when" value={payAtSession ? 'each' : 'now'} onChange={(e) => setPayAtSession(e.target.value === 'each')}>
                   <option value="now">{tr('Everything now, at the office')}</option>
                   <option value="each">{tr('At each session, when it starts')}</option>
-                </select>
+                </Select>
                 <span className="hint">{`${money(occ.priceMinor)} ${tr('for each date')}${weeks > 1 ? `, ${money(occ.priceMinor * (days ? chosen.length : weeks))} ${tr('in total')}` : ''}`}</span>
               </div>
             )}
             <div className="field">
               <label htmlFor="bk-weeks">{tr('Repeat every week')}</label>
-              <select id="bk-weeks" value={weeks} onChange={(e) => { setWeeks(Number(e.target.value)); setDays(null); }}>
+              <Select id="bk-weeks" value={weeks} onChange={(e) => { setWeeks(Number(e.target.value)); setDays(null); }}>
                 {WEEKS.map((n) => <option key={n} value={n}>{n === 1 ? tr('Just this date') : `${n} ${tr('weeks')}`}</option>)}
-              </select>
+              </Select>
             </div>
             {days?.map((d) => {
               const can = !!d.occurrenceId && (d.state === 'available' || d.state === 'full');

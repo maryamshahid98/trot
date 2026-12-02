@@ -1,4 +1,6 @@
+import { Select } from '../ui/Select';
 import { useEffect, useState } from 'react';
+import { LoginArt } from '../ui/LoginArt';
 import type { FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -12,8 +14,13 @@ import type { SignInOptions } from './SignUp';
 import { useQuery } from '../lib/useApi';
 import { GoogleButton } from '../ui/GoogleButton';
 import { Logo } from '../ui/Logo';
+import { Icon } from '../ui/Icon';
+import { toggleTheme } from '../ui/theme';
 
 const TOO_MANY = 429;
+const SUN = 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5';
+const EYE = 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+const EYE_OFF = 'M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.7M6.6 6.8C3.8 8.6 2 12 2 12s4 7 10 7c1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2';
 
 export function Login() {
   const { user, signIn, signInWithGoogle, signInWithCode } = useAuth();
@@ -27,6 +34,7 @@ export function Login() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hasPhoto, setHasPhoto] = useState(false);
@@ -93,6 +101,7 @@ export function Login() {
   if (mfaToken) {
     return (
       <main className={`login${hasPhoto ? ' has-photo' : ''}`}>
+      <LoginArt />
         <form className="card" onSubmit={submitCode} noValidate>
           <Logo size={34} />
           <h1 className="title" style={{ fontSize: 26 }}>{t.login.codeTitle}</h1>
@@ -113,9 +122,11 @@ export function Login() {
 
   return (
     <main className={`login${hasPhoto ? ' has-photo' : ''}`}>
+      <LoginArt />
+      <div className="login-top"><LanguageButton /><button type="button" className="chip round" aria-label={t.shell.theme} onClick={toggleTheme}><Icon d={SUN} size={20} /></button></div>
       <form className="card" onSubmit={submit} noValidate>
         <Logo size={34} />
-        <h1 className="title" style={{ fontSize: 26 }}>{t.login.title}</h1>
+        <h1 className="title">{tr('Welcome back')}</h1>
         <span className="sub">{t.login.subtitle}</span>
         <div className="field">
           <label htmlFor="identifier">{t.login.identifier}</label>
@@ -126,7 +137,10 @@ export function Login() {
             <label htmlFor="password">{t.login.password}</label>
             <button type="button" className="link-btn" onClick={() => { setForgot(true); setNotice(null); }}>{tr('Forgot password?')}</button>
           </div>
-          <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <div className="pw">
+            <input id="password" type={showPw ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <button type="button" className="pw-eye" aria-label={tr(showPw ? 'Hide password' : 'Show password')} aria-pressed={showPw} onClick={() => setShowPw(!showPw)}><Icon d={showPw ? EYE_OFF : EYE} size={20} /></button>
+          </div>
         </div>
         {error && <div className="error" role="alert">{error}</div>}
         {notice && <div className="note" role="status">{notice}</div>}
@@ -134,10 +148,10 @@ export function Login() {
         {needsBranch && (
           <div className="field">
             <label htmlFor="gbranch">{tr('Welcome. Which branch will you ride at?')}</label>
-            <select id="gbranch" value="" onChange={(e) => e.target.value && void google(needsBranch, e.target.value)}>
+            <Select id="gbranch" value="" onChange={(e) => e.target.value && void google(needsBranch, e.target.value)}>
               <option value="">{tr('Choose…')}</option>
               {options.data?.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </Select>
           </div>
         )}
         {options.data?.googleClientId && (
@@ -151,7 +165,6 @@ export function Login() {
             ? <>{tr('New rider or parent?')} <button type="button" className="link-btn" onClick={() => { setSigningUp(true); setNotice(null); }}>{tr('Create an account')}</button></>
             : <>{tr('Rider or parent?')} <button type="button" className="link-btn" onClick={() => { setWelcome(true); setForgot(true); setNotice(null); }}>{tr('First time here?')}</button></>}
         </p>
-        <LanguageButton />
       </form>
     </main>
   );
