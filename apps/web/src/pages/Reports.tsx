@@ -15,14 +15,14 @@ interface Rides { rides: number; cancelledRides: number; places: number; booked:
 const REPORT_NAMES: Record<string, string> = {
   revenue: 'Revenue', receivables: 'Sales and receivables', 'package-liability': 'Package liability', reconciliation: 'Reconciliation',
   attendance: 'Attendance', 'walk-ins': 'Walk-ins', progression: 'Rider progress',
-  utilisation: 'Occupancy', 'class-occupancy': 'Class occupancy', rides: 'Rides', daily: 'Daily operations',
+  utilisation: 'Occupancy', 'class-occupancy': 'Ride occupancy', rides: 'Rides', daily: 'Daily operations',
   instructors: 'Instructors', 'horse-welfare': 'Horse welfare', incidents: 'Incidents',
 };
 /** The reports, in the groups a club thinks in. */
 const GROUPS: { id: string; label: string; reports: string[] }[] = [
   { id: 'money', label: 'Money', reports: ['revenue', 'receivables', 'package-liability', 'reconciliation'] },
   { id: 'riders', label: 'Riders', reports: ['attendance', 'walk-ins', 'progression'] },
-  { id: 'classes', label: 'Classes', reports: ['utilisation', 'class-occupancy', 'rides', 'daily'] },
+  { id: 'classes', label: 'Rides', reports: ['utilisation', 'class-occupancy', 'rides', 'daily'] },
   { id: 'people', label: 'People and horses', reports: ['instructors', 'horse-welfare'] },
   { id: 'incidents', label: 'Incidents', reports: ['incidents'] },
 ];
@@ -47,8 +47,8 @@ export function Reports() {
       const d = rev.data;
       return [['Taken', 'Refunds', 'Net', 'VAT included', 'Receipts'], [major(d.grossMinor), major(d.refundsMinor), major(d.netMinor), major(d.vatMinor), d.receipts], [], ['Day', 'Amount'], ...d.byDay.map((r) => [r.day, major(r.amountMinor)])];
     }
-    if (tab === 'attendance' && att.data) return [['Coach', 'Classes', 'Came', 'No-shows'], ...att.data.perCoach.map((r) => [r.coachName, r.classes, r.attended, r.noShows])];
-    if (tab === 'utilisation' && util.data) return [['Arena', 'Classes', 'Places', 'Filled', 'Rate'], ...util.data.byArena.map((r) => [r.arenaName, r.classes, r.places, r.filled, pct(r.utilisation)])];
+    if (tab === 'attendance' && att.data) return [['Coach', 'Rides', 'Came', 'No-shows'], ...att.data.perCoach.map((r) => [r.coachName, r.classes, r.attended, r.noShows])];
+    if (tab === 'utilisation' && util.data) return [['Arena', 'Rides', 'Places', 'Filled', 'Rate'], ...util.data.byArena.map((r) => [r.arenaName, r.classes, r.places, r.filled, pct(r.utilisation)])];
     if (tab === 'rides' && rides.data) return [['Ride', 'Rides', 'Places', 'Booked', 'Rate', 'No-shows', 'Net'], ...rides.data.byType.map((r) => [r.name, r.rides, r.places, r.booked, pct(r.utilisation), r.noShows, major(r.netMinor)])];
     return [];
   };
@@ -69,12 +69,12 @@ export function Reports() {
           <Card title="By day"><Table rowKey={(r) => r.day} rows={d.byDay} empty="Nothing taken." cols={[{ head: 'Day', cell: (r) => r.day }, { head: 'Amount', cell: (r) => m(r.amountMinor) }]} /></Card>
         </>}</Load>}
         {tab === 'attendance' && <Load q={att}>{(d) => <>
-          <Row><Stat label="Classes finished" value={String(d.classes)} /><Stat label="Came" value={String(d.attended)} /><Stat label="No-shows" value={String(d.noShows)} /><Stat label="Attendance" value={pct(d.attendanceRate)} hot /></Row>
-          <Card title="By coach"><Table rowKey={(r) => r.coachId} rows={d.perCoach} empty="No finished classes." cols={[{ head: 'Coach', cell: (r) => <b>{r.coachName}</b> }, { head: 'Classes', cell: (r) => r.classes }, { head: 'Came', cell: (r) => r.attended }, { head: 'No-shows', cell: (r) => r.noShows }]} /></Card>
+          <Row><Stat label="Rides finished" value={String(d.classes)} /><Stat label="Came" value={String(d.attended)} /><Stat label="No-shows" value={String(d.noShows)} /><Stat label="Attendance" value={pct(d.attendanceRate)} hot /></Row>
+          <Card title="By coach"><Table rowKey={(r) => r.coachId} rows={d.perCoach} empty="No finished rides." cols={[{ head: 'Coach', cell: (r) => <b>{r.coachName}</b> }, { head: 'Rides', cell: (r) => r.classes }, { head: 'Came', cell: (r) => r.attended }, { head: 'No-shows', cell: (r) => r.noShows }]} /></Card>
         </>}</Load>}
         {tab === 'utilisation' && <Load q={util}>{(d) => <>
-          <Row><Stat label="Classes and rides" value={String(d.classes)} /><Stat label="Places" value={String(d.places)} /><Stat label="Filled" value={String(d.filled)} /><Stat label="Places filled" value={pct(d.utilisation)} hot /></Row>
-          <Card title="By arena"><Table rowKey={(r) => r.arenaId} rows={d.byArena} empty="Nothing scheduled." cols={[{ head: 'Arena', cell: (r) => <b>{r.arenaName}</b> }, { head: 'Classes', cell: (r) => r.classes }, { head: 'Places', cell: (r) => r.places }, { head: 'Filled', cell: (r) => r.filled }, { head: 'Rate', cell: (r) => pct(r.utilisation) }]} /></Card>
+          <Row><Stat label="Rides" value={String(d.classes)} /><Stat label="Places" value={String(d.places)} /><Stat label="Filled" value={String(d.filled)} /><Stat label="Places filled" value={pct(d.utilisation)} hot /></Row>
+          <Card title="By arena"><Table rowKey={(r) => r.arenaId} rows={d.byArena} empty="Nothing scheduled." cols={[{ head: 'Arena', cell: (r) => <b>{r.arenaName}</b> }, { head: 'Rides', cell: (r) => r.classes }, { head: 'Places', cell: (r) => r.places }, { head: 'Filled', cell: (r) => r.filled }, { head: 'Rate', cell: (r) => pct(r.utilisation) }]} /></Card>
         </>}</Load>}
         {tab === 'rides' && <Load q={rides}>{(d) => <>
           <Row><Stat label="Rides" value={String(d.rides)} sub={`${d.cancelledRides} cancelled`} /><Stat label="Booked" value={String(d.booked)} sub={`of ${d.places} places`} /><Stat label="No-shows" value={String(d.noShows)} /><Stat label="Net takings" value={m(d.netMinor)} hot /></Row>

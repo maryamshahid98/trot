@@ -8,6 +8,8 @@ import { LIMITS } from '../config/constants.ts';
  * and the same request would then mean a different hour on a different server.
  */
 const WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/i;
+/** A whole day (2026-12-01) or a moment with its time zone. */
+export const isoDayOrTime = z.string().refine((s) => (/^\d{4}-\d{2}-\d{2}$/.test(s) || WITH_ZONE.test(s)) && !Number.isNaN(Date.parse(s)), 'must be a date such as 2026-12-01, or a date-time with its time zone');
 export const isoTime = z.string().refine((s) => WITH_ZONE.test(s) && !Number.isNaN(Date.parse(s)), 'must be a date-time with its time zone, such as 2026-12-01T16:00:00+04:00');
 
 // ---------- passwords ----------

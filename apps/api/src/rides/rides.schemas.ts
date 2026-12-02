@@ -9,8 +9,9 @@ const fields = {
   name: z.string().trim().min(1).max(LIMITS.rideTypeNameMax),
   description: z.string().trim().max(LIMITS.rideDescriptionMax).nullable(),
   priceMinor: z.number().int().min(0).max(LIMITS.priceMaxMinor),
+  /** A discount off the price, in whole per cent. It is taken off when a ride is scheduled; rides already scheduled keep their price. */
+  discountPercent: z.number().int().min(0).max(100),
   durationMinutes: z.number().int().min(LIMITS.rideDurationMinMinutes).max(LIMITS.rideDurationMaxMinutes),
-  capacity: z.number().int().min(1).max(LIMITS.arenaCapacityMax),
   minLevel: z.enum(LEVELS),
   minAgeYears: z.number().int().min(0).max(LIMITS.rideMinAgeMax).nullable(),
   activeFrom: isoDay.nullable(),
@@ -26,7 +27,6 @@ const fields = {
   /** Every ride needs a horse. Older clients may still send true; false is refused. */
   horseRequired: z.literal(true, { error: 'every ride needs a horse' }),
 };
-export const AddRate = z.object({ fromDate: isoDay, priceMinor: fields.priceMinor, durationMinutes: fields.durationMinutes });
 
 export const IdParam = z.object({ id: uuid });
 export const ListRideTypes = z.object({ branchId: uuid.optional(), includeInactive: z.enum(['true', 'false']).default('true') });
@@ -38,8 +38,8 @@ export const CreateRideType = z.object({
   name: fields.name,
   description: fields.description.optional(),
   priceMinor: fields.priceMinor,
+  discountPercent: fields.discountPercent.optional(),
   durationMinutes: fields.durationMinutes,
-  capacity: fields.capacity,
   minLevel: fields.minLevel.default(LEVELS[0]),
   minAgeYears: fields.minAgeYears.optional(),
   activeFrom: fields.activeFrom.optional(),

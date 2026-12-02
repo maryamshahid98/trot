@@ -25,7 +25,7 @@ export function HorseLevels() {
   const [edit, setEdit] = useState<HorseLevel | null>(null);
   return (
     <Card flex title="Limits for each level of horse">
-      <p className="sub" style={{ marginTop: 0 }}>Set these once. Every horse of a level takes its limits, unless the horse has a different limit of its own.</p>
+      <p className="sub" style={{ marginTop: 0 }}>Set these once. Every horse of a level takes its limits, unless the horse has a different limit of its own. A horse with several levels takes the strictest limit of them.</p>
       <Load q={q}>{(d) => <Table rowKey={(l) => l.level} rows={d.levels} empty="No levels." cols={[
         { head: 'Horse level', cell: (l) => <b>{label(l.level)}</b> }, { head: 'May carry', cell: (l) => l.riderLevels.map(label).join(', '), width: '1.6fr' },
         ...LIMITS.map(([key, head]) => ({ head, cell: (l: HorseLevel) => l[key] ?? (key.startsWith('maxSessions') ? 'Club rule' : 'No limit') })),

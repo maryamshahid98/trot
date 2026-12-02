@@ -45,7 +45,16 @@ export const UpdatePolicy = z
 export const ListArenas = z.object({ branchId: uuid.optional() });
 const words = z.string().trim().max(200).nullable().optional();
 const metres = z.number().positive().max(1000).nullable().optional();
-const arenaDetails = { kind: words, surface: words, activities: words, lengthM: metres, widthM: metres, sharedUse: z.boolean().optional(), opensAt: clock.nullable().optional(), closesAt: clock.nullable().optional(), coachId: uuid.nullable().optional(), horseIds: z.array(uuid).max(LIMITS.arenaCapacityMax).optional() };
+/** The parts of the day an arena is open, the same every day: [{ from: '08:00', to: '11:00' }, { from: '17:00', to: '20:00' }]. Empty means no limit. Slots may not overlap or touch (join them into one). */
+const hours = z
+  .array(z.object({ from: clock, to: clock }))
+  .max(LIMITS.arenaSlotsMax, `at most ${LIMITS.arenaSlotsMax} opening slots`)
+  .superRefine((slots, ctx) => {
+    slots.forEach((x, i) => { if (x.from >= x.to) ctx.addIssue({ code: 'custom', path: [i, 'to'], message: 'must be after the opening time' }); });
+    const sorted = [...slots].sort((a, b) => a.from.localeCompare(b.from));
+    sorted.forEach((x, i) => { if (i > 0 && x.from <= sorted[i - 1]!.to) ctx.addIssue({ code: 'custom', path: [], message: 'Opening slots must not overlap or touch. Join them into one.' }); });
+  });
+const arenaDetails = { kind: words, surface: words, activities: words, lengthM: metres, widthM: metres, sharedUse: z.boolean().optional(), hours: hours.optional(), coachIds: z.array(uuid).max(LIMITS.arenaCoachesMax).refine((a) => new Set(a).size === a.length, 'must not repeat a coach').optional() };
 const supportedLevels = z.array(z.enum(LEVELS)).min(1, 'choose at least one level').max(LEVELS.length);
 export const CreateArena = z.object({ ...arenaDetails, branchId: uuid.optional(), name: z.string().trim().min(1).max(LIMITS.arenaNameMax), maxCapacity: z.number().int().min(1).max(LIMITS.arenaCapacityMax), supportedLevels: supportedLevels.optional() });
 export const UpdateArena = z

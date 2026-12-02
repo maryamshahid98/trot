@@ -6,18 +6,16 @@ import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import { epochMs } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
-import { ACCOUNT_STATUS, ADMIN_PROBLEM, AUDIT, ENTITY, HORSE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, ROLE } from '../config/constants.ts';
-import { pgErrorCode } from '../common/errors.ts';
+import { ACCOUNT_STATUS, ADMIN_PROBLEM, AUDIT, ENTITY, LIMITS, OCCURRENCE_STATUS, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { ClosureParams, CreateArena, CreateClosure, IdParam, ListArenas, UpdateArena } from './branches.schemas.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
 const iso = (ms: number) => new Date(ms).toISOString();
 const COLS = `a.id, a.name, a.max_capacity AS "maxCapacity", a.supported_levels::text[] AS "supportedLevels", a.kind, a.surface, a.activities, a.length_m::float AS "lengthM", a.width_m::float AS "widthM", a.shared_use AS "sharedUse",
-  to_char(a.opens_at, 'HH24:MI') AS "opensAt", to_char(a.closes_at, 'HH24:MI') AS "closesAt",
-  a.coach_id AS "coachId", (SELECT s.full_name FROM accounts s WHERE s.id = a.coach_id) AS "coachName",
-  (SELECT count(*)::int FROM horse_arenas ha JOIN horses h ON h.id = ha.horse_id WHERE ha.arena_id = a.id AND h.status = 'available') AS "horseCount"`;
-const DETAILS: Record<string, string> = { kind: 'kind', surface: 'surface', activities: 'activities', lengthM: 'length_m', widthM: 'width_m', sharedUse: 'shared_use', opensAt: 'opens_at', closesAt: 'closes_at', coachId: 'coach_id' };
+  coalesce((SELECT json_agg(json_build_object('from', to_char(h.opens_at, 'HH24:MI'), 'to', to_char(h.closes_at, 'HH24:MI')) ORDER BY h.opens_at) FROM arena_hours h WHERE h.arena_id = a.id), '[]'::json) AS hours,
+  coalesce((SELECT json_agg(json_build_object('id', s.id, 'name', s.full_name) ORDER BY s.full_name) FROM arena_coaches ac JOIN accounts s ON s.id = ac.coach_id WHERE ac.arena_id = a.id), '[]'::json) AS coaches`;
+const DETAILS: Record<string, string> = { kind: 'kind', surface: 'surface', activities: 'activities', lengthM: 'length_m', widthM: 'width_m', sharedUse: 'shared_use' };
 
 @Injectable()
 export class ArenasService {
@@ -40,38 +38,29 @@ export class ArenasService {
   private async saveDetails(c: Tx, id: string, b: Record<string, unknown>) {
     const keys = Object.keys(DETAILS).filter((k) => b[k] !== undefined);
     if (!keys.length) return;
-    if (b.coachId) {
-      const coach = await c.query(
-        `SELECT 1 FROM accounts s JOIN account_branches ab ON ab.account_id = s.id JOIN arenas a ON a.branch_id = ab.branch_id
-          WHERE a.id = $1 AND s.id = $2 AND s.role = $3 AND s.status = $4`,
-        [id, b.coachId, ROLE.COACH, ACCOUNT_STATUS.ACTIVE],
-      );
-      if (!coach.rowCount) throw new BadRequestException({ message: 'Choose a coach who works in this branch.', problems: [{ field: 'coachId', message: 'is not a coach of this branch' }] });
-    }
-    try {
-      await c.query(`UPDATE arenas SET ${keys.map((k, i) => `${DETAILS[k]} = $${i + 2}`).join(', ')} WHERE id = $1`, [id, ...keys.map((k) => b[k])]);
-    } catch (e: unknown) {
-      if (pgErrorCode(e) === PG_ERROR.CHECK_VIOLATION) throw new BadRequestException({ message: 'Give both an opening and a later closing time, or neither.', problems: [{ field: 'closesAt', message: 'must be after the opening time' }] });
-      throw e;
-    }
+    await c.query(`UPDATE arenas SET ${keys.map((k, i) => `${DETAILS[k]} = $${i + 2}`).join(', ')} WHERE id = $1`, [id, ...keys.map((k) => b[k])]);
   }
 
-  /**
-   * The horses that work in this arena. Only fit horses can be chosen: as many as the arena holds (or all the fit ones, if
-   * there are fewer), or none yet. A horse that is unfit for now keeps its place here and comes back when it is fit.
-   */
-  private async saveHorses(c: Tx, arenaId: string, horseIds: string[]) {
-    const a = (await c.query(`SELECT branch_id AS "branchId", max_capacity AS "maxCapacity" FROM arenas WHERE id = $1`, [arenaId])).rows[0];
-    const ids = [...new Set(horseIds)];
-    const fit = (await c.query(`SELECT id FROM horses WHERE branch_id = $1 AND status = $2`, [a.branchId, HORSE_STATUS.AVAILABLE])).rows.map((r) => r.id as string);
-    if (ids.some((id) => !fit.includes(id))) throw new BadRequestException({ message: 'Only horses that are available can be chosen.', problems: [{ field: 'horseIds', message: 'a horse is not available' }] });
-    const needed = Math.min(a.maxCapacity as number, fit.length);
-    if (ids.length && ids.length !== needed) {
-      const message = `Choose ${needed} horses${needed < a.maxCapacity ? ', all that are available' : ', the arena capacity'}. You chose ${ids.length}.`;
-      throw new BadRequestException({ message, problems: [{ field: 'horseIds', message }] });
+  /** Replaces the coaches of the arena. Each must be an active coach of the arena's own branch. Empty means any coach. */
+  private async saveCoaches(c: Tx, arenaId: string, coachIds: string[]) {
+    if (coachIds.length) {
+      const found = (
+        await c.query(
+          `SELECT count(DISTINCT s.id)::int AS n FROM accounts s JOIN account_branches ab ON ab.account_id = s.id JOIN arenas a ON a.branch_id = ab.branch_id
+            WHERE a.id = $1 AND s.id = ANY($2::uuid[]) AND s.role = $3 AND s.status = $4`,
+          [arenaId, coachIds, ROLE.COACH, ACCOUNT_STATUS.ACTIVE],
+        )
+      ).rows[0].n as number;
+      if (found !== coachIds.length) throw new BadRequestException({ message: 'Choose coaches who work in this branch.', problems: [{ field: 'coachIds', message: 'must all be coaches of this branch' }] });
     }
-    await c.query(`DELETE FROM horse_arenas WHERE arena_id = $1 AND horse_id = ANY($2::uuid[])`, [arenaId, fit]);
-    for (const horseId of ids) await c.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horseId, arenaId]);
+    await c.query(`DELETE FROM arena_coaches WHERE arena_id = $1 AND NOT (coach_id = ANY($2::uuid[]))`, [arenaId, coachIds]);
+    await c.query(`INSERT INTO arena_coaches (arena_id, coach_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING`, [arenaId, coachIds]);
+  }
+
+  /** Replaces the parts of the day the arena is open. Empty means no limit. The schema has already checked the slots. */
+  private async saveHours(c: Tx, arenaId: string, slots: { from: string; to: string }[]) {
+    await c.query(`DELETE FROM arena_hours WHERE arena_id = $1`, [arenaId]);
+    for (const x of slots) await c.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,$2::time,$3::time)`, [arenaId, x.from, x.to]);
   }
 
   async list(query: unknown, user: AuthUser) {
@@ -89,8 +78,9 @@ export class ArenasService {
       if (await this.nameTaken(c, branchId, b.name)) throw new ConflictException(problem('An arena with that name already exists in this branch.', ADMIN_PROBLEM.NAME_TAKEN));
       const id: string = (await c.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,$2,$3) RETURNING id`, [branchId, b.name, b.maxCapacity])).rows[0].id;
       await this.saveDetails(c, id, b);
+      if (b.coachIds !== undefined) await this.saveCoaches(c, id, b.coachIds);
       if (b.supportedLevels) await c.query(`UPDATE arenas SET supported_levels = $2::level[] WHERE id = $1`, [id, b.supportedLevels]);
-      if (b.horseIds) await this.saveHorses(c, id, b.horseIds);
+      if (b.hours) await this.saveHours(c, id, b.hours);
       await writeAudit(c, user, branchId, AUDIT.ARENA_CREATE, ENTITY.ARENA, id, { name: b.name, maxCapacity: b.maxCapacity });
       return { id };
     });
@@ -117,7 +107,8 @@ export class ArenasService {
       }
       await c.query(`UPDATE arenas SET name = coalesce($2, name), max_capacity = coalesce($3, max_capacity), supported_levels = coalesce($4::level[], supported_levels) WHERE id = $1`, [id, b.name ?? null, b.maxCapacity ?? null, b.supportedLevels ?? null]);
       await this.saveDetails(c, id, b);
-      if (b.horseIds) await this.saveHorses(c, id, b.horseIds);
+      if (b.coachIds !== undefined) await this.saveCoaches(c, id, b.coachIds);
+      if (b.hours) await this.saveHours(c, id, b.hours);
       await writeAudit(c, user, a.branchId, AUDIT.ARENA_UPDATE, ENTITY.ARENA, id, { from: { name: a.name, maxCapacity: a.maxCapacity }, to: { name: b.name ?? a.name, maxCapacity: b.maxCapacity ?? a.maxCapacity } });
       return (await c.query(`SELECT ${COLS} FROM arenas a WHERE a.id = $1`, [id])).rows[0];
     });
@@ -133,7 +124,6 @@ export class ArenasService {
       if (ahead) throw new ConflictException(problem(`${a.name} still has ${ahead} upcoming session(s). Move or cancel them first, from the calendar.`, ADMIN_PROBLEM.ARENA_HAS_CLASSES));
       const rides = (await c.query(`SELECT name FROM ride_types WHERE arena_id = $1 AND active ORDER BY name`, [id])).rows.map((r) => r.name as string);
       if (rides.length) throw new ConflictException(problem(`${a.name} is the usual place for ${rides.join(', ')}. Change those ride types first, under Finance.`, ADMIN_PROBLEM.ARENA_HAS_CLASSES));
-      await c.query(`DELETE FROM horse_arenas WHERE arena_id = $1`, [id]);
       await c.query(`UPDATE arenas SET removed_at = now() WHERE id = $1`, [id]);
       await writeAudit(c, user, a.branchId, AUDIT.ARENA_REMOVE, ENTITY.ARENA, id, { name: a.name });
       return { id, removed: true };

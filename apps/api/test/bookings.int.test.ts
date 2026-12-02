@@ -271,12 +271,12 @@ describe('POST /bookings: packages', () => {
     const day = randomDay();
     const frozen = await makePackage(c.riderId, { status: 'frozen' });
     const expired = await makePackage(c.riderId, { validUntil: new Date(day - DAY).toISOString() });
-    const privateOnly = await makePackage(c.riderId, { formats: ['private'] });
+    const advancedOnly = await makePackage(c.riderId, { levels: ['advanced'] });
     const occ = await makeClass({ startsAt: day + 8 * HOUR });
     const got = async (packageId: string) => codes(await book(c.token, { occurrenceId: occ, riderId: c.riderId, payWith: 'package', packageId }));
     assert.deepEqual(await got(frozen), ['PACKAGE_NOT_ACTIVE']);
     assert.deepEqual(await got(expired), ['PACKAGE_EXPIRED']);
-    assert.deepEqual(await got(privateOnly), ['PACKAGE_FORMAT_MISMATCH']);
+    assert.deepEqual(await got(advancedOnly), ['PACKAGE_LEVEL_MISMATCH'], 'a package for another level');
     assert.equal(await liveBookings(occ), 0);
   });
 

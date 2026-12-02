@@ -16,11 +16,11 @@ const patch = (path: string, token: string | undefined, body: unknown) => api('P
 let n = 0;
 const uniq = (p: string) => `${p} ${Date.now()}-${n++}`;
 
-async function makeType(o: { price?: number; classes?: number; days?: number; active?: boolean; branchId?: string; formats?: string[] } = {}): Promise<string> {
+async function makeType(o: { price?: number; classes?: number; days?: number; active?: boolean; branchId?: string } = {}): Promise<string> {
   return (
     await ctx.admin.query(
-      `INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, class_formats, active) VALUES ($1,$2,$3,$4,$5,$6::class_format[],$7) RETURNING id`,
-      [o.branchId ?? BRANCH, uniq('Pack'), o.classes ?? 10, o.price ?? 115000, o.days ?? 90, o.formats ?? ['group'], o.active ?? true],
+      `INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, active) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [o.branchId ?? BRANCH, uniq('Pack'), o.classes ?? 10, o.price ?? 115000, o.days ?? 90, o.active ?? true],
     )
   ).rows[0].id;
 }
@@ -40,7 +40,8 @@ describe('package types: the price list', () => {
     const rec = await staff();
     assert.ok((await get('/package-types', rec.token)).body.packageTypes.every((t: Json) => t.active));
     assert.ok((await get('/package-types?includeInactive=true', rec.token)).body.packageTypes.some((t: Json) => t.id === retired));
-    assert.deepEqual((await get('/package-types', rec.token)).body.packageTypes.find((t: Json) => t.id === active).classFormats, ['group']);
+    const row = (await get('/package-types', rec.token)).body.packageTypes.find((t: Json) => t.id === active);
+    assert.deepEqual([row.classFormats, row.rideTypeIds, row.arenaIds], [undefined, undefined, undefined], 'a package no longer says which classes, rides or arenas it covers');
   });
 
   test('list: bad input and a branch the user does not work in', async () => {
@@ -51,7 +52,7 @@ describe('package types: the price list', () => {
   });
 
   test('create: managers and owners only, with validated input, and audited', async () => {
-    const body = { name: uniq('10 group'), classes: 10, priceMinor: 110000, validDays: 90, classFormats: ['group', 'trial'] };
+    const body = { name: uniq('10 group'), classes: 10, priceMinor: 110000, validDays: 90 };
     assert.equal((await post('/package-types', undefined, body)).status, 401);
     for (const who of [await customer(), await staff('reception'), await staff('coach')]) assert.equal((await post('/package-types', who.token, body)).status, 403);
     const mgr = await staff('manager');
@@ -60,7 +61,7 @@ describe('package types: the price list', () => {
     assert.deepEqual(await auditActions(ok.body.id), ['package_type.create']);
     const bad: unknown[] = [
       {}, { ...body, name: '' }, { ...body, classes: 0 }, { ...body, classes: 100000 }, { ...body, classes: 1.5 }, { ...body, priceMinor: -1 },
-      { ...body, priceMinor: 12.5 }, { ...body, validDays: 0 }, { ...body, classFormats: [] }, { ...body, classFormats: ['group', 'group'] }, { ...body, classFormats: ['polo'] },
+      { ...body, priceMinor: 12.5 }, { ...body, validDays: 0 },
       { ...body, priceMinor: '100' },
     ];
     for (const b of bad) assert.equal((await post('/package-types', mgr.token, b)).status, 400, JSON.stringify(b));

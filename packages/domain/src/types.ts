@@ -72,8 +72,12 @@ export interface Booking {
 export interface Horse {
   id: Id;
   status: "available" | "resting" | "reserved" | "under_training" | "medical_hold" | "injured" | "retired" | "deceased";
+  /** The levels of rider this horse can carry. */
   suitableLevels: Level[];
-  suitableArenaIds: Id[];
+  /** The levels the horse itself works at, for matching it to an arena. Left out, the riders' levels above are used. */
+  levels?: Level[];
+  /** The types of ride this horse is approved for (beach, desert). Empty or left out means any ride. */
+  rideTypeIds?: Id[];
   /** Safety limits; undefined means none recorded. */
   maxRiderWeightKg?: number;
   minRiderAge?: number;

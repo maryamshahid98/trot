@@ -18,7 +18,7 @@ export function Dashboard() {
   const day = todayLocal();
   const range = { branchId, from: dayStartIso(day), to: dayEndIso(day) };
   const figures = can('GET /reports/revenue');
-  const today = useQuery<Occurrence[]>(branchId ? `/schedule${qs(range)}` : null);
+  const today = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ ...range, kind: 'ride' })}` : null);
   const rev = useQuery<Revenue>(branchId && figures ? `/reports/revenue${qs(range)}` : null);
   const util = useQuery<Util>(branchId && figures ? `/reports/utilisation${qs(range)}` : null);
   const unpaid = useQuery<Unpaid>(branchId && figures ? `/reports/unpaid${qs({ branchId })}` : null);
@@ -32,7 +32,7 @@ export function Dashboard() {
           <Row>
             <Stat label="Taken today" value={rev.data ? money(rev.data.netMinor, currency) : '—'} sub={rev.data ? `${rev.data.receipts} ${rev.data.receipts === 1 ? 'receipt' : 'receipts'}` : undefined} tone="indigo" />
             <Stat label="Places filled" tone="coral" value={util.data ? pct(util.data.utilisation) : '—'} sub={util.data ? `${util.data.filled} of ${util.data.places} places` : undefined} />
-            <Stat label="Classes and rides" value={String(live.length)} sub="not cancelled" />
+            <Stat label="Rides" value={String(live.length)} sub="not cancelled" />
             <Stat label="Owed by riders" value={unpaid.data ? money(unpaid.data.owedMinor, currency) : '—'} sub={unpaid.data ? `${unpaid.data.unpaid.length} let in without paying` : undefined} />
           </Row>
         )}
@@ -40,7 +40,7 @@ export function Dashboard() {
           <Load q={today}>{(list) => (
             <Table rowKey={(o) => o.id} rows={[...list].sort((a, b) => a.startsAt.localeCompare(b.startsAt))} empty="Nothing is scheduled today." onRow={setOpen} cols={[
               { head: 'Time', cell: (o) => `${fmtTime(o.startsAt)}–${fmtTime(o.endsAt)}`, width: '0.9fr' },
-              { head: 'Class or ride', cell: (o) => <b>{o.title}</b>, width: '1.6fr' },
+              { head: 'Ride', cell: (o) => <b>{o.title}</b>, width: '1.6fr' },
               { head: 'Type', cell: (o) => label(o.format), width: '0.9fr' },
               { head: 'Where', cell: (o) => o.arenaName }, { head: 'Coach', cell: (o) => o.coachName },
               { head: 'Places left', cell: (o) => `${Math.max(0, (o.places ?? o.capacity) - o.booked)} of ${o.places ?? o.capacity}`, width: '0.6fr' }, { head: 'Status', cell: (o) => <Badge value={o.status} />, width: '0.9fr' },

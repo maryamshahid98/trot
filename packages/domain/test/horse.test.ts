@@ -18,9 +18,32 @@ test("a horse that is resting, injured or on medical hold cannot be assigned", (
   }
 });
 
-test("a horse is only used in arenas and for levels it is approved for", () => {
-  assert.ok(codes(run([], { horse: horse({ suitableArenaIds: ["a1"] }) })).includes("ARENA_UNSUITABLE"));
+test("a horse works in an arena when they share a level, and only for levels it is approved for", () => {
+  // A beginner and intermediate horse: fine in a beginner, an intermediate or a mixed arena; not in an advanced-only arena.
+  for (const arenaLevels of [["beginner"], ["intermediate"], ["beginner", "intermediate", "advanced"], ["advanced", "intermediate"]] as const) {
+    assert.ok(!codes(run([], { arenaLevels })).includes("ARENA_UNSUITABLE"), arenaLevels.join());
+  }
+  assert.ok(codes(run([], { arenaLevels: ["advanced"] })).includes("ARENA_UNSUITABLE"));
+  assert.ok(!codes(run([])).includes("ARENA_UNSUITABLE"), "an arena that is not given is not checked");
   assert.ok(codes(run([], { riderLevels: ["advanced"] })).includes("LEVEL_UNSUITABLE"));
+});
+
+test("an arena is matched by the horse's own levels, not by the riders it carries", () => {
+  // An advanced horse that also carries intermediate riders: it works in an advanced arena, not in an intermediate-only one.
+  const h = horse({ levels: ["advanced"], suitableLevels: ["intermediate", "advanced"] });
+  assert.ok(!codes(run([], { horse: h, arenaLevels: ["advanced"], riderLevels: ["intermediate"] })).includes("ARENA_UNSUITABLE"));
+  assert.ok(codes(run([], { horse: h, arenaLevels: ["intermediate"], riderLevels: ["intermediate"] })).includes("ARENA_UNSUITABLE"));
+});
+
+test("a horse approved for some types of ride is used only for those; one with none listed does any ride", () => {
+  const beach = horse({ rideTypeIds: ["beach", "desert"] });
+  assert.ok(!codes(run([], { horse: beach, rideTypeId: "beach" })).includes("RIDE_TYPE_UNSUITABLE"));
+  assert.ok(!codes(run([], { horse: beach, rideTypeId: "desert" })).includes("RIDE_TYPE_UNSUITABLE"));
+  assert.ok(codes(run([], { horse: beach, rideTypeId: "trail" })).includes("RIDE_TYPE_UNSUITABLE"));
+  assert.ok(!codes(run([], { horse: horse(), rideTypeId: "trail" })).includes("RIDE_TYPE_UNSUITABLE"), "no list means any ride");
+  assert.ok(!codes(run([], { horse: horse({ rideTypeIds: [] }), rideTypeId: "trail" })).includes("RIDE_TYPE_UNSUITABLE"));
+  assert.ok(!codes(run([], { horse: beach })).includes("RIDE_TYPE_UNSUITABLE"), "a class has no ride type, so it is not limited");
+  assert.ok(!codes(run([], { horse: beach, rideTypeId: null })).includes("RIDE_TYPE_UNSUITABLE"));
 });
 
 test("a horse cannot be in two classes at once", () => {

@@ -50,7 +50,7 @@ describe('the invoice for a booking', () => {
     const free = await book(f.token, await classWith(k, 0), f.riderId);
     assert.equal(free.status, 201, free.text);
     assert.equal(await invoiceOf(free.body.id), undefined);
-    const type = (await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, class_formats) VALUES ($1,'Ten classes',10,57500,90,'{group}') RETURNING id`, [k.branch])).rows[0].id;
+    const type = (await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days) VALUES ($1,'Ten classes',10,57500,90) RETURNING id`, [k.branch])).rows[0].id;
     const sold = await api('POST', `/riders/${f.riderId}/packages`, { token: k.reception.token, body: { packageTypeId: type, method: 'cash' } });
     assert.equal(sold.status, 201, sold.text);
     const withPackage = await api('POST', '/bookings', { token: f.token, body: { occurrenceId: await classWith(k, 5750, 40), riderId: f.riderId, payWith: 'package', packageId: sold.body.id } });
@@ -78,7 +78,7 @@ describe('the invoice for a booking', () => {
   test('selling a package issues an invoice that is paid at once, with the package named on it', async () => {
     const k = await club();
     const f = await customer({ branchId: k.branch });
-    const type = (await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, class_formats) VALUES ($1,'Ten classes',10,115000,90,'{group}') RETURNING id`, [k.branch])).rows[0].id;
+    const type = (await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days) VALUES ($1,'Ten classes',10,115000,90) RETURNING id`, [k.branch])).rows[0].id;
     const sold = await api('POST', `/riders/${f.riderId}/packages`, { token: k.reception.token, body: { packageTypeId: type, method: 'card_at_desk' } });
     assert.equal(sold.status, 201, sold.text);
     const inv = (await ctx.admin.query(`SELECT i.*, l.description FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id WHERE i.rider_package_id = $1`, [sold.body.id])).rows[0];

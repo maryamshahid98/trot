@@ -5,6 +5,8 @@ import type { AuthUser } from '../auth/decorators.ts';
 import type { Tx } from '../bookings/core.ts';
 import { branchFor } from '../common/branch.ts';
 import { pgErrorCode } from '../common/errors.ts';
+import { slotsSql } from '../common/hours.ts';
+import type { Slot as OpenSlot } from '../common/hours.ts';
 import { parse } from '../common/validate.ts';
 import { LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
@@ -12,22 +14,20 @@ import { AssignmentsService } from '../horses/assignments.service.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 import { ScheduleService } from '../schedule/schedule.service.ts';
 import { RidesService } from './rides.service.ts';
+import { isoTime } from '../common/schemas.ts';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must look like 2026-12-31');
-const KIND = { CLASS: 'class', RIDE: 'ride' } as const;
-
 const Generate = z.object({
   branchId: uuid.optional(),
   arenaId: uuid,
-  /** Used only when the arena has no coach of its own. */
-  coachId: uuid.optional(),
+  /** The coaches who take turns leading the rides. Used only when the arena has no coaches of its own. */
+  coachIds: z.array(uuid).max(LIMITS.arenaCoachesMax).optional(),
   from: day,
   to: day,
   /** Which days of the week to fill, 0 for Sunday to 6 for Saturday. Left out means every day. */
   weekdays: z.array(z.number().int().min(0).max(6)).min(1, 'choose at least one day').max(7).optional(),
-  breakMinutes: z.number().int().min(0).max(LIMITS.generateMaxBreakMinutes),
-  /** The types that take turns through each day. */
-  types: z.array(z.object({ kind: z.enum([KIND.CLASS, KIND.RIDE]), typeId: uuid })).min(1).max(LIMITS.generateMaxTypes),
+  /** The ride types that take turns through each day. Only rides are made automatically. */
+  rideTypeIds: z.array(uuid).min(1, 'choose at least one ride type').max(LIMITS.generateMaxTypes),
   /** Check only: report what would happen without saving anything. */
   dryRun: z.boolean().default(false),
 });
@@ -37,16 +37,21 @@ const OneSession = z.object({
   arenaId: uuid,
   /** Used only when the arena has no coach of its own. */
   coachId: uuid.optional(),
-  kind: z.enum([KIND.CLASS, KIND.RIDE]),
-  typeId: uuid,
-  startsAt: z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'must be a date-time'),
+  rideTypeId: uuid,
+  startsAt: isoTime,
 });
 
+/** A ride as it will be made, from its ride type. */
 interface Type { id: string; name: string; format: string; minLevel: string; minutes: number; capacity: number; priceMinor: number; arenaId: string | null; anyArena: boolean }
 interface Outcome { created: { startsAt: string; title: string; places: number }[]; skipped: { startsAt: string; title: string; reason: string }[] }
 
 interface Slot { arenaId: string; coachId: string; startsAt: string; capacity: number; type: Type }
-const ends = (startsAt: string, minutesLong: number) => new Date(Date.parse(startsAt) + minutesLong * MS.minute).toISOString();
+/** True when a refusal is only about the coach, so another coach may do. */
+const onlyCoachProblems = (e: unknown): boolean => {
+  if (!(e instanceof UnprocessableEntityException)) return false;
+  const problems = (e.getResponse() as { problems?: { code?: string }[] }).problems ?? [];
+  return problems.length > 0 && problems.every((p) => (p.code ?? '').startsWith('COACH_'));
+};
 
 /** Thrown to undo a check-only run after everything has been worked out. */
 class CheckedOnly { constructor(readonly outcome: Outcome) {} }
@@ -57,9 +62,9 @@ const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)
 const asClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 /**
- * Fills an arena or route with sessions for a range of dates: each as long as its type says, with a break between, the chosen types taking
+ * Fills an arena or route with rides for a range of dates: each as long as its ride type says, one after the other, the chosen ride types taking
  * turns, inside the arena's opening hours. Every one goes through the same checks as a session made by hand, and gets fit,
- * free horses from those chosen for the arena; a horse never takes two sessions in a row. Horses are shared out one per
+ * free horses of the arena, so a horse is not given two sessions closer than the club's rest between a horse's sessions. Horses are shared out one per
  * session first, then again while any are free. A session with no horse is not created.
  */
 @Injectable()
@@ -95,21 +100,21 @@ export class GenerateService {
     }
   }
 
-  /** One session at a customer's chosen time, made the same way as the automatic ones: the type's length, published, with a horse. */
+  /** One ride at a customer's chosen time, made the same way as the automatic ones: its ride type's length, published, with a horse. */
   async one(body: unknown, user: AuthUser) {
     const b = parse(OneSession, body);
     const branchId = branchFor(b.branchId, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
       const arena = (
-        await c.query(`SELECT name, max_capacity AS "maxCapacity", coach_id AS "coachId" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
-      ).rows[0] as { name: string; maxCapacity: number; coachId: string | null } | undefined;
+        await c.query(`SELECT name, max_capacity AS "maxCapacity", ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id ORDER BY ac.coach_id) AS "coachIds" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
+      ).rows[0] as { name: string; maxCapacity: number; coachIds: string[] } | undefined;
       if (!arena) throw new NotFoundException('Arena not found.');
-      const coachId = arena.coachId ?? b.coachId;
-      if (!coachId) throw refuse(`${arena.name} has no coach of its own, so choose one.`, 'coachId');
-      const type = (await this.types(c, branchId, { arenaId: b.arenaId, types: [{ kind: b.kind, typeId: b.typeId }] })).get(b.typeId)!;
-      const s = { arenaId: b.arenaId, coachId, startsAt: new Date(b.startsAt).toISOString(), capacity: Math.min(type.capacity, arena.maxCapacity), type };
-      const id = b.kind === KIND.RIDE ? await this.ride(c, branchId, s, user) : await this.session(c, branchId, s, user);
-      const horses = await this.horses.autoAssign(c, id, 1, user, LIMITS.generateBreakMinutes + 1);
+      const pool = arena.coachIds.length ? arena.coachIds : b.coachId ? [b.coachId] : [];
+      if (!pool.length) throw refuse(`${arena.name} has no coach of its own, so choose one.`, 'coachId');
+      const [type] = await this.resolve(c, branchId, b.arenaId, arena, [b.rideTypeId]);
+      const s = { arenaId: b.arenaId, startsAt: new Date(b.startsAt).toISOString(), capacity: Math.min(type!.capacity, arena.maxCapacity), type: type! };
+      const id = await this.rideWithCoach(c, branchId, pool, 0, s, user);
+      const horses = await this.horses.autoAssign(c, id, 1, user);
       if (!horses) {
         const message = 'No horse of this arena is free and suitable at this time.';
         throw new UnprocessableEntityException({ message, problems: [{ code: 'NO_HORSE_FREE', message }] });
@@ -122,28 +127,27 @@ export class GenerateService {
   private async fill(c: Tx, branchId: string, b: z.infer<typeof Generate>, days: string[], user: AuthUser): Promise<Outcome> {
     const arena = (
       await c.query(
-        `SELECT name, max_capacity AS "maxCapacity", coach_id AS "coachId", to_char(opens_at, 'HH24:MI') AS "opensAt", to_char(closes_at, 'HH24:MI') AS "closesAt"
+        `SELECT name, max_capacity AS "maxCapacity", ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id ORDER BY ac.coach_id) AS "coachIds", ${slotsSql('arenas.id')} AS hours
            FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`,
         [b.arenaId, branchId],
       )
-    ).rows[0] as { name: string; maxCapacity: number; coachId: string | null; opensAt: string | null; closesAt: string | null } | undefined;
+    ).rows[0] as { name: string; maxCapacity: number; coachIds: string[]; hours: OpenSlot[] } | undefined;
     if (!arena) throw new NotFoundException('Arena not found.');
-    if (!arena.opensAt || !arena.closesAt) throw new UnprocessableEntityException(`Set the opening and closing times of ${arena.name} first, under Administration.`);
-    const coachId = arena.coachId ?? b.coachId;
-    if (!coachId) throw refuse(`${arena.name} has no coach of its own, so choose one.`, 'coachId');
+    if (!arena.hours.length) throw new UnprocessableEntityException(`Set the opening hours of ${arena.name} first, under Administration.`);
+    const pool = arena.coachIds.length ? arena.coachIds : (b.coachIds ?? []);
+    if (!pool.length) throw refuse(`${arena.name} has no coach of its own, so choose one.`, 'coachIds');
 
-    const types = await this.types(c, branchId, b);
+    const types = await this.resolve(c, branchId, b.arenaId, arena, b.rideTypeIds);
 
-    // Every slot of every day, on the branch's own clock. The types take turns, carrying on from one day to the next.
-    const plan: { day: string; at: string; kind: string; type: Type }[] = [];
+    // Every slot of every day, on the branch's own clock. The sessions take turns, carrying on from one day to the next.
+    const plan: { day: string; at: string; type: Type }[] = [];
     for (const d of days) {
-      // The day stops when the next type in turn would run past closing time.
-      for (let m = minutes(arena.opensAt); ;) {
-        const turn = b.types[plan.length % b.types.length]!;
-        const type = types.get(turn.typeId)!;
-        if (m + type.minutes > minutes(arena.closesAt) || plan.length > LIMITS.generateMaxSessions) break;
-        plan.push({ day: d, at: asClock(m), kind: turn.kind, type });
-        m += type.minutes + b.breakMinutes;
+      // Each opening slot of the day is filled in turn; a slot stops when the next session in turn would run past its closing time.
+      for (const slot of arena.hours) for (let m = minutes(slot.from); ;) {
+        const type = types[plan.length % types.length]!;
+        if (m + type.minutes > minutes(slot.to) || plan.length > LIMITS.generateMaxSessions) break;
+        plan.push({ day: d, at: asClock(m), type });
+        m += type.minutes;
       }
       if (plan.length > LIMITS.generateMaxSessions) throw refuse(`That is more than ${LIMITS.generateMaxSessions} sessions. Choose fewer days.`, 'to');
     }
@@ -164,9 +168,9 @@ export class GenerateService {
       // A savepoint per session: one that cannot be scheduled must not spoil the others.
       await c.query('SAVEPOINT generated');
       try {
-        const s = { arenaId: b.arenaId, coachId, startsAt, capacity, type: p.type };
-        const id = p.kind === KIND.RIDE ? await this.ride(c, branchId, s, user) : await this.session(c, branchId, s, user);
-        if (!(await this.horses.autoAssign(c, id, 1, user, b.breakMinutes + 1))) throw new Skip('No horse of this arena is free and suitable.');
+        const s = { arenaId: b.arenaId, startsAt, capacity, type: p.type };
+        const id = await this.rideWithCoach(c, branchId, pool, i, s, user);
+        if (!(await this.horses.autoAssign(c, id, 1, user))) throw new Skip('No horse of this arena is free and suitable.');
         // Places follow the horses, so no rider is booked without one.
         await c.query(`UPDATE occurrences SET status = $2, horse_required = true WHERE id = $1`, [id, OCCURRENCE_STATUS.PUBLISHED]);
         await c.query('RELEASE SAVEPOINT generated');
@@ -183,7 +187,7 @@ export class GenerateService {
     while (waiting.length) {
       const again: typeof made = [];
       for (const m of waiting) {
-        if (!(await this.horses.autoAssign(c, m.id, 1, user, b.breakMinutes + 1))) continue;
+        if (!(await this.horses.autoAssign(c, m.id, 1, user))) continue;
         m.outcome.places += 1;
         if (m.outcome.places < m.capacity) again.push(m);
       }
@@ -192,36 +196,49 @@ export class GenerateService {
     return out;
   }
 
-  private async types(c: Tx, branchId: string, b: Pick<z.infer<typeof Generate>, 'arenaId' | 'types'>) {
-    const ids = (kind: string) => b.types.filter((x) => x.kind === kind).map((x) => x.typeId);
+  /** What each chosen ride will be, in the same order, from its ride type. */
+  private async resolve(c: Tx, branchId: string, arenaId: string, arena: { maxCapacity: number }, ids: string[]): Promise<Type[]> {
     const rows = (
       await c.query(
-        `SELECT id, name, format::text AS format, min_level::text AS "minLevel", duration_minutes AS minutes, capacity, price_minor AS "priceMinor", NULL::uuid AS "arenaId", false AS "anyArena"
-           FROM class_types WHERE branch_id = $1 AND active AND id = ANY($2::uuid[])
-         UNION ALL
-         SELECT id, name, $4, min_level::text, duration_minutes, capacity, price_minor, arena_id, any_arena FROM ride_types WHERE branch_id = $1 AND active AND id = ANY($3::uuid[])`,
-        [branchId, ids(KIND.CLASS), ids(KIND.RIDE), RIDE_FORMAT],
+        `SELECT id, name, $3 AS format, min_level::text AS "minLevel", duration_minutes AS minutes, price_minor AS "priceMinor", arena_id AS "arenaId", any_arena AS "anyArena"
+           FROM ride_types WHERE branch_id = $1 AND active AND id = ANY($2::uuid[])`,
+        [branchId, ids, RIDE_FORMAT],
       )
-    ).rows as Type[];
+    ).rows as Omit<Type, 'capacity'>[];
     const found = new Map(rows.map((t) => [t.id, t]));
-    for (const chosen of b.types) {
-      const t = found.get(chosen.typeId);
-      if (!t) throw refuse('One of the chosen types is not available in this branch.', 'types');
-      if (!t.anyArena && t.arenaId && t.arenaId !== b.arenaId) throw refuse(`${t.name} has a different usual place.`, 'types');
+    return ids.map((id) => {
+      const t = found.get(id);
+      if (!t) throw refuse('One of the chosen ride types is not available in this branch.', 'rideTypeIds');
+      if (!t.anyArena && t.arenaId && t.arenaId !== arenaId) throw refuse(`${t.name} has a different usual place.`, 'rideTypeIds');
+      // A ride has as many places as its arena holds; each is given a horse, so a ride opens with as many as it has horses.
+      return { ...t, capacity: arena.maxCapacity };
+    });
+  }
+
+  /**
+   * A ride with one of the coaches, the next in turn first. A coach who is busy, away or not allowed at that time is passed over for the
+   * next one; if none can lead it, the first coach's refusal is the reason.
+   */
+  private async rideWithCoach(c: Tx, branchId: string, pool: string[], turn: number, s: Omit<Slot, 'coachId'>, user: AuthUser): Promise<string> {
+    let first: unknown;
+    for (let k = 0; k < pool.length; k++) {
+      const coachId = pool[(turn + k) % pool.length]!;
+      await c.query('SAVEPOINT coach_try');
+      try {
+        const id = await this.ride(c, branchId, { ...s, coachId }, user);
+        await c.query('RELEASE SAVEPOINT coach_try');
+        return id;
+      } catch (e: unknown) {
+        await c.query('ROLLBACK TO SAVEPOINT coach_try');
+        await c.query('RELEASE SAVEPOINT coach_try');
+        first ??= e;
+        if (!onlyCoachProblems(e) || k === pool.length - 1) throw first;
+      }
     }
-    return found;
+    throw first;
   }
 
-  /** A class, saved as a draft until it has a horse. */
-  private async session(c: Tx, branchId: string, s: Slot, user: AuthUser): Promise<string> {
-    const made = await this.schedules.place(c, branchId, {
-      branchId, title: s.type.name, arenaId: s.arenaId, coachId: s.coachId, format: s.type.format, minLevel: s.type.minLevel, status: OCCURRENCE_STATUS.DRAFT,
-      startsAt: s.startsAt, endsAt: ends(s.startsAt, s.type.minutes), capacity: s.capacity, priceMinor: s.type.priceMinor, classTypeId: s.type.id,
-    }, user, undefined);
-    return made.id!;
-  }
-
-  /** A ride, saved as a draft until it has a horse. It takes its rules and length from the ride type (and its dated rates). */
+  /** A ride, saved as a draft until it has a horse. It takes its rules and length from the ride type. */
   private async ride(c: Tx, branchId: string, s: Slot, user: AuthUser): Promise<string> {
     const fill = this.rides.fromType({ rideTypeId: s.type.id, startsAt: s.startsAt, capacity: s.capacity, status: OCCURRENCE_STATUS.DRAFT });
     const made = await this.schedules.place(c, branchId, {

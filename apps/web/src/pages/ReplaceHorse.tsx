@@ -167,7 +167,7 @@ export function ReplaceHorse({ horse, onClose }: { horse: { id: string; name: st
   return (
     <Modal title={`Replace ${horse.name}`} onClose={onClose} wide>
       <div className="form">
-        <Load q={q}>{() => (rides.length === 0 && !applied ? <p>{horse.name} {tr('is not down for any upcoming class or ride.')}</p> : (
+        <Load q={q}>{() => (rides.length === 0 && !applied ? <p>{horse.name} {tr('is not down for any upcoming ride.')}</p> : (
           <>
             {rides.length > 0 && <p className="sub">{rides.length} {tr(rides.length === 1 ? 'upcoming session uses' : 'upcoming sessions use')} {horse.name}. {tr('While the horse is not available, its place is not offered to riders.')}</p>}
             {/* Kept on screen after the last session is replaced, so the answer can still be read. */}

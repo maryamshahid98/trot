@@ -7,7 +7,7 @@ import { LEVELS } from '../constants';
 import { tr } from '../i18n';
 import { useBranch } from '../lib/branch';
 import { addDays, dayEndIso, dayStartIso, fmtDate, fmtTime, isoToLocalInput, label, places, todayLocal, zonedToIso } from '../lib/format';
-import type { Arena, ClassType, Occurrence, RideType } from '../lib/types';
+import type { Arena, Occurrence, RideType } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
 import { Btn, Modal } from '../ui/kit';
 import { useStaff } from '../ui/pickers';
@@ -34,12 +34,11 @@ const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 /**
  * The customer says which days and times suit them; the matching weekly dates are shown, each with what can be done where
- * there is no class at that time, and booked together from the package once the customer agrees.
+ * there is no ride at that time, and booked together from the package once the customer agrees.
  */
 export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: string; fullName: string; level: string }; pkg: SessionPackage; onClose: () => void; onDone: () => void }) {
   const { branchId } = useBranch();
   const arenas = useQuery<{ arenas: Arena[] }>(branchId ? `/arenas${qs({ branchId })}` : null);
-  const classes = useQuery<{ classTypes: ClassType[] }>(branchId ? `/class-types${qs({ branchId })}` : null);
   const rides = useQuery<{ rideTypes: RideType[] }>(branchId ? `/ride-types${qs({ branchId, includeInactive: 'false' })}` : null);
   const coaches = useStaff('coach');
   const [openedAt] = useState(() => Date.now());
@@ -58,16 +57,13 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
   const level = (l: string) => (LEVELS as readonly string[]).indexOf(l);
   const wanted = Math.min(Math.max(0, Number(count || 0)), pkg.balance);
   const days = Object.keys(times).map(Number).sort();
-  // Types this package pays for, at the rider's level, and the places where each may be run.
-  const types = [
-    ...(classes.data?.classTypes ?? []).filter((t) => t.active && pkg.classFormats.includes(t.format) && level(t.minLevel) <= level(rider.level)).map((t) => ({ id: t.id, kind: 'class' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: null as string | null })),
-    ...(rides.data?.rideTypes ?? []).filter((t) => t.active && pkg.rideTypeIds.includes(t.id)).map((t) => ({ id: t.id, kind: 'ride' as const, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: t.anyArena ? null : t.arenaId })),
-  ];
+  // What can be made on the spot: every ride type, and the places where each may be run.
+  const types = (rides.data?.rideTypes ?? []).filter((t) => t.active).map((t) => ({ id: t.id, name: t.name, level: t.minLevel, minutes: t.durationMinutes, usual: t.anyArena ? null : t.arenaId }));
   const type = types.find((t) => t.id === typeId);
   const placesFor = (arenas.data?.arenas ?? []).filter((a) => !type || ((!type.usual || type.usual === a.id) && a.supportedLevels.includes(type.level)));
   const arena = placesFor.find((a) => a.id === arenaId);
-  const canMake = !!type && !!arena && !!(arena.coachId ?? coachId);
-  const covered = (o: Occurrence) => (o.rideTypeId ? pkg.rideTypeIds.includes(o.rideTypeId) : pkg.classFormats.includes(o.format)) && level(o.minLevel) <= level(rider.level);
+  const canMake = !!type && !!arena && !!(arena.coaches.length || coachId);
+  const covered = (o: Occurrence) => !!o.rideTypeId && level(o.minLevel) <= level(rider.level);
   const free = (o: Occurrence) => (o.places ?? o.capacity) - o.booked;
 
   /** One row for each preferred date, until enough of them are not skipped. */
@@ -83,13 +79,17 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
       const atTime = day.filter((o) => localTime(o.startsAt) === time);
       const exact = atTime.find((o) => free(o) > 0);
       const others = day.filter((o) => free(o) > 0 && o.id !== exact?.id).sort((a, b) => Math.abs(minutes(localTime(a.startsAt)) - minutes(time)) - Math.abs(minutes(localTime(b.startsAt)) - minutes(time)));
-      // A new class needs the arena open and neither the arena nor its coach busy at that time.
+      // A new ride needs the arena open and neither the arena nor its coach busy at that time.
       const startsMs = Date.parse(zonedToIso(`${date}T${time}`));
       const length = type?.minutes ?? 0;
       const endsMs = startsMs + length * 60_000;
-      const coach = arena?.coachId ?? coachId;
-      const inHours = !!arena && (!arena.opensAt || !arena.closesAt || (time >= arena.opensAt && minutes(time) + length <= minutes(arena.closesAt)));
-      const clash = sessions.some((o) => o.status !== 'cancelled' && Date.parse(o.startsAt) < endsMs && startsMs < Date.parse(o.endsAt) && ((!arena?.sharedUse && o.arenaId === arena?.id) || o.coachId === coach));
+      const pool = arena?.coaches.length ? arena.coaches.map((x) => x.id) : coachId ? [coachId] : [];
+      const inHours = !!arena && (arena.hours.length === 0 || arena.hours.some((x) => time >= x.from && minutes(time) + length <= minutes(x.to)));
+      const overlaps = (o: Occurrence) => o.status !== 'cancelled' && Date.parse(o.startsAt) < endsMs && startsMs < Date.parse(o.endsAt);
+      // The arena must be free (unless it can be shared), and at least one of its coaches.
+      const arenaBusy = !arena?.sharedUse && sessions.some((o) => overlaps(o) && o.arenaId === arena?.id);
+      const noCoachFree = pool.length > 0 && pool.every((coach) => sessions.some((o) => overlaps(o) && o.coachId === coach));
+      const clash = arenaBusy || noCoachFree;
       const row: Row = { date, time, exact, full: !exact && atTime.length > 0, others, canCreate: !exact && canMake && inHours && !clash };
       const options = [...(exact ? [exact.id] : []), ...(row.canCreate ? [CREATE] : []), ...others.map((o) => o.id), SKIP];
       const pick = choices[date] && options.includes(choices[date]!) ? choices[date]! : options[0]!;
@@ -110,7 +110,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
       const span = Math.min(HORIZON_DAYS, weeks * 7);
       const all: Occurrence[] = [];
       for (let i = 0; i < span; i += PAGE_DAYS) {
-        all.push(...(await get<Occurrence[]>(`/schedule${qs({ branchId, from: dayStartIso(addDays(start, i)), to: dayEndIso(addDays(start, i + PAGE_DAYS - 1)) })}`)));
+        all.push(...(await get<Occurrence[]>(`/schedule${qs({ branchId, from: dayStartIso(addDays(start, i)), to: dayEndIso(addDays(start, i + PAGE_DAYS - 1)), kind: 'ride' })}`)));
       }
       setSessions([...new Map(all.map((o) => [o.id, o])).values()]);
     } catch (e) { setError(errorText(e)); }
@@ -132,9 +132,9 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
       }
       const when = `${fmtDate(dayStartIso(row.date))} ${row.time} · ${type!.name}`;
       try {
-        const made = await post<{ id: string }>('/schedule/session', { branchId, arenaId, kind: type!.kind, typeId, startsAt: zonedToIso(`${row.date}T${row.time}`), ...(arena!.coachId ? {} : { coachId }) });
+        const made = await post<{ id: string }>('/schedule/session', { branchId, arenaId, rideTypeId: typeId, startsAt: zonedToIso(`${row.date}T${row.time}`), ...(arena!.coaches.length ? {} : { coachId }) });
         ids.push({ id: made.id, when });
-      } catch (e) { done.push({ when, text: `${tr('The class could not be created')}: ${errorText(e)}`, ok: false }); }
+      } catch (e) { done.push({ when, text: `${tr('The ride could not be created')}: ${errorText(e)}`, ok: false }); }
     }
     for (let i = 0; i < ids.length; i += AT_ONCE) {
       const batch = ids.slice(i, i + AT_ONCE);
@@ -180,23 +180,23 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
           <div className="field"><label htmlFor="p-start">{tr('Start from')}</label><DateField id="p-start" type="date" min={todayLocal()} value={start} onChange={(e) => { setStart(e.target.value); reset(); }} /></div>
           <div className="field"><label htmlFor="p-count">{tr('Number of sessions')}</label><input id="p-count" type="number" min={1} max={pkg.balance} value={count} onChange={(e) => { setCount(e.target.value); reset(); }} /></div>
           <div className="field">
-            <label htmlFor="p-type">{tr('If there is no class at that time, create this')}</label>
+            <label htmlFor="p-type">{tr('If there is no ride at that time, create this')}</label>
             <Select id="p-type" value={typeId} onChange={(e) => { setType(e.target.value); setArena(''); }}>
-              <option value="">{tr('Do not create new classes')}</option>
+              <option value="">{tr('Do not create new rides')}</option>
               {types.map((t) => <option key={t.id} value={t.id}>{t.name} · {label(t.level)}</option>)}
             </Select>
-            <span className="hint">{tr('A new class is as long as its type says and gets a free horse of the arena.')}</span>
+            <span className="hint">{tr('A new ride gets a free horse of the arena.')}</span>
           </div>
           {type && (
             <div className="field">
               <label htmlFor="p-arena">{tr('In which arena or route')}</label>
               <Select id="p-arena" value={arenaId} onChange={(e) => setArena(e.target.value)}>
                 <option value="">{tr('Choose…')}</option>
-                {placesFor.map((a) => <option key={a.id} value={a.id}>{a.name}{a.opensAt ? ` · ${a.opensAt}–${a.closesAt}` : ''}</option>)}
+                {placesFor.map((a) => <option key={a.id} value={a.id}>{a.name}{a.hours.length ? ` · ${a.hours.map((x) => `${x.from}–${x.to}`).join(', ')}` : ''}</option>)}
               </Select>
             </div>
           )}
-          {arena && !arena.coachId && (
+          {arena && !arena.coaches.length && (
             <div className="field">
               <label htmlFor="p-coach">{tr('Coach')}</label>
               <Select id="p-coach" value={coachId} onChange={(e) => setCoach(e.target.value)}>
@@ -213,10 +213,10 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
                 {rows.map((row, i) => (
                   <div className="note" key={row.date}>
                     <b>{tr(WEEKDAYS[weekdayOf(row.date)]!)} {fmtDate(dayStartIso(row.date))} · {row.time}</b>
-                    {!row.exact && <span className="sub"> {tr(row.full ? 'The class at this time is full.' : 'No class at this time.')}</span>}
+                    {!row.exact && <span className="sub"> {tr(row.full ? 'The ride at this time is full.' : 'No ride at this time.')}</span>}
                     <Select aria-label={`Choice for ${row.date}`} value={picks[i]} onChange={(e) => setChoices((c) => ({ ...c, [row.date]: e.target.value }))}>
                       {row.exact && <option value={row.exact.id}>{row.time} · {row.exact.title} · {row.exact.arenaName} · {places(free(row.exact))} {tr('free')}</option>}
-                      {row.canCreate && <option value={CREATE}>{tr('Create a new class at')} {row.time}</option>}
+                      {row.canCreate && <option value={CREATE}>{tr('Create a new ride at')} {row.time}</option>}
                       {row.others.map((o) => <option key={o.id} value={o.id}>{tr('Instead')}: {localTime(o.startsAt)} · {o.title} · {o.arenaName}</option>)}
                       <option value={SKIP}>{tr('Skip this date, take a later week')}</option>
                     </Select>
@@ -224,7 +224,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
                   </div>
                 ))}
               </div>
-              {toBook < wanted && <span className="hint">{tr('Not enough dates were found. Choose another day, or let new classes be created.')}</span>}
+              {toBook < wanted && <span className="hint">{tr('Not enough dates were found. Choose another day, or let new rides be created.')}</span>}
             </div>
           )}
           {error && <div className="error" role="alert">{error}</div>}

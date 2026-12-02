@@ -28,15 +28,15 @@ const uniq = (p: string) => `${p} ${Date.now()}-${n++}`;
 const day = randomDay();
 const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-const typeBody = (o: Record<string, unknown> = {}) => ({ name: uniq('Beach ride'), priceMinor: 11500, durationMinutes: 60, capacity: 4, ...o });
+const typeBody = (o: Record<string, unknown> = {}) => ({ name: uniq('Beach ride'), priceMinor: 11500, durationMinutes: 60, ...o });
 
 /** A ride type written straight to the database, so setup never depends on the endpoint under test. */
-async function makeType(o: { branchId?: string; name?: string; price?: number; duration?: number; capacity?: number; minLevel?: string; minAge?: number | null; active?: boolean; from?: string | null; to?: string | null } = {}): Promise<string> {
+async function makeType(o: { branchId?: string; name?: string; price?: number; duration?: number; minLevel?: string; minAge?: number | null; active?: boolean; from?: string | null; to?: string | null } = {}): Promise<string> {
   return (
     await ctx.admin.query(
-      `INSERT INTO ride_types (branch_id, name, price_minor, duration_minutes, capacity, min_level, min_age_years, active, active_from, active_to)
-       VALUES ($1,$2,$3,$4,$5,$6::level,$7,$8,$9,$10) RETURNING id`,
-      [o.branchId ?? BRANCH, o.name ?? uniq('Ride'), o.price ?? 11500, o.duration ?? 60, o.capacity ?? 4, o.minLevel ?? 'beginner', o.minAge ?? null, o.active ?? true, o.from ?? null, o.to ?? null],
+      `INSERT INTO ride_types (branch_id, name, price_minor, duration_minutes, min_level, min_age_years, active, active_from, active_to)
+       VALUES ($1,$2,$3,$4,$5::level,$6,$7,$8,$9) RETURNING id`,
+      [o.branchId ?? BRANCH, o.name ?? uniq('Ride'), o.price ?? 11500, o.duration ?? 60, o.minLevel ?? 'beginner', o.minAge ?? null, o.active ?? true, o.from ?? null, o.to ?? null],
     )
   ).rows[0].id;
 }
@@ -53,7 +53,7 @@ async function scheduleRide(typeId: string, o: { hour?: number; day?: number; to
   if (o.status) body.status = o.status;
   if (o.override) body.override = o.override;
   const res = await post('/rides', o.token ?? R.token, body);
-  if (!o.status && res.status === 201) await publishWithHorse(res.body.id, arenaId);
+  if (!o.status && res.status === 201) await publishWithHorse(res.body.id);
   return { res, id: res.body?.id as string, arenaId, coachId };
 }
 async function rideId(typeId: string, o: Parameters<typeof scheduleRide>[1] = {}): Promise<string> {
@@ -64,14 +64,13 @@ async function rideId(typeId: string, o: Parameters<typeof scheduleRide>[1] = {}
 const book = (token: string, occurrenceId: string, riderId: string, extra: Record<string, unknown> = {}) => post('/bookings', token, { occurrenceId, riderId, payWith: 'office', ...extra });
 const occurrence = async (id: string) =>
   (await ctx.admin.query(`SELECT format, title, price_minor, capacity, min_level, min_age_years, ride_type_id, status, (extract(epoch from (upper(during) - lower(during))) / 60)::int AS minutes FROM occurrences WHERE id = $1`, [id])).rows[0];
-async function makeHorse(arenaIds: string[]): Promise<string> {
-  const id: string = (await ctx.admin.query(`INSERT INTO horses (branch_id, name, suitable_levels) VALUES ($1,$2,'{beginner,intermediate,advanced}') RETURNING id`, [BRANCH, uniq('Horse')])).rows[0].id;
-  for (const a of arenaIds) await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [id, a]);
+async function makeHorse(levels: string[] = ['beginner', 'intermediate', 'advanced']): Promise<string> {
+  const id: string = (await ctx.admin.query(`INSERT INTO horses (branch_id, name, levels, suitable_levels) VALUES ($1,$2,$3::level[],$3::level[]) RETURNING id`, [BRANCH, uniq('Horse'), levels])).rows[0].id;
   return id;
 }
 
-async function publishWithHorse(id: string, arenaId: string) {
-  const horse = await makeHorse([arenaId]);
+async function publishWithHorse(id: string) {
+  const horse = await makeHorse();
   await ctx.admin.query(`INSERT INTO horse_assignments (occurrence_id, horse_id, during) SELECT id, $2, during FROM occurrences WHERE id = $1`, [id, horse]);
   await ctx.admin.query(`UPDATE occurrences SET status = 'published' WHERE id = $1`, [id]);
 }
@@ -96,12 +95,11 @@ describe('ride types: the catalogue', () => {
 
   test('bad input is refused with 400 and nothing is saved', async () => {
     const name = uniq('Bad');
-    const ok = { name, priceMinor: 11500, durationMinutes: 60, capacity: 4 };
+    const ok = { name, priceMinor: 11500, durationMinutes: 60 };
     const bad: unknown[] = [
       {}, { ...ok, name: '' }, { ...ok, name: '   ' }, { ...ok, name: 'x'.repeat(81) },
       { ...ok, priceMinor: -1 }, { ...ok, priceMinor: 11500.5 }, { ...ok, priceMinor: '11500' }, { ...ok, priceMinor: 10_000_001 },
       { ...ok, durationMinutes: 4 }, { ...ok, durationMinutes: 601 }, { ...ok, durationMinutes: 60.5 }, { ...ok, durationMinutes: '60' },
-      { ...ok, capacity: 0 }, { ...ok, capacity: 101 }, { ...ok, capacity: 2.5 },
       { ...ok, minLevel: 'expert' }, { ...ok, minAgeYears: -1 }, { ...ok, minAgeYears: 100 }, { ...ok, minAgeYears: 7.5 },
       { ...ok, activeFrom: 'tomorrow' }, { ...ok, activeFrom: '2040-1-1' }, { ...ok, description: 'x'.repeat(1001) }, { ...ok, branchId: 'nope' },
     ];
@@ -152,7 +150,8 @@ describe('ride types: the catalogue', () => {
     assert.ok((await get('/ride-types', R.token)).body.rideTypes.some((t: Json) => t.id === off));
     assert.ok(!(await get('/ride-types?includeInactive=false', R.token)).body.rideTypes.some((t: Json) => t.id === off));
     const one = (await get(`/ride-types/${off}`, R.token)).body;
-    assert.deepEqual([one.priceMinor, one.durationMinutes, one.capacity, one.minLevel, one.minAgeYears, one.active, one.activeFrom], [11500, 60, 4, 'beginner', null, false, null]);
+    assert.deepEqual([one.priceMinor, one.durationMinutes, one.minLevel, one.minAgeYears, one.active, one.activeFrom], [11500, 60, 'beginner', null, false, null]);
+    assert.equal(one.capacity, undefined, 'a ride type has no number of riders: its places come from the arena');
   });
 
   test('list and read: bad input and unknown ids', async () => {
@@ -163,7 +162,7 @@ describe('ride types: the catalogue', () => {
   });
 
   test('editing saves the change, records old and new values, and refuses bad or empty changes', async () => {
-    const id = await makeType({ price: 11500, duration: 60, capacity: 4, minAge: 8 });
+    const id = await makeType({ price: 11500, duration: 60, minAge: 8 });
     const renamed = uniq('Renamed');
     const r = await patch(`/ride-types/${id}`, M.token, { priceMinor: 15000, durationMinutes: 90, name: renamed });
     assert.equal(r.status, 200, r.text);
@@ -177,7 +176,7 @@ describe('ride types: the catalogue', () => {
     assert.ok(!('name' in log) || typeof log.name !== 'object', 'free text is not copied into the log');
 
     assert.equal((await patch(`/ride-types/${id}`, M.token, {})).status, 400);
-    for (const b of [{ priceMinor: -5 }, { durationMinutes: 0 }, { capacity: 0 }, { name: '' }, { active: 'yes' }, { minLevel: 'expert' }, { activeFrom: 'soon' }]) {
+    for (const b of [{ priceMinor: -5 }, { durationMinutes: 0 }, { name: '' }, { active: 'yes' }, { minLevel: 'expert' }, { activeFrom: 'soon' }]) {
       assert.equal((await patch(`/ride-types/${id}`, M.token, b)).status, 400, JSON.stringify(b));
     }
     // A date range is checked against what is already stored.
@@ -214,15 +213,15 @@ describe('scheduling a ride', () => {
     assert.equal((await ctx.admin.query(`SELECT count(*)::int AS n FROM occurrences WHERE ride_type_id = $1`, [t])).rows[0].n, 3);
   });
 
-  test('a ride takes its name, price, length, capacity, level and minimum age from the ride type', async () => {
+  test('a ride takes its name, price, length, level and minimum age from the ride type, and its places from the arena', async () => {
     const name = uniq('Sunset ride');
-    const t = await makeType({ name, price: 11500, duration: 75, capacity: 5, minLevel: 'intermediate', minAge: 8 });
+    const t = await makeType({ name, price: 11500, duration: 75, minLevel: 'intermediate', minAge: 8 });
     const r = await scheduleRide(t, { hour: 10 });
     assert.equal(r.res.status, 201, r.res.text);
     const o = await occurrence(r.id);
     assert.deepEqual(
       [o.format, o.title, o.price_minor, o.minutes, o.capacity, o.min_level, o.min_age_years, o.ride_type_id, o.status],
-      ['ride', name, 11500, 75, 5, 'intermediate', 8, t, 'published'],
+      ['ride', name, 11500, 75, 8, 'intermediate', 8, t, 'published'], // the test arena holds 8
     );
     assert.deepEqual(await auditActions(r.id), ['occurrence.create']);
     const draft = await scheduleRide(t, { hour: 12, status: 'draft' });
@@ -247,14 +246,20 @@ describe('scheduling a ride', () => {
     assert.ok(codes(await book(c.token, ride, c.riderId)).includes('NO_HORSE_ASSIGNED'));
   });
 
-  test('capacity may be lowered for one ride but never raised above the type', async () => {
-    const t = await makeType({ capacity: 4 });
+  test('a ride has as many places as its arena; fewer may be asked for one ride, never more', async () => {
+    const t = await makeType();
+    const full = await scheduleRide(t, { hour: 8 });
+    assert.equal(full.res.status, 201, full.res.text);
+    assert.equal((await occurrence(full.id)).capacity, 8, 'the test arena holds 8');
+    const small = await makeArena();
+    await ctx.admin.query(`UPDATE arenas SET max_capacity = 6 WHERE id = $1`, [small]);
+    assert.equal((await occurrence((await scheduleRide(t, { hour: 8, arenaId: small })).id)).capacity, 6, 'an arena of 6 gives a ride of 6');
     const lower = await scheduleRide(t, { hour: 8, capacity: 2 });
     assert.equal(lower.res.status, 201);
     assert.equal((await occurrence(lower.id)).capacity, 2);
-    const over = await scheduleRide(t, { hour: 8, capacity: 5 });
+    const over = await scheduleRide(t, { hour: 8, capacity: 9 });
     assert.equal(over.res.status, 422);
-    assert.deepEqual(codes(over.res), ['CAPACITY_OVER_TYPE']);
+    assert.deepEqual(codes(over.res), ['ARENA_CAPACITY']);
     for (const c of [0, -1, 2.5, '3']) assert.equal((await scheduleRide(t, { hour: 8, capacity: c as Json })).res.status, 400, String(c));
   });
 
@@ -327,14 +332,12 @@ describe('scheduling a ride', () => {
     assert.deepEqual(codes(r.res), ['ARENA_CLOSED']);
   });
 
-  test('the class schedule cannot create a ride, and class packages cannot name rides', async () => {
+  test('the class schedule cannot create a ride', async () => {
     const t = await post('/schedule', R.token, { branchId: BRANCH, title: 'Sneaky', arenaId: await makeArena(), coachId: (await makeAccount({ role: 'coach' })).id, format: 'ride', startsAt: at(day, 4), endsAt: at(day, 5), capacity: 3 });
     assert.equal(t.status, 400);
-    const pkg = await post('/package-types', M.token, { name: uniq('Pack'), classes: 5, priceMinor: 50000, validDays: 90, classFormats: ['group', 'ride'] });
-    assert.equal(pkg.status, 400);
   });
 
-  test('the database itself refuses a ride without a type, a class with a type, and a package that covers rides', async () => {
+  test('the database itself refuses a ride without a type, and a class with a type', async () => {
     const arenaId = await makeArena();
     const coachId = (await makeAccount({ role: 'coach' })).id;
     const insert = (format: string, rideTypeId: string | null) =>
@@ -344,10 +347,6 @@ describe('scheduling a ride', () => {
       );
     await assert.rejects(insert('ride', null), /ride_has_type/);
     await assert.rejects(insert('group', await makeType()), /ride_has_type/);
-    await assert.rejects(
-      ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, class_formats) VALUES ($1,$2,5,0,30,ARRAY['group','ride']::class_format[])`, [BRANCH, uniq('Bad pack')]),
-      /packages_never_cover_rides/,
-    );
   });
 
   test('the schedule can show classes only, rides only, or both; customers see published rides only', async () => {
@@ -396,16 +395,19 @@ describe('booking and paying for a ride', () => {
     assert.equal(await statusOf(b.body.id), 'confirmed');
   });
 
-  test('a class package can never pay for a ride, and its classes are untouched', async () => {
+  test('a package pays for a ride like for any class: one of its classes is used, and none left means no booking', async () => {
     const t = await makeType();
     const ride = await rideId(t);
     const rider = await readyRider();
-    const pack = await makePackage(rider, { balance: 5, formats: ['group', 'private', 'trial'] });
+    const pack = await makePackage(rider, { balance: 5 });
     const res = await book(R.token, ride, rider, { payWith: 'package', packageId: pack });
-    assert.equal(res.status, 422);
-    assert.deepEqual(codes(res), ['RIDE_NOT_IN_PACKAGE']);
-    assert.equal(await balanceOf(pack), 5);
-    assert.equal(await liveBookings(ride), 0);
+    assert.equal(res.status, 201, res.text);
+    assert.equal(await balanceOf(pack), 4);
+    assert.equal(await liveBookings(ride), 1);
+    const other = await rideId(t, { hour: 11 });
+    const empty = await book(R.token, other, await readyRider(), { payWith: 'package', packageId: await makePackage(await readyRider(), { balance: 0 }) });
+    assert.equal(empty.status, 422);
+    assert.equal(await liveBookings(other), 0);
   });
 
   test('reception books a ride for a walk-in child of a guardian; a sibling\'s package is neither used nor touched', async () => {
@@ -424,7 +426,7 @@ describe('booking and paying for a ride', () => {
 
     const sneaky = await book(R.token, ride, child, { payWith: 'package', packageId: pack });
     assert.equal(sneaky.status, 422);
-    assert.ok(codes(sneaky).includes('RIDE_NOT_IN_PACKAGE'));
+    assert.ok(codes(sneaky).includes('PACKAGE_NOT_FOUND'), 'it is not the child’s package');
     assert.equal(await balanceOf(pack), 5);
   });
 
@@ -454,8 +456,8 @@ describe('booking and paying for a ride', () => {
   });
 
   test('the last place cannot be taken twice', async () => {
-    const t = await makeType({ capacity: 1 });
-    const ride = await rideId(t);
+    const t = await makeType();
+    const ride = await rideId(t, { capacity: 1 });
     const [a, b] = [await customer(), await customer()];
     const results = await Promise.all([book(a.token, ride, a.riderId), book(b.token, ride, b.riderId)]);
     for (const r of results) assert.ok([201, 409, 422].includes(r.status), r.text);
@@ -498,15 +500,16 @@ describe('booking and paying for a ride', () => {
 });
 
 describe('closing a ride for weather, and the horses on a ride', () => {
-  test('horses must be approved for the ride\'s location, as for any class', async () => {
+  test('a horse must share a level with the arena of the ride, as for any class', async () => {
     const ride = await scheduleRide(await makeType());
     const rider = await readyRider();
     await directBooking({ occurrenceId: ride.id, riderId: rider });
-    const unapproved = await makeHorse([]);
+    await ctx.admin.query(`UPDATE arenas SET supported_levels = '{beginner}' WHERE id = $1`, [ride.arenaId]);
+    const unapproved = await makeHorse(['advanced']);
     const no = await post(`/schedule/${ride.id}/horses`, R.token, { horseId: unapproved, riderId: rider });
     assert.equal(no.status, 422);
     assert.ok(codes(no).includes('ARENA_UNSUITABLE'));
-    const approved = await makeHorse([ride.arenaId]);
+    const approved = await makeHorse(['beginner']);
     const yes = await post(`/schedule/${ride.id}/horses`, R.token, { horseId: approved, riderId: rider });
     assert.equal(yes.status, 201, yes.text);
   });
@@ -518,7 +521,7 @@ describe('closing a ride for weather, and the horses on a ride', () => {
     const heldBooking = await book(held.token, ride.id, held.riderId);
     const paidRider = await readyRider();
     const paidBooking = await directBooking({ occurrenceId: ride.id, riderId: paidRider });
-    const horse = await makeHorse([ride.arenaId]);
+    const horse = await makeHorse();
     assert.equal((await post(`/schedule/${ride.id}/horses`, R.token, { horseId: horse, riderId: paidRider })).status, 201);
 
     const body = { reason: 'Storm on the coast', cause: 'weather' };
@@ -541,7 +544,6 @@ describe('closing a ride for weather, and the horses on a ride', () => {
 
     // The horse is free again for another ride at the same time.
     const other = await scheduleRide(t, { hour: 8 });
-    await ctx.admin.query(`INSERT INTO horse_arenas (horse_id, arena_id) VALUES ($1,$2)`, [horse, other.arenaId]);
     const otherRider = await readyRider();
     await directBooking({ occurrenceId: other.id, riderId: otherRider });
     assert.equal((await post(`/schedule/${other.id}/horses`, R.token, { horseId: horse, riderId: otherRider })).status, 201);
@@ -552,14 +554,14 @@ describe('the rides report', () => {
   test('counts rides, places, bookings and no-shows by type, ignores classes, and counts cancelled rides separately', async () => {
     const rday = randomDay();
     const name = uniq('Report ride');
-    const t = await makeType({ name, capacity: 4, price: 11500 });
-    const ride = await rideId(t, { day: rday, hour: 9 });
+    const t = await makeType({ name, price: 11500 });
+    const ride = await rideId(t, { day: rday, hour: 9, capacity: 4 });
     const [a, b, c] = [await readyRider(), await readyRider(), await readyRider()];
     await directBooking({ occurrenceId: ride, riderId: a });
     await directBooking({ occurrenceId: ride, riderId: b });
     await directBooking({ occurrenceId: ride, riderId: c, status: 'no_show' });
     await makeClass({ startsAt: rday + 14 * HOUR }); // a class on the same day must not appear
-    const storm = await rideId(t, { day: rday, hour: 12 });
+    const storm = await rideId(t, { day: rday, hour: 12, capacity: 4 });
     assert.equal((await post(`/schedule/${storm}/cancel`, M.token, { reason: 'Storm', cause: 'weather' })).status, 201);
 
     const q = `/reports/rides?from=${encodeURIComponent(at(rday, 0))}&to=${encodeURIComponent(at(rday, 24))}`;

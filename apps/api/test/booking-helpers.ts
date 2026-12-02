@@ -59,10 +59,10 @@ export async function makeClass(o: { branchId?: string; startsAt: number; hours?
 }
 
 /** A package with `balance` classes left. */
-export async function makePackage(riderId: string, o: { balance?: number; status?: string; validUntil?: string; formats?: string[]; branchId?: string } = {}): Promise<string> {
+export async function makePackage(riderId: string, o: { balance?: number; status?: string; validUntil?: string; levels?: string[]; branchId?: string } = {}): Promise<string> {
   const type = (
-    await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, class_formats) VALUES ($1,'Test pack',10,0,365,$2::class_format[]) RETURNING id`, [
-      o.branchId ?? BRANCH, o.formats ?? ['group'],
+    await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days, levels) VALUES ($1,'Test pack',10,0,365,$2::level[]) RETURNING id`, [
+      o.branchId ?? BRANCH, o.levels ?? [],
     ])
   ).rows[0].id;
   const id: string = (

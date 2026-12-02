@@ -20,14 +20,14 @@ import { EditSessionDialog, PublishDialog } from './ScheduleForms';
 
 interface Roster { occurrence: { id: string; title: string; capacity: number }; bookings: RosterBooking[]; waitlist: WaitEntry[] }
 interface Assignment { id: string; horseId: string; horseName: string; horseStatus: string; riderId: string | null; riderName: string | null }
-interface Pkg { id: string; status: string; name: string; balance: number; validUntil: string; rideTypeIds: string[] }
+interface Pkg { id: string; status: string; name: string; balance: number; validUntil: string }
 interface Preview { allowed: boolean; consumesClass: boolean; returnsPackageClass: boolean; reason: string; payment: { receiptId: string; number: string; paidMinor: number; returnedMinor: number } | null }
 interface Customer { id: string; fullName: string; phone: string | null; riders: { id: string; fullName: string; level: string }[] }
 
 type Dialog =
   | { kind: 'addBooking' } | { kind: 'pay'; b: RosterBooking } | { kind: 'receipt'; id: string } | { kind: 'unpaid'; b: RosterBooking }
   | { kind: 'cancelBooking'; b: RosterBooking } | { kind: 'accept'; w: WaitEntry } | { kind: 'dropWait'; w: WaitEntry }
-  | { kind: 'pass'; b: RosterBooking } | { kind: 'move'; b: RosterBooking } | { kind: 'record'; b: RosterBooking } | { kind: 'edit' } | { kind: 'publish' } | { kind: 'complete' } | { kind: 'cancelClass' } | { kind: 'cancelSeries' } | { kind: 'assign' } | { kind: 'unassign'; a: Assignment } | null;
+  | { kind: 'pass'; b: RosterBooking } | { kind: 'move'; b: RosterBooking } | { kind: 'record'; b: RosterBooking } | { kind: 'edit' } | { kind: 'publish' } | { kind: 'checkInAll' } | { kind: 'complete' } | { kind: 'cancelClass' } | { kind: 'cancelSeries' } | { kind: 'assign' } | { kind: 'unassign'; a: Assignment } | null;
 
 /** Check-in opens this long before the start (the server enforces it). */
 const CHECK_IN_EARLY_MS = 60 * 60_000;
@@ -60,6 +60,18 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
   // The schedule row this dialog was opened from does not change while it is open; the roster does.
   const taken = roster.data ? roster.data.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED && b.status !== BOOKING_STATUS.NO_SHOW).length : occ.booked;
   const refresh = () => { roster.reload(); horses.reload(); onChanged(); };
+  /** Riders who can be checked in now: confirmed and paid for. Anyone still owing payment, waitlisted or already in is left out. */
+  const checkInable = (roster.data?.bookings ?? []).filter((b) => b.status === BOOKING_STATUS.CONFIRMED);
+  /** One request per rider, as when checking in by hand, so every rule is checked for each. Says how many went through and who did not. */
+  const checkInAll = async () => {
+    const failed: string[] = [];
+    let ok = 0;
+    for (const b of checkInable) {
+      try { await post(`/bookings/${b.id}/check-in`); ok += 1; } catch (e) { failed.push(`${b.riderName} (${errorText(e)})`); }
+    }
+    if (failed.length) toast(`Checked in ${ok} of ${checkInable.length}. Not checked in: ${failed.join('; ')}`, true);
+    else toast(`Checked in ${ok} ${ok === 1 ? 'rider' : 'riders'}`);
+  };
   const done = () => { setDlg(null); refresh(); };
   /** The session itself changed: the details on this dialog are out of date, so go back to the schedule. */
   const replaced = () => { onChanged(); onClose(); };
@@ -98,6 +110,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
         {can('PATCH /schedule/:') && (draft || occ.status === OCCURRENCE_STATUS.PUBLISHED) && !started && <Btn onClick={() => setDlg({ kind: 'edit' })}>Change time, place or coach</Btn>}
         {can('POST /bookings') && open && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'addBooking' })}>Add rider</Btn>}
         {can('POST /schedule/:/waitlist/refresh') && open && !started && (roster.data?.waitlist.length ?? 0) > 0 && <Btn onClick={offerPlaces}>Offer free places</Btn>}
+        {can('POST /bookings/:/check-in') && open && checkInOpen && checkInable.length > 0 && <Btn kind="primary" onClick={() => setDlg({ kind: 'checkInAll' })}>Check in all ({checkInable.length})</Btn>}
         {can('POST /schedule/:/complete') && mine && open && started && <Btn onClick={() => setDlg({ kind: 'complete' })}>Finish {noun}</Btn>}
         {can('POST /schedule/:/cancel') && (open || draft) && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelClass' })}>Cancel {noun}</Btn>}
         {can('POST /schedule/series/:/cancel') && open && occ.seriesId && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelSeries' })}>Cancel series</Btn>}
@@ -158,7 +171,8 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
           fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'The amount stays owed. Take the payment from this list or from Finance > Outstanding payments.' }]} onSubmit={(v) => post(`/bookings/${dlg.b.id}/confirm-unpaid`, { reason: v.reason })} />
       )}
       {dlg?.kind === 'cancelBooking' && <CancelBooking b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
-      {dlg?.kind === 'accept' && <AcceptOffer w={dlg.w} occ={occ} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === 'accept' && <AcceptOffer w={dlg.w} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === 'checkInAll' && <Confirm title="Check in everyone?" text={`${checkInable.length} confirmed ${checkInable.length === 1 ? 'rider' : 'riders'} will be checked in as here: ${checkInable.map((b) => b.riderName).join(', ')}. If someone has not arrived yet, cancel and use Check in on each rider instead. Riders who still owe payment are not included.`} onClose={() => setDlg(null)} onDone={done} action={checkInAll} />}
       {dlg?.kind === 'dropWait' && <Confirm title="Take off the waitlist?" text={dlg.w.riderName} danger onClose={() => setDlg(null)} onDone={done} action={() => post(`/waitlist/${dlg.w.id}/leave`)} />}
       {dlg?.kind === 'complete' && (
         <FormDialog title={`Finish ${noun}`} submit={`Finish ${noun}`} onClose={() => setDlg(null)} onDone={() => { done(); onClose(); }}
@@ -271,7 +285,7 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
         <Load q={preview}>{(x) => (
           <div className="note" role="status">
             <b>{x.reason}</b><br />
-            {b.payWith === PAY_WITH.PACKAGE && (x.returnsPackageClass ? 'One class goes back to the package.' : x.consumesClass ? 'The package class is used up.' : 'No package class changes.')}
+            {b.payWith === PAY_WITH.PACKAGE && (x.returnsPackageClass ? 'One ride goes back to the package.' : x.consumesClass ? 'The package ride is used up.' : 'No package ride changes.')}
             {x.payment ? ` Paid ${money(x.payment.paidMinor)} (receipt ${x.payment.number})${x.payment.returnedMinor ? `, ${money(x.payment.returnedMinor)} already returned` : ''}.` : b.payWith === PAY_WITH.OFFICE ? ' Nothing has been paid, so nothing is returned.' : ''}
             {x.payment && x.consumesClass ? ' Under the club rules a late cancellation is normally not refunded.' : ''}
           </div>
@@ -296,17 +310,17 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
   );
 }
 
-const packageOptions = (list: Pkg[], rideTypeId: string | null) => [
+const packageOptions = (list: Pkg[]) => [
   { value: PAY_WITH.OFFICE, label: 'Pay at the office' },
-  ...(list.filter((p) => p.status === 'active' && (rideTypeId === null || p.rideTypeIds.includes(rideTypeId))).map((p) => ({ value: p.id, label: `Package: ${p.name} (${p.balance} left)` }))),
+  ...(list.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: `Package: ${p.name} (${p.balance} left)` }))),
 ];
 const paymentBody = (pay: string) => (pay === PAY_WITH.OFFICE ? { payWith: PAY_WITH.OFFICE } : { payWith: PAY_WITH.PACKAGE, packageId: pay });
 
-function AcceptOffer({ w, occ, onClose, onDone }: { w: WaitEntry; occ: Occurrence; onClose: () => void; onDone: () => void }) {
+function AcceptOffer({ w, onClose, onDone }: { w: WaitEntry; onClose: () => void; onDone: () => void }) {
   const pkgs = useQuery<{ packages: Pkg[] }>(`/riders/${w.riderId}/packages`);
   return (
     <FormDialog title={`Accept offer: ${w.riderName}`} submit="Book the place" onClose={onClose} onDone={onDone} initial={{ pay: PAY_WITH.OFFICE }}
-      fields={[{ name: 'pay', label: 'Payment', type: 'select', required: true, options: packageOptions(pkgs.data?.packages ?? [], occ.rideTypeId) }]}
+      fields={[{ name: 'pay', label: 'Payment', type: 'select', required: true, options: packageOptions(pkgs.data?.packages ?? []) }]}
       onSubmit={(v) => post(`/waitlist/${w.id}/accept`, paymentBody(String(v.pay)))} />
   );
 }

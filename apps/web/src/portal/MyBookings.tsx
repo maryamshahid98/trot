@@ -22,12 +22,12 @@ async function addToCalendar(bookingId?: string) {
 }
 
 interface Mine { id: string; fullName: string }
-interface Pack { id: string; riderId: string; family: boolean; name: string; balance: number; status: string; validUntil: string }
+interface Pack { id: string; riderId: string; name: string; balance: number; status: string; validUntil: string }
 
 function RiderPackages({ rider }: { rider: Mine }) {
   const q = useQuery<{ packages: Pack[] }>(`/riders/${rider.id}/packages`);
-  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active' && (!p.family || p.riderId === rider.id)).map((p) => (
-    <div className="tile" key={p.id}><span className="tile-n">{p.balance}</span><span><b>{p.family ? tr('Family') : rider.fullName}</b><br /><span className="sub">{p.name}{p.family ? ` (${rider.fullName})` : ''} · {tr('valid until')} {fmtDate(p.validUntil)}</span></span></div>
+  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active').map((p) => (
+    <div className="tile" key={p.id}><span className="tile-n">{p.balance}</span><span><b>{rider.fullName}</b><br /><span className="sub">{p.name} · {tr('valid until')} {fmtDate(p.validUntil)}</span></span></div>
   ))}</>;
 }
 
@@ -98,7 +98,7 @@ export function MyBookings() {
             <Card title="Coming up">
               {owed(d.bookings.filter(upcoming)) > 0 && <p className="sub">Still to pay at the office: <b>{money(owed(d.bookings.filter(upcoming)), currency)}</b>. You can pay everything at once or each date as it comes.</p>}
               <Table rowKey={(b) => b.id} rows={d.bookings.filter(upcoming).reverse()} empty="No upcoming bookings." cols={[
-                { head: 'When', cell: (b) => fmtDateTime(b.startsAt), width: '1.4fr' }, { head: 'Class or ride', cell: (b) => <b>{b.title}</b> }, { head: 'Rider', cell: (b) => b.riderName },
+                { head: 'When', cell: (b) => fmtDateTime(b.startsAt), width: '1.4fr' }, { head: 'Ride', cell: (b) => <b>{b.title}</b> }, { head: 'Rider', cell: (b) => b.riderName },
                 { head: 'Status', cell: (b) => <span><Badge value={b.inReview ? 'in_review' : b.status} />{b.inReview && b.holdExpiresAt && <><br /><span className="sub">Held until {fmtDateTime(b.holdExpiresAt)}</span></>}{b.seriesId && <><br /><span className="sub">Weekly</span></>}</span> },
                 { head: 'Payment', cell: paid },
                 { head: '', right: true, width: '1.8fr', cell: (b) => (
@@ -112,7 +112,7 @@ export function MyBookings() {
             {d.waitlist.length > 0 && (
               <Card title="Waitlist">
                 <Table rowKey={(w) => w.id} rows={d.waitlist} cols={[
-                  { head: 'When', cell: (w) => fmtDateTime(w.startsAt) }, { head: 'Class or ride', cell: (w) => <b>{w.title}</b> }, { head: 'Rider', cell: (w) => w.riderName },
+                  { head: 'When', cell: (w) => fmtDateTime(w.startsAt) }, { head: 'Ride', cell: (w) => <b>{w.title}</b> }, { head: 'Rider', cell: (w) => w.riderName },
                   { head: 'Status', cell: (w) => <span><Badge value={w.status} />{w.offerExpiresAt && <><br /><span className="sub">Answer by {fmtDateTime(w.offerExpiresAt)}</span></>}</span> },
                   { head: '', right: true, width: '1.6fr', cell: (w) => (
                     <span className="actions">

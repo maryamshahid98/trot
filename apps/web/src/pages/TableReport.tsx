@@ -5,7 +5,7 @@ import { qs, useQuery } from '../lib/useApi';
 import { Btn, Card, Load, Table } from '../ui/kit';
 
 export const LIST_REPORTS = [
-  ['daily', 'Daily operations'], ['class-occupancy', 'Class occupancy'], ['instructors', 'Instructors'], ['horse-welfare', 'Horse welfare'], ['progression', 'Rider progress'],
+  ['daily', 'Daily operations'], ['class-occupancy', 'Ride occupancy'], ['instructors', 'Instructors'], ['horse-welfare', 'Horse welfare'], ['progression', 'Rider progress'],
   ['package-liability', 'Package liability'], ['walk-ins', 'Walk-ins'], ['receivables', 'Sales and receivables'], ['reconciliation', 'Reconciliation'], ['incidents', 'Incidents'],
 ] as const;
 
