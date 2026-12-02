@@ -4,6 +4,8 @@ import { checkEligibility } from "../src/index.ts";
 import { NOW, at, booking, occ, policy, rider } from "./fixtures.ts";
 
 const base = { now: NOW, policy, payWith: "package" as const, packageBalance: 12, riderBookings: [] };
+// The club asks for no papers by default. These tests are about the rule for a club that switches the papers back on.
+const papers = { ...policy, requireMedicalForm: true, requireWaiver: true };
 const codes = (r: ReturnType<typeof checkEligibility>) => r.reasons.map((x) => x.code);
 
 test("an approved rider with documents can book", () => {
@@ -12,7 +14,7 @@ test("an approved rider with documents can book", () => {
 });
 
 test("a rider who is not yet approved cannot book", () => {
-  assert.ok(codes(checkEligibility({ ...base, rider: rider({ status: "pending_review" }), occurrence: occ() })).includes("RIDER_NOT_ACTIVE"));
+  assert.ok(codes(checkEligibility({ ...base, policy: papers, rider: rider({ status: "pending_review" }), occurrence: occ() })).includes("RIDER_NOT_ACTIVE"));
 });
 
 test("level below the class requirement is blocked with a clear reason", () => {
@@ -21,7 +23,7 @@ test("level below the class requirement is blocked with a clear reason", () => {
 });
 
 test("a medical form that expires before the class date blocks booking", () => {
-  const r = checkEligibility({ ...base, rider: rider({ medicalFormExpiresAt: at(3) }), occurrence: occ({ startsAt: at(8), endsAt: at(8, 17) }) });
+  const r = checkEligibility({ ...base, policy: papers, rider: rider({ medicalFormExpiresAt: at(3) }), occurrence: occ({ startsAt: at(8), endsAt: at(8, 17) }) });
   assert.deepEqual(codes(r), ["MEDICAL_EXPIRED"]);
 });
 
@@ -31,7 +33,7 @@ test("a medical form still valid on the class day is fine", () => {
 });
 
 test("missing medical form and waiver are both reported at once", () => {
-  const r = checkEligibility({ ...base, rider: rider({ medicalFormExpiresAt: undefined, waiverSignedAt: undefined }), occurrence: occ() });
+  const r = checkEligibility({ ...base, policy: papers, rider: rider({ medicalFormExpiresAt: undefined, waiverSignedAt: undefined }), occurrence: occ() });
   assert.deepEqual(codes(r), ["MEDICAL_MISSING", "WAIVER_MISSING"]);
 });
 
@@ -115,6 +117,11 @@ test("a class with no minimum age ignores age", () => {
 });
 
 test("ride safety checks still apply: level, documents and guardian", () => {
-  const r = checkEligibility({ ...office, rider: rider({ level: "beginner", medicalFormExpiresAt: undefined, guardianId: undefined }), occurrence: ride({ minLevel: "advanced" }) });
+  const r = checkEligibility({ ...office, policy: papers, rider: rider({ level: "beginner", medicalFormExpiresAt: undefined, guardianId: undefined }), occurrence: ride({ minLevel: "advanced" }) });
   assert.deepEqual(codes(r).sort(), ["GUARDIAN_REQUIRED", "LEVEL_TOO_LOW", "MEDICAL_MISSING"].sort());
+});
+
+test("by default no medical form or waiver is needed to book", () => {
+  const r = checkEligibility({ ...base, rider: rider({ medicalFormExpiresAt: undefined, waiverSignedAt: undefined }), occurrence: occ() });
+  assert.equal(r.allowed, true);
 });

@@ -43,14 +43,15 @@ export const DEFAULT_POLICY: Policy = {
   allowManagerUnpaidConfirmation: true,
   waitlistOfferMinutes: 120,
   maxBookingsPerRiderPerDay: 2,
-  requireMedicalForm: true,
-  requireWaiver: true,
+  // At the club's request nobody needs a waiver or a medical form to book. A manager can switch either back on (Administration, Booking rules).
+  requireMedicalForm: false,
+  requireWaiver: false,
   guardianRequiredUnderAge: 18,
   horseMaxSessionsPerDay: 3,
   horseMaxSessionsPerWeek: 15,
   horseMinRestBetweenMinutes: 60,
   horseSelection: "staff_assigns",
-  adjustmentManagerThresholdMinor: 50_000, // SAR 500.00
+  adjustmentManagerThresholdMinor: 50_000, // AED 500.00
 };
 
 export const MS = { minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 } as const;
