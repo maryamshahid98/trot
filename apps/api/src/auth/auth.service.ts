@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { errorMessage } from '../common/errors.ts';
 import { ACCOUNT_STATUS, AUDIT, ENTITY, LIMITS, ROLE } from '../config/constants.ts';
 import { linkWalkInRiders } from './link-riders.ts';
+import { queueForAccounts } from '../notifications/outbox.ts';
 import { APP_CONFIG } from '../config/env.ts';
 import type { AppConfig } from '../config/env.ts';
 import { DbService } from '../db/db.service.ts';
@@ -52,10 +53,23 @@ export class AuthService {
       `UPDATE accounts
           SET failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
               locked_until  = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3::int) ELSE locked_until END
-        WHERE id = $1 RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS now_locked`,
+        WHERE id = $1 RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS now_locked, (failed_logins = 0 AND locked_until > now()) AS just_locked`,
       [accountId, maxFailedLogins, lockoutMinutes],
     );
     await this.audit(this.db, accountId, AUDIT.LOGIN_FAILED, { lockedNow: !!u.rows[0]?.now_locked, ...detail });
+    // The sign-in screen says the same thing for every failure, so the person who owns the account would never know. Tell them by message.
+    if (u.rows[0]?.just_locked) await this.tellLocked(accountId, lockoutMinutes);
+  }
+
+  /** Sends the account's owner a message that it is locked and for how long. A problem here must never stop the sign-in answer. */
+  private async tellLocked(accountId: string, minutes: number) {
+    try {
+      const branch = (await this.db.query(`SELECT branch_id::text AS id FROM account_branches WHERE account_id = $1 LIMIT 1`, [accountId])).rows[0]?.id as string | undefined;
+      if (!branch) return;
+      await this.db.scoped({ branchIds: [branch], role: ROLE.MANAGER }, (c) => queueForAccounts(c, [accountId], { event: 'auth.account_locked', branchId: branch, dedupeKey: `locked:${accountId}:${Date.now()}`, data: { minutes } }));
+    } catch (e) {
+      this.log.warn(`Could not queue the lock message: ${errorMessage(e)}`);
+    }
   }
 
   /**

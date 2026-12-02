@@ -13,6 +13,7 @@ export type NotifyEvent =
   | 'class.cancelled'
   | 'class.changed'
   | 'auth.reset_code'
+  | 'auth.account_locked'
   | 'booking.in_review'
   | 'booking.approved'
   | 'booking.review_rejected'
@@ -42,6 +43,7 @@ export const EVENT_KIND: Record<NotifyEvent, 'essential' | 'reminder'> = {
   'class.cancelled': 'essential',
   'class.changed': 'essential',
   'auth.reset_code': 'essential',
+  'auth.account_locked': 'essential',
   'waitlist.offered': 'essential',
   'class.reminder': 'reminder',
   'package.low_balance': 'reminder',
@@ -91,6 +93,10 @@ const EN: Record<NotifyEvent, Template> = {
   'review.requested': (d, c) => ({
     subject: `To review: ${text(d.riderName)}`,
     body: `${text(d.riderName)} is waiting for approval for ${text(d.title)} on ${when(d.startsAt, c)}. Check the documents and decide by ${when(d.decideBy, c)}, on the Bookings screen.`,
+  }),
+  'auth.account_locked': (d) => ({
+    subject: 'Your account was locked',
+    body: `Hello,\n\nThere were several wrong passwords for your account, so it is locked for ${text(d.minutes, '15')} minutes. If that was you, wait and try again, or use "Forgot password" on the sign-in page.\n\nIf it was not you, someone may be guessing your password. Tell the club, and choose a new password once you are back in.`,
   }),
   'auth.reset_code': (d) => ({
     subject: 'Your code to choose a new password',
