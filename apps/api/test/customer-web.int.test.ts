@@ -672,12 +672,14 @@ describe('an email the club does not know, where only the club adds customers', 
 
 describe('horse levels', () => {
   test('a horse takes its level’s riders and limits, keeps its own where they differ, and follows later changes', async () => {
-    const m = await staff('manager');
-    const put = (body: object, token = m.token) => api('PUT', '/horse-levels/advanced', { token, body: { branchId: BRANCH, ...body } });
+    // A branch of its own: saving a level rewrites every horse of that level in the branch, and other test files use the shared one.
+    const branch = await makeBranch();
+    const m = await staff('manager', [branch]);
+    const put = (body: object, token = m.token) => api('PUT', '/horse-levels/advanced', { token, body: { branchId: branch, ...body } });
     const first = await put({ riderLevels: ['advanced', 'intermediate'], maxRiderWeightKg: 100, minRiderAge: 14, maxSessionsPerDay: 2 });
     assert.equal(first.status, 200, first.text);
-    assert.equal((await put({ riderLevels: ['advanced'] }, (await staff('reception')).token)).status, 403);
-    const made = await post('/horses', m.token, { branchId: BRANCH, name: `Level horse ${Date.now()}`, level: 'advanced', maxRiderWeightKg: 70 });
+    assert.equal((await put({ riderLevels: ['advanced'] }, (await staff('reception', [branch])).token)).status, 403);
+    const made = await post('/horses', m.token, { branchId: branch, name: `Level horse ${Date.now()}`, level: 'advanced', maxRiderWeightKg: 70 });
     assert.equal(made.status, 201, made.text);
     const read = async () => (await api('GET', `/horses/${made.body.id}`, { token: m.token })).body;
     let h = await read();
@@ -688,7 +690,7 @@ describe('horse levels', () => {
     // clearing its own limit takes the level's again
     await api('PATCH', `/horses/${made.body.id}`, { token: m.token, body: { maxRiderWeightKg: null } });
     assert.equal((await read()).maxRiderWeightKg, 95);
-    assert.equal((await post('/horses', m.token, { branchId: BRANCH, name: `No level ${Date.now()}` })).status, 400);
+    assert.equal((await post('/horses', m.token, { branchId: branch, name: `No level ${Date.now()}` })).status, 400);
   });
 });
 
