@@ -1,4 +1,4 @@
-import { ConflictException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { MS, spotsLeft } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
@@ -8,6 +8,7 @@ import type { Tx } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
 import { AUDIT, BOOKING_STATUS, ENTITY, OCCURRENCE_STATUS, PAY_WITH, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
+import { AssignmentsService } from '../horses/assignments.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { CancelBooking, IdParam, Reschedule, SeriesParam } from './bookings.schemas.ts';
 import { BookingsService } from './bookings.service.ts';
@@ -29,6 +30,7 @@ export class ChangesService {
   constructor(
     @Inject(DbService) private readonly db: DbService,
     @Inject(BookingsService) private readonly bookings: BookingsService,
+    @Inject(AssignmentsService) private readonly horses: AssignmentsService,
   ) {}
 
   /** The booking asked about and, for "all", every coming date made with it. Only ones the caller may see. */
@@ -109,6 +111,9 @@ export class ChangesService {
     if (kind(from).priceMinor !== kind(to).priceMinor) return [reason('PRICE_DIFFERS', 'The price is different on that date. Cancel and book again, or ask the club.')];
 
     await expireStaleHolds(c, occ.id, occ.branchId, now);
+    // A date in an open slot needs a horse for this rider before its rules are read. It is given back if nothing is moved.
+    await this.horses.reserveFor(c, occ.id, b.riderId, user);
+    occ.capacity = (await lockOccurrence(c, occ.id))!.capacity;
     // The booking being moved must not count against itself.
     const ev = await evaluate(c, { occ, riderId: b.riderId, payWith: PAY_WITH.OFFICE, now, policy, ignoreBookingId: bookingId });
     if (ev.kind !== 'checked') return [reason('RIDER_WRONG_BRANCH', 'This rider belongs to a different branch.')];
@@ -116,12 +121,17 @@ export class ChangesService {
     // The class was already taken from the package, so only the package's other rules matter here.
     if (b.payWith === PAY_WITH.PACKAGE) problems.push(...(await checkPackage(c, b.packageId, b.riderId, occ)).problems);
     if (spotsLeft(occ, ev.inClass, now, policy) - ev.offered <= 0) problems.push(reason('CLASS_FULL', 'That date is full.'));
-    if (problems.length || !apply) return problems;
+    if (problems.length || !apply) {
+      await this.horses.releaseSpare(c, occ.id);
+      return problems;
+    }
 
     const hold = b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? new Date(b.payAtSession ? occ.endsAt : Number(b.holdExpiresAt)).toISOString() : null;
     // A horse put aside for this rider on the old date is free again.
     await c.query(`DELETE FROM horse_assignments WHERE occurrence_id = $1 AND rider_id = $2`, [from.id, b.riderId]);
     await c.query(`UPDATE bookings SET occurrence_id = $2, hold_expires_at = $3 WHERE id = $1`, [bookingId, occ.id, hold]);
+    await this.horses.releaseSpare(c, occ.id);
+    await this.horses.releaseSpare(c, from.id);
     await writeAudit(c, user, occ.branchId, AUDIT.BOOKING_RESCHEDULE, ENTITY.BOOKING, bookingId, { from: from.id, to: occ.id });
     await queueForRider(c, b.riderId, { event: 'class.changed', branchId: occ.branchId, occurrenceId: occ.id, dedupeKey: `booking:${bookingId}:moved:${occ.id}:${now}`, data: {} });
     await promoteWaitlist(c, { ...was, branchId: from.branchId }, now, policy, user);
@@ -171,8 +181,12 @@ export class ChangesService {
         const reasons = await this.db.scoped(scoped, (c) => this.move(c, p.bookingId, p.occurrenceId!, user, apply));
         moves.push({ ...p, ok: reasons.length === 0, reasons });
       } catch (e: unknown) {
-        if ((e as { code?: string }).code !== '23505') throw e;
-        moves.push({ ...p, ok: false, reasons: [reason('DUPLICATE_BOOKING', 'This rider already has a booking on that date.')] });
+        const code = (e as { code?: string }).code;
+        const refused = code === '23505' ? reason('DUPLICATE_BOOKING', 'This rider already has a booking on that date.')
+          : code === 'TR001' ? reason('SLOT_FULL', 'That slot is full.')
+          : code === 'TR002' || e instanceof UnprocessableEntityException ? reason('NO_HORSE_FREE', 'No suitable horse is free at that time.') : null;
+        if (!refused) throw e;
+        moves.push({ ...p, ok: false, reasons: [refused] });
       }
     }
     moves.sort((x, y) => x.fromStartsAt.getTime() - y.fromStartsAt.getTime());

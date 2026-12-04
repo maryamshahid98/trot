@@ -7,6 +7,7 @@ import { parse } from '../common/validate.ts';
 import { AUDIT, BOOKING_STATUS, ENTITY, LIMITS } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
+import { dueSql, paidSql } from './installments.ts';
 import { IdParam } from './payments.schemas.ts';
 
 const Query = z.object({ branchId: uuid.optional() });
@@ -53,7 +54,18 @@ export class MoneyDueService {
           [branchId, BOOKING_STATUS.CANCELLED, LIMITS.moneyDueListLimit],
         )
       ).rows as { dueMinor: number }[];
+      // Packages being paid in parts.
+      const packages = (
+        await c.query(
+          `SELECT rp.id AS "packageId", r.full_name AS "riderName", pt.name, rp.total_minor AS "totalMinor", ${paidSql('rp.id')} AS "paidMinor", ${dueSql('rp')} AS "dueMinor"
+             FROM rider_packages rp JOIN riders r ON r.id = rp.rider_id JOIN package_types pt ON pt.id = rp.package_type_id
+            WHERE r.branch_id = $1 AND rp.status IN ('active', 'frozen') AND ${dueSql('rp')} > 0
+            ORDER BY rp.purchased_at, rp.id LIMIT $2`,
+          [branchId, LIMITS.moneyDueListLimit],
+        )
+      ).rows as { dueMinor: number }[];
       return {
+        packages, packagesMinor: packages.reduce((n, x) => n + x.dueMinor, 0),
         unpaid, unpaidMinor: unpaid.reduce((n, x) => n + x.priceMinor, 0),
         refunds, refundMinor: refunds.reduce((n, x) => n + x.dueMinor, 0),
       };

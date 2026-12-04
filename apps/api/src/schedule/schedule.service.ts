@@ -85,13 +85,19 @@ export class ScheduleService {
         `SELECT o.id, o.title, o.format, o.min_level AS "minLevel", o.status, o.capacity,
                 o.price_minor AS "priceMinor", o.arena_id AS "arenaId", a.name AS "arenaName",
                 -- The places really on offer: no more than the arena takes, or than the horses assigned where a horse is required.
-                LEAST(o.capacity,
+                -- A ride in an open slot has its own riders plus whatever the slot still has free (the other ride types share it).
+                CASE WHEN o.slot_id IS NOT NULL THEN LEAST(o.capacity,
+                  (SELECT count(*)::int FROM bookings k WHERE k.occurrence_id = o.id
+                      AND (k.status IN ('confirmed','checked_in','completed') OR (k.status = 'pending_office_payment' AND k.hold_expires_at > now())))
+                  + GREATEST(0, (SELECT s.capacity - (SELECT count(*)::int FROM bookings k JOIN occurrences x ON x.id = k.occurrence_id WHERE x.slot_id = s.id
+                      AND (k.status IN ('confirmed','checked_in','completed') OR (k.status = 'pending_office_payment' AND k.hold_expires_at > now()))) FROM slots s WHERE s.id = o.slot_id)))
+                ELSE LEAST(o.capacity,
                       CASE WHEN EXISTS (SELECT 1 FROM occurrence_overrides v WHERE v.occurrence_id = o.id AND 'ARENA_CAPACITY' = ANY(v.codes)) THEN o.capacity ELSE a.max_capacity END,
                       CASE WHEN o.horse_required AND EXISTS (SELECT 1 FROM horse_assignments h WHERE h.occurrence_id = o.id)
                            THEN (SELECT count(DISTINCT h.horse_id)::int FROM horse_assignments h JOIN horses x ON x.id = h.horse_id WHERE h.occurrence_id = o.id AND x.status = 'available')
-                           ELSE o.capacity END) AS places,
+                           ELSE o.capacity END) END AS places,
                 o.coach_id AS "coachId", ac.full_name AS "coachName",
-                o.ride_type_id AS "rideTypeId", o.min_age_years AS "minAgeYears", o.series_id AS "seriesId",
+                o.ride_type_id AS "rideTypeId", o.min_age_years AS "minAgeYears", o.series_id AS "seriesId", o.slot_id AS "slotId",
                 ${sessionHorses('o.id')} AS horses,
                 (SELECT count(*)::int FROM bookings k WHERE k.occurrence_id = o.id
                     AND (k.status IN ('confirmed','checked_in','completed') OR (k.status = 'pending_office_payment' AND k.hold_expires_at > now()))) AS booked,
@@ -169,7 +175,7 @@ export class ScheduleService {
       const places = (
         await c.query(
           `SELECT a.id, a.name, ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = a.id) AS "coachIds", a.shared_use AS shared, a.supported_levels::text[] AS levels, ${slotsSql('a.id')} AS hours, EXISTS (SELECT 1 FROM arena_closures x WHERE x.arena_id = a.id AND x.during && tstzrange($2::timestamptz, $3::timestamptz)) AS closed
-             FROM arenas a WHERE a.branch_id = $1 AND a.removed_at IS NULL ORDER BY a.name`,
+             FROM arenas a WHERE a.branch_id = $1 AND a.removed_at IS NULL AND a.active AND NOT a.off_site ORDER BY a.name`,
           [branchId, from, to],
         )
       ).rows as { id: string; name: string; shared: boolean; closed: boolean; levels: string[]; hours: Slot[]; coachIds: string[] }[];
@@ -230,12 +236,14 @@ export class ScheduleService {
         const o = (
           await c.query(
             `SELECT branch_id AS "branchId", title, format, min_level AS "minLevel", arena_id AS "arenaId", coach_id AS "coachId", capacity,
-                    price_minor AS "priceMinor", status, ride_type_id AS "rideTypeId", ${EPOCH_MS('lower(during)')} AS "startsAt", ${EPOCH_MS('upper(during)')} AS "endsAt"
+                    price_minor AS "priceMinor", status, ride_type_id AS "rideTypeId", slot_id AS "slotId", ${EPOCH_MS('lower(during)')} AS "startsAt", ${EPOCH_MS('upper(during)')} AS "endsAt"
                FROM occurrences WHERE id = $1 FOR UPDATE`,
             [id],
           )
         ).rows[0];
         if (!o) throw new NotFoundException('Class not found.');
+        // A ride in a slot keeps the slot's time, place and coach, so those are changed on the slot.
+        if (o.slotId) throw refuse('This ride is in a slot. Change the slot instead.', 'IN_SLOT');
         const was = { startsAt: Number(o.startsAt), endsAt: Number(o.endsAt) };
         if (o.status !== OCCURRENCE_STATUS.DRAFT && o.status !== OCCURRENCE_STATUS.PUBLISHED) throw refuse(`A ${o.status} session cannot be changed.`, 'NOT_EDITABLE');
         if (publish && o.status !== OCCURRENCE_STATUS.DRAFT) throw refuse('This is already published.', 'ALREADY_PUBLISHED');
@@ -421,7 +429,7 @@ export class ScheduleService {
     const arena = (
       await c.query(`SELECT max_capacity AS "maxCapacity", supported_levels::text[] AS levels, shared_use AS shared, ${slotsSql('arenas.id')} AS hours,
               ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id) AS "coachIds",
-              (SELECT string_agg(s.full_name, ', ' ORDER BY s.full_name) FROM arena_coaches ac JOIN accounts s ON s.id = ac.coach_id WHERE ac.arena_id = arenas.id) AS "coachNames" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
+              (SELECT string_agg(s.full_name, ', ' ORDER BY s.full_name) FROM arena_coaches ac JOIN accounts s ON s.id = ac.coach_id WHERE ac.arena_id = arenas.id) AS "coachNames" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL AND active`, [b.arenaId, branchId])
     ).rows[0];
     if (!arena) throw new BadRequestException('Unknown arena for this branch.');
     const coach = await c.query(

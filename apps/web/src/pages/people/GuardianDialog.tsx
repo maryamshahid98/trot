@@ -20,7 +20,7 @@ export function GuardianDialog({ riderId, onClose, onDone }: { riderId: string; 
       <FormDialog title="New parent or guardian" submit="Create and link" onClose={() => setAdding(false)} onDone={onDone}
         fields={[
           { name: 'fullName', label: 'Full name', type: 'text', required: true },
-          { name: 'phone', label: 'Phone', type: 'tel', hint: 'Digits with an optional leading +. Give a phone number or an email.' },
+          { name: 'phone', label: 'Mobile Number', type: 'tel', hint: 'Digits with an optional leading +. Give a mobile number or an email.' },
           { name: 'email', label: 'Email', type: 'email' },
         ]}
         onSubmit={async (v) => {

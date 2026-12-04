@@ -62,10 +62,10 @@ const REPORTS: Record<string, Report> = {
   'package-liability': {
     title: 'Packages still owed to riders', managersOnly: true,
     columns: [['Rider'], ['Package'], ['Status'], ['Classes left'], ['Valid until'], ['Value left', 'money']],
-    sql: `SELECT r.full_name, t.name, p.status, l.balance::int, to_char(p.valid_until, 'YYYY-MM-DD'), (t.price_minor::bigint * l.balance / t.classes)::int
+    sql: `SELECT r.full_name, t.name, p.status, l.balance::int, to_char(p.valid_until, 'YYYY-MM-DD'), (p.total_minor::bigint * l.balance / t.classes)::int
       FROM rider_packages p JOIN riders r ON r.id = p.rider_id JOIN package_types t ON t.id = p.package_type_id
       CROSS JOIN LATERAL (SELECT coalesce(sum(delta), 0) AS balance FROM package_ledger WHERE rider_package_id = p.id) l
-      WHERE r.branch_id = $1 AND p.status IN ('active', 'frozen') AND l.balance > 0 AND p.purchased_at < $3::timestamptz AND p.valid_until >= $2::timestamptz ORDER BY p.valid_until, 1`,
+      WHERE r.branch_id = $1 AND p.status IN ('active', 'frozen') AND l.balance > 0 AND p.purchased_at < $3::timestamptz AND (p.valid_until IS NULL OR p.valid_until >= $2::timestamptz) ORDER BY p.valid_until, 1`,
   },
   'walk-ins': {
     title: 'Walk-in and single visits', managersOnly: true,

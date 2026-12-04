@@ -37,8 +37,11 @@ export const places = (n: number): string => `${n} ${n === 1 ? 'place' : 'places
 export const pct = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
 
 /** 'pending_office_payment' -> 'Pending office payment' */
+let levelNames: Record<string, string> = {};
+export const setLevelNames = (names: Record<string, string>) => { levelNames = names; };
 export const label = (s: string | null | undefined): string => {
   if (!s) return '';
+  if (levelNames[s]) return levelNames[s]!;
   const t = s.replace(/_/g, ' ');
   return t.charAt(0).toUpperCase() + t.slice(1);
 };

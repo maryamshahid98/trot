@@ -24,6 +24,8 @@ export type Theme = (typeof THEME)[keyof typeof THEME];
 export const isEmail = (s: string): boolean => /^\S+@\S+\.\S+$/.test(s.trim());
 /** Arabic is hidden until its translation covers every screen. The translation files are kept. */
 export const ARABIC_ENABLED: boolean = false;
+/** Screens the club's sheet does not ask for. They are only hidden: their data and rules are kept, and each can be switched back on here. */
+export const SHOW: Record<'waitlist' | 'incidents' | 'progress' | 'messages' | 'horseCare', boolean> = { waitlist: false, incidents: false, progress: false, messages: false, horseCare: false };
 export const LOCALE = { EN: 'en', AR: 'ar' } as const;
 export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
 
@@ -60,7 +62,7 @@ export const NAV = [
   { group: 'Set up the club', key: 'horses', path: PATH.HORSES, icon: 'M4 20V9l4-5 3 3h4l5 5v8', roles: ALL_STAFF, needs: 'GET /horses' },
   { group: 'Run the club', key: 'calendar', path: PATH.CALENDAR, icon: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M8 3v4M16 3v4', roles: ALL_STAFF, needs: 'GET /schedule' },
   { group: 'Run the club', key: 'people', path: PATH.PEOPLE, icon: 'M2 20a7 7 0 0 1 14 0M18 20a6 6 0 0 0-3-5M16 4.5a3.5 3.5 0 0 1 0 7M9 4.5a3.5 3.5 0 1 0 0 7', roles: FRONT, needs: 'GET /riders' },
-  { group: 'Run the club', key: 'bookings', path: PATH.BOOKINGS, icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z', roles: FRONT, needs: 'GET /bookings' },
+  { group: 'Run the club', key: 'bookings', path: PATH.BOOKINGS, icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z', roles: FRONT, needs: 'GET /bookings/register' },
   { group: 'Run the club', key: 'staff', path: PATH.STAFF, icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0', roles: ALL_STAFF, needs: 'GET /staff-leave' },
   { group: 'Money', key: 'money', path: PATH.MONEY, icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4', roles: FRONT, needs: 'GET /receipts' },
   { group: 'Follow up', key: 'progress', path: PATH.PROGRESS, icon: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z', roles: [ROLE.COACH, ...MANAGERS], needs: 'GET /assessments' },
@@ -96,13 +98,14 @@ export const NO_RIDER_MONEY_TITLES: readonly string[] = ['scheduler'];
 /** The screens a limited title sees. Ordinary roles follow each menu item's own list. */
 export const TITLE_SCREENS: Record<string, readonly string[]> = {
   scheduler: ['dashboard', 'calendar', 'bookings', 'people', 'horses', 'staff', 'security'],
-  finance: ['dashboard', 'bookings', 'people', 'offers', 'money', 'reports', 'security'],
+  finance: ['dashboard', 'calendar', 'bookings', 'people', 'offers', 'money', 'reports', 'security'],
 };
+const HIDDEN_MENU: readonly string[] = [...(SHOW.progress ? [] : ['progress']), ...(SHOW.messages ? [] : ['comms'])];
 /** What a signed-in person may see in the menu. */
 export const menuFor = (role: string, title: string | undefined, can: (request: string) => boolean) => {
   // A limited title has its own list of screens; everyone else follows each menu item's roles.
   const own = title ? TITLE_SCREENS[title] : undefined;
-  return NAV.filter((n) => (own ? own.includes(n.key) : (n.roles as readonly string[]).includes(role)) && can(n.needs));
+  return NAV.filter((n) => !HIDDEN_MENU.includes(n.key) && (own ? own.includes(n.key) : (n.roles as readonly string[]).includes(role)) && can(n.needs));
 };
 export const ACCOUNT_STATUSES_SETTABLE = ['active', 'locked'] as const;
 export const INCIDENT_SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;

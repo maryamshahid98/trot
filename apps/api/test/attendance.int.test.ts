@@ -1,6 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, ctx, makeBranch, startApp, stopApp } from './helpers.ts';
+import { api, BRANCH, ctx, makeBranch, startApp, stopApp } from './helpers.ts';
 import { balanceOf, codes, makeClass, makePackage, makeRider, readyRider, verifyDocs } from './booking-helpers.ts';
 import { auditActions, customer, directBooking, MIN, post, staff, statusOf } from './flow-helpers.ts';
 
@@ -38,6 +38,54 @@ describe('POST /bookings/:id/check-in', () => {
     const l = await post(`/bookings/${late}/check-in`, rec.token);
     assert.equal(l.status, 409);
     assert.deepEqual(codes(l), ['CHECKIN_CLOSED']);
+  });
+
+  test('a rider missed at the desk can be marked present after the end, by reception or a manager, not a coach or if unpaid', async () => {
+    const rec = await staff();
+    const coach = await staff('coach');
+    const occ = await classAt(-180, { hours: 1, coachId: coach.id });
+    const b = await directBooking({ occurrenceId: occ, riderId: await readyRider() });
+    assert.equal((await post(`/bookings/${b}/attendance`, coach.token, { attendance: 'present' })).status, 403);
+    const r = await post(`/bookings/${b}/attendance`, rec.token, { attendance: 'present' });
+    assert.equal(r.status, 201, r.text);
+    assert.equal(await statusOf(b), 'checked_in');
+    assert.deepEqual(await auditActions(b), ['booking.attendance_after_end']);
+    const unpaid = await directBooking({ occurrenceId: occ, riderId: await readyRider(), status: 'pending_office_payment', holdExpiresInMin: 10 });
+    assert.equal((await post(`/bookings/${unpaid}/attendance`, rec.token, { attendance: 'present' })).status, 409);
+    // Not before the end: that is what Check in is for.
+    const running = await directBooking({ occurrenceId: await classAt(-10, { hours: 1 }), riderId: await readyRider() });
+    assert.equal((await post(`/bookings/${running}/attendance`, rec.token, { attendance: 'present' })).status, 409);
+    assert.equal((await post(`/schedule/${occ}/complete`, rec.token, { markRemainingNoShow: true })).status, 201);
+    assert.equal(await statusOf(b), 'completed');
+  });
+
+  test('finance and scheduler can read the Slots screen but not book on it', async () => {
+    for (const title of ['finance', 'scheduler']) {
+      const who = await staff(title);
+      const range = `from=${new Date().toISOString()}&to=${new Date(Date.now() + 86_400_000).toISOString()}`;
+      const read = await api('GET', `/slots?branchId=${BRANCH}&${range}`, { token: who.token });
+      assert.equal(read.status, 200, `${title}: ${read.text}`);
+      assert.equal((await post('/slots/bookings', who.token, {})).status, 403, title);
+    }
+  });
+
+  test('the bookings list shows one row per booking, found by rider or booking number, newest or soonest first', async () => {
+    const rec = await staff();
+    const rider = await readyRider();
+    const soon = await directBooking({ occurrenceId: await classAt(60), riderId: rider });
+    await directBooking({ occurrenceId: await classAt(600), riderId: rider });
+    const name = (await ctx.admin.query(`SELECT full_name AS n FROM riders WHERE id = $1`, [rider])).rows[0].n as string;
+    const find = (q: string, extra = '') => api('GET', `/bookings/register?branchId=${BRANCH}&q=${encodeURIComponent(q)}${extra}`, { token: rec.token });
+    const all = await find(name);
+    assert.equal(all.status, 200, all.text);
+    assert.ok(all.body.total >= 2);
+    const row = all.body.bookings.find((b: { id: string }) => b.id === soon);
+    assert.ok(row.number && row.rideType && row.occurrenceId && row.startsAt);
+    assert.deepEqual((await find(row.number)).body.bookings.map((b: { id: string }) => b.id), [soon]);
+    assert.equal((await find(name, `&to=${new Date(Date.now() - 86_400_000).toISOString()}`)).body.total, 0);
+    assert.equal((await find('%_no_such')).body.total, 0);
+    assert.equal((await api('GET', `/bookings/register?branchId=${BRANCH}`, { token: (await staff('coach')).token })).status, 403);
+    assert.equal((await api('GET', `/bookings/register?branchId=${BRANCH}`, { token: (await staff('finance')).token })).status, 200);
   });
 
   test('payment pending, already checked in, cancelled booking, cancelled class and suspended rider are each refused', async () => {

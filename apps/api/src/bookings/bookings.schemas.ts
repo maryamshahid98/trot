@@ -28,6 +28,16 @@ export const ReviewDecision = z
   .refine((v) => v.decision === 'approve' || !!v.reason, { message: 'a reason is required', path: ['reason'] });
 export const SeriesParam = z.object({ seriesId: uuid });
 export const RosterQuery = z.object({ occurrenceId: uuid });
+/** The Bookings screen's list. Without "from" and "to" it covers every date. */
+export const RegisterQuery = z.object({
+  branchId: uuid.optional(),
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+  q: z.string().trim().max(LIMITS.searchMax).optional(),
+  order: z.enum(['asc', 'desc']).default('asc'),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
 
 export const AcceptOffer = z.object(payment).superRefine(packageMatchesPayWith);
 export const CompleteClass = z.object({ markRemainingNoShow: z.boolean().default(false) });

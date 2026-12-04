@@ -1,6 +1,12 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
+/** Raised by the database itself, whichever screen the booking came from (see migration 0049). */
+const SLOT_REFUSALS: Record<string, { code: string; message: string }> = {
+  TR001: { code: 'SLOT_FULL', message: 'This slot is full.' },
+  TR002: { code: 'NO_HORSE_FREE', message: 'No suitable horse is free at this time.' },
+};
+
 /**
  * One place that shapes every error. Expected errors keep their message. Anything unexpected becomes a
  * plain 500 with a request id: no stack trace, SQL or file path ever reaches the caller. The detail is logged.
@@ -18,7 +24,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status = 500;
     let body: Record<string, unknown> = { message: 'Something went wrong on our side.' };
 
-    if (exception instanceof HttpException) {
+    const slot = SLOT_REFUSALS[(exception as { code?: string } | null)?.code ?? ''];
+    if (slot) {
+      status = 422;
+      body = { message: slot.message, problems: [slot] };
+    } else if (exception instanceof HttpException) {
       status = exception.getStatus();
       const r = exception.getResponse();
       body = typeof r === 'string' ? { message: r } : { ...(r as Record<string, unknown>) };

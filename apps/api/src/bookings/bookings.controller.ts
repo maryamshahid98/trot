@@ -76,6 +76,9 @@ export class BookingsController {
   @Get('mine') @Roles(ROLE.CUSTOMER)
   mine(@CurrentUser() user: AuthUser) { return this.svc.mine(user); }
 
+  @Get('register') @Roles(...STAFF)
+  register(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.svc.register(query, user); }
+
   @Get() @Roles(...RUNNERS)
   roster(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.svc.roster(query, user); }
 }

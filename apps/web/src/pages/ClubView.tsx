@@ -3,7 +3,7 @@ import { tr } from '../i18n';
 import { Avatar, Btn } from '../ui/kit';
 
 interface Club { name: string; taxNumber: string | null; address: string | null; phone: string | null; email: string | null; logoUrl: string | null }
-interface Site { name: string; timeZone?: string; currency?: string }
+interface Site { name: string; timeZone?: string; currency?: string; location?: string | null }
 
 /** A detail with nothing in it says so in a quiet voice, so it is clear what can still be filled in. */
 const val = (v: ReactNode): ReactNode => (v === null || v === undefined || v === '' ? <span className="dash">{tr('Not added yet')}</span> : v);
@@ -34,6 +34,7 @@ export function ClubView({ club, site, canEditClub, onEditClub, onLogo }: {
         <ul className="rule-list">
           <li><span className="rule-t"><b>{tr('Tax registration number (TRN)')}</b></span><span className="club-v">{val(club.taxNumber)}</span></li>
           <li><span className="rule-t"><b>{tr('Address')}</b></span><span className="club-v">{val(club.address)}</span></li>
+          <li><span className="rule-t"><b>{tr('Location')}</b></span><span className="club-v">{val(site?.location)}</span></li>
           <li><span className="rule-t"><b>{tr('Phone')}</b></span><span className="club-v">{val(club.phone)}</span></li>
           <li><span className="rule-t"><b>{tr('Email')}</b></span><span className="club-v">{val(club.email)}</span></li>
         </ul>

@@ -13,6 +13,8 @@ export type NotifyEvent =
   | 'class.cancelled'
   | 'class.changed'
   | 'auth.reset_code'
+  | 'auth.welcome'
+  | 'auth.email_changed'
   | 'auth.account_locked'
   | 'booking.in_review'
   | 'booking.approved'
@@ -43,6 +45,8 @@ export const EVENT_KIND: Record<NotifyEvent, 'essential' | 'reminder'> = {
   'class.cancelled': 'essential',
   'class.changed': 'essential',
   'auth.reset_code': 'essential',
+  'auth.welcome': 'essential',
+  'auth.email_changed': 'essential',
   'auth.account_locked': 'essential',
   'waitlist.offered': 'essential',
   'class.reminder': 'reminder',
@@ -92,11 +96,19 @@ const EN: Record<NotifyEvent, Template> = {
   }),
   'review.requested': (d, c) => ({
     subject: `To review: ${text(d.riderName)}`,
-    body: `${text(d.riderName)} is waiting for approval for ${text(d.title)} on ${when(d.startsAt, c)}. Check the documents and decide by ${when(d.decideBy, c)}, on the Bookings screen.`,
+    body: `${text(d.riderName)} is waiting for approval for ${text(d.title)} on ${when(d.startsAt, c)}. Check the documents and decide by ${when(d.decideBy, c)}, on the Slots screen.`,
   }),
   'auth.account_locked': (d) => ({
     subject: 'Your account was locked',
     body: `Hello,\n\nThere were several wrong passwords for your account, so it is locked for ${text(d.minutes, '15')} minutes. If that was you, wait and try again, or use "Forgot password" on the sign-in page.\n\nIf it was not you, someone may be guessing your password. Tell the club, and choose a new password once you are back in.`,
+  }),
+  'auth.welcome': (d) => ({
+    subject: `Your ${text(d.clubName, 'riding club')} account`,
+    body: `Hello ${text(d.name)},\n\n${text(d.clubName, 'The club')} has set up an online account for you with this email address: ${text(d.email)}.\n\nTo sign in the first time, ${d.link ? `open ${text(d.link)}` : 'open the sign-in page'}, choose "First time here?", enter your email and use the code we send you to set your own password.\n\nThe club never knows or sends your password.`,
+  }),
+  'auth.email_changed': (d) => ({
+    subject: 'The sign-in email on your account was changed',
+    body: `Hello ${text(d.name)},\n\n${text(d.clubName, 'The club')} changed the email on your account. This address can no longer be used to sign in.\n\nIf you did not ask for this, contact the club.`,
   }),
   'auth.reset_code': (d) => ({
     subject: 'Your code to choose a new password',

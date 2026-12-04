@@ -39,7 +39,7 @@ export class AuthGuard implements CanActivate {
     }
 
     const r = await this.db.query(
-      `SELECT a.id, a.role, a.full_name, a.status,
+      `SELECT a.id, a.role, a.full_name, a.status, a.login_allowed,
               coalesce((SELECT true FROM account_mfa m WHERE m.account_id = a.id AND m.confirmed_at IS NOT NULL), false) AS mfa_enabled,
               COALESCE(array_agg(ab.branch_id::text) FILTER (WHERE ab.branch_id IS NOT NULL), '{}') AS branch_ids
          FROM accounts a LEFT JOIN account_branches ab ON ab.account_id = a.id
@@ -47,7 +47,7 @@ export class AuthGuard implements CanActivate {
       [accountId],
     );
     const a = r.rows[0];
-    if (!a || a.status !== ACCOUNT_STATUS.ACTIVE) throw new UnauthorizedException('Your session is not valid. Please sign in again.');
+    if (!a || a.status !== ACCOUNT_STATUS.ACTIVE || !a.login_allowed) throw new UnauthorizedException('Your session is not valid. Please sign in again.');
 
     const mfaEnabled = a.mfa_enabled === true;
     const mfaEnrollmentRequired = !mfaEnabled && this.config.auth.mfaRequiredRoles.includes(a.role);

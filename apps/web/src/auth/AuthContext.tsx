@@ -4,7 +4,7 @@ import { get, login as apiLogin, loginWithCode, loginWithGoogle, logout as apiLo
 import type { SessionUser } from '../api/client';
 import { ROLE, STAFF_ROLES, STORAGE } from '../constants';
 
-export interface Branch { id: string; name: string; timeZone: string; currency: string; active: boolean; address?: string | null; opensAt?: string | null; closesAt?: string | null; holidays?: string[] }
+export interface Branch { id: string; name: string; timeZone: string; currency: string; active: boolean; address?: string | null; location?: string | null; opensAt?: string | null; closesAt?: string | null; holidays?: string[] }
 /** Screens are built from the base role; the account's own role is kept as "title". */
 function asScreens(u: SessionUser | null): SessionUser | null {
   if (!u || !u.actsAs || u.actsAs === u.role) return u;

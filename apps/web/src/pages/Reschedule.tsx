@@ -2,14 +2,15 @@ import { DateField } from '../ui/DateField';
 import { Select } from '../ui/Select';
 import { useState } from 'react';
 import { post } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { tr } from '../i18n';
 import { useBranch } from '../lib/branch';
 import { addDays, dayEndIso, dayStartIso, fmtDateTime, todayLocal } from '../lib/format';
 import { errorText, qs, useQuery } from '../lib/useApi';
-import type { Occurrence } from '../lib/types';
+import type { Occurrence, Slot } from '../lib/types';
 import { Badge, Btn, Load, Modal, useToast } from '../ui/kit';
 
-export interface Changeable { id: string; seriesId: string | null; title: string; startsAt: string; riderName: string }
+export interface Changeable { slotId?: string | null; rideTypeId?: string | null; id: string; seriesId: string | null; title: string; startsAt: string; riderName: string }
 interface Move { bookingId: string; fromStartsAt: string; toStartsAt: string | null; ok: boolean; reasons: { message: string }[] }
 const DAYS = 28;
 
@@ -26,8 +27,64 @@ export function ScopeChoice({ value, onChange }: { value: 'one' | 'all'; onChang
   );
 }
 
-/** Moves a booking to another date or time of the same class or ride. */
-export function RescheduleDialog({ booking, onClose, onDone }: { booking: Changeable; onClose: () => void; onDone: () => void }) {
+/** Moves a booking to another date or time. Staff moving a booking made in a slot choose another slot. */
+export function RescheduleDialog(props: { booking: Changeable; onClose: () => void; onDone: () => void }) {
+  const { can } = useAuth();
+  return props.booking.slotId && can('POST /slots/:/moves') ? <MoveToSlot {...props} /> : <MoveToDate {...props} />;
+}
+
+function MoveToSlot({ booking, onClose, onDone }: { booking: Changeable; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const { branchId } = useBranch();
+  const [openedAt] = useState(() => Date.now());
+  const [from, setFrom] = useState(todayLocal());
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const q = useQuery<{ slots: Slot[] }>(branchId ? `/slots${qs({ branchId, from: dayStartIso(from), to: dayEndIso(addDays(from, DAYS - 1)) })}` : null);
+
+  async function go() {
+    setBusy(true);
+    setError(null);
+    try {
+      await post(`/slots/${target}/moves`, { bookingId: booking.id });
+      toast('Booking moved');
+      onDone();
+    } catch (e) { setError(errorText(e)); setBusy(false); }
+  }
+
+  return (
+    <Modal title="Reschedule" onClose={onClose}>
+      <div className="form">
+        <p className="sub">{booking.riderName} · {booking.title} · {fmtDateTime(booking.startsAt)}</p>
+        <div className="field">
+          <label htmlFor="rs-from">{tr('Look from')}</label>
+          <DateField id="rs-from" type="date" min={todayLocal()} value={from} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); setTarget(''); } }} />
+        </div>
+        <Load q={q}>{(d) => {
+          const open = d.slots.filter((s) => s.id !== booking.slotId && !s.blocked && s.booked < s.capacity && Date.parse(s.startsAt) > openedAt && s.rideTypes.some((t) => t.id === booking.rideTypeId));
+          return (
+            <div className="field">
+              <label htmlFor="rs-to">{tr('New slot')}</label>
+              <Select id="rs-to" value={target} onChange={(e) => setTarget(e.target.value)}>
+                <option value="">{tr(open.length ? 'Choose…' : 'No other slot takes this ride in these 4 weeks')}</option>
+                {open.map((s) => <option key={s.id} value={s.id}>{`${fmtDateTime(s.startsAt)} · ${s.arenaName} · ${s.capacity - s.booked} free`}</option>)}
+              </Select>
+              {booking.seriesId && <span className="hint">{tr('Only this date moves.')}</span>}
+            </div>
+          );
+        }}</Load>
+        {error && <div className="error" role="alert">{error}</div>}
+        <div className="form-actions">
+          <Btn onClick={onClose}>Keep as it is</Btn>
+          <Btn kind="primary" disabled={busy || !target} onClick={() => void go()}>Move booking</Btn>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function MoveToDate({ booking, onClose, onDone }: { booking: Changeable; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const { branchId } = useBranch();
   const [openedAt] = useState(() => Date.now());

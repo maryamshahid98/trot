@@ -27,6 +27,9 @@ export interface DispatchResult { sent: number; failed: number; retrying: number
 
 const TemplateBody = z.object({ branchId: z.string().optional(), event: z.string().max(60), subject: z.string().trim().max(200).nullable(), body: z.string().trim().max(2000).nullable() });
 
+/** Messages about getting into an account: a club cannot reword them. */
+const FIXED_WORDING: string[] = ['auth.reset_code', 'auth.welcome', 'auth.email_changed'];
+
 @Injectable()
 export class NotificationsService {
   private readonly log = new Logger(NotificationsService.name);
@@ -144,7 +147,7 @@ export class NotificationsService {
     const branchId = branchFor(rawBranch, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
       const own = new Map((await c.query(`SELECT event, subject, body FROM notification_templates WHERE branch_id = $1`, [branchId])).rows.map((r) => [r.event as string, r]));
-      return { placeholders: PLACEHOLDERS, templates: (Object.keys(EVENT_KIND) as (keyof typeof EVENT_KIND)[]).filter((e) => e !== 'auth.reset_code').map((event) => ({ event, kind: EVENT_KIND[event], subject: own.get(event)?.subject ?? null, body: own.get(event)?.body ?? null })) };
+      return { placeholders: PLACEHOLDERS, templates: (Object.keys(EVENT_KIND) as (keyof typeof EVENT_KIND)[]).filter((e) => !FIXED_WORDING.includes(e)).map((event) => ({ event, kind: EVENT_KIND[event], subject: own.get(event)?.subject ?? null, body: own.get(event)?.body ?? null })) };
     });
   }
 
@@ -153,7 +156,7 @@ export class NotificationsService {
     const b = parse(TemplateBody, body);
     const branchId = branchFor(b.branchId, user);
     // The sign-in code message keeps its built-in wording, so a change of wording can never drop the code.
-    if (!Object.hasOwn(EVENT_KIND, b.event) || b.event === 'auth.reset_code') throw new NotFoundException('There is no message of that kind.');
+    if (!Object.hasOwn(EVENT_KIND, b.event) || FIXED_WORDING.includes(b.event)) throw new NotFoundException('There is no message of that kind.');
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
       if (b.subject && b.body) {
         await c.query(`INSERT INTO notification_templates (branch_id, event, subject, body, updated_by) VALUES ($1,$2,$3,$4,$5)

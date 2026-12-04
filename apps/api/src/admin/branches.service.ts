@@ -8,7 +8,7 @@ import { DbService } from '../db/db.service.ts';
 import { CreateBranch, IdParam, UpdateBranch, UpdateOrganisation, UpdatePolicy } from './branches.schemas.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
-const COLS = `b.id, b.name, b.time_zone AS "timeZone", b.currency, b.active, b.address, to_char(b.opens_at, 'HH24:MI') AS "opensAt", to_char(b.closes_at, 'HH24:MI') AS "closesAt",
+const COLS = `b.id, b.name, b.time_zone AS "timeZone", b.currency, b.active, b.address, b.location, to_char(b.opens_at, 'HH24:MI') AS "opensAt", to_char(b.closes_at, 'HH24:MI') AS "closesAt",
   array(SELECT to_char(h, 'YYYY-MM-DD') FROM unnest(b.holidays) h ORDER BY 1) AS holidays`;
 const ORG = `o.id, o.name, o.legal_name AS "legalName", o.tax_number AS "taxNumber", o.address, o.phone, o.email, o.logo_url AS "logoUrl", o.default_currency AS "defaultCurrency", o.default_time_zone AS "defaultTimeZone", o.languages`;
 const OF_MINE = `o.id IN (SELECT organisation_id FROM branches WHERE id = ANY($1::uuid[]))`;
@@ -41,7 +41,7 @@ export class BranchesService {
         throw new UnprocessableEntityException(problem('Give both an opening and a later closing time, or neither.', 'BAD_HOURS'));
       }
       // Only these names ever become column names.
-      const columns: Record<string, string> = { name: 'name', timeZone: 'time_zone', address: 'address', opensAt: 'opens_at', closesAt: 'closes_at', holidays: 'holidays' };
+      const columns: Record<string, string> = { name: 'name', timeZone: 'time_zone', address: 'address', location: 'location', opensAt: 'opens_at', closesAt: 'closes_at', holidays: 'holidays' };
       const keys = Object.keys(b).filter((k) => k in columns);
       await c.query(`UPDATE branches SET ${keys.map((k, i) => `${columns[k]} = $${i + 2}${k === 'holidays' ? '::date[]' : ''}`).join(', ')} WHERE id = $1`, [id, ...keys.map((k) => b[k])]);
       const pick = (o: Record<string, unknown>) => Object.fromEntries(keys.map((k) => [k, o[k]]));

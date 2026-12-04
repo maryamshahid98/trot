@@ -1,3 +1,4 @@
+import { SHOW } from '../constants';
 import { DateField } from '../ui/DateField';
 import { useState } from 'react';
 import { useBranch } from '../lib/branch';
@@ -61,7 +62,7 @@ export function Reports() {
         <DateField className="chip" type="date" aria-label="To" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
       </>} />
       <div className="page print-area">
-        <Tabs tabs={GROUPS.map((g) => ({ id: g.id, label: g.label }))} value={group} onChange={(g) => { setGroup(g); setTab(GROUPS.find((x) => x.id === g)!.reports[0]!); }} />
+        <Tabs tabs={GROUPS.filter((g) => SHOW.incidents || g.id !== 'incidents').map((g) => ({ id: g.id, label: g.label }))} value={group} onChange={(g) => { setGroup(g); setTab(GROUPS.find((x) => x.id === g)!.reports[0]!); }} />
         {GROUPS.find((g) => g.id === group)!.reports.length > 1 && <div className="subtabs"><Tabs tabs={GROUPS.find((g) => g.id === group)!.reports.map((id) => ({ id, label: REPORT_NAMES[id]! }))} value={tab} onChange={setTab} /></div>}
         {ok && LIST_REPORTS.some(([id]) => id === tab) && <TableReport name={tab} from={dayStartIso(from)} to={dayEndIso(to)} />}
         {tab === 'revenue' && <Load q={rev}>{(d) => <>

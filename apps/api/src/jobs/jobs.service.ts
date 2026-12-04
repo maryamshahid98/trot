@@ -11,8 +11,10 @@ import { DbService } from '../db/db.service.ts';
 import { NotificationsService } from '../notifications/notifications.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { errorMessage } from '../common/errors.ts';
+import { voidPackageInvoice } from '../payments/installments.ts';
 
-export interface JobResult { branches: number; holdsReleased: number; offersPassedOn: number; packagesExpired: number; messagesQueued: number; messagesSent: number }
+import { topUpBranch } from '../rides/auto-slots.ts';
+export interface JobResult { branches: number; holdsReleased: number; offersPassedOn: number; packagesExpired: number; messagesQueued: number; messagesSent: number; slotsCreated: number }
 
 /**
  * The work nobody should have to remember: releasing unpaid holds, passing a place on when an offer is not answered,
@@ -67,7 +69,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Runs the clean-up for these branches. Each branch is its own transaction, so one problem never blocks the others. */
   async run(branchIds: string[], now: number): Promise<JobResult> {
-    const out: JobResult = { branches: branchIds.length, holdsReleased: 0, offersPassedOn: 0, packagesExpired: 0, messagesQueued: 0, messagesSent: 0 };
+    const out: JobResult = { branches: branchIds.length, holdsReleased: 0, offersPassedOn: 0, packagesExpired: 0, messagesQueued: 0, messagesSent: 0, slotsCreated: 0 };
     for (const branchId of branchIds) {
       await this.db.scoped({ branchIds: [branchId], role: ROLE.OWNER }, async (c) => {
         const r = await this.classes(c, branchId, now);
@@ -75,6 +77,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
         out.offersPassedOn += r.offers;
         out.packagesExpired += await this.packages(c, branchId, now);
         out.messagesQueued += await this.reminders(c, branchId, now);
+        out.slotsCreated += await topUpBranch(c, branchId);
       });
       // Send what is waiting (including what was just queued). A problem sending never stops the clean-up above.
       try { out.messagesSent += (await this.notifications.dispatchBranch(branchId)).sent; } catch (e: unknown) { this.log.error(`Sending messages failed for a branch: ${errorMessage(e)}`); }
@@ -115,16 +118,16 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
         `SELECT p.id, p.rider_id AS "riderId", t.name AS "packageName", p.valid_until AS "validUntil", bal.balance
            FROM rider_packages p JOIN package_types t ON t.id = p.package_type_id JOIN riders r ON r.id = p.rider_id
            JOIN LATERAL (SELECT coalesce(sum(l.delta), 0)::int AS balance FROM package_ledger l WHERE l.rider_package_id = p.id) bal ON true
-          WHERE t.branch_id = $1 AND p.status = $2 AND p.valid_until > $3::timestamptz AND bal.balance > 0 AND ${hasContact}
+          WHERE t.branch_id = $1 AND p.status = $2 AND (p.valid_until IS NULL OR p.valid_until > $3::timestamptz) AND bal.balance > 0 AND ${hasContact}
             AND (bal.balance <= $4 OR p.valid_until <= $3::timestamptz + make_interval(days => $5))
           ORDER BY p.valid_until LIMIT $6`,
         [branchId, PACKAGE_STATUS.ACTIVE, at, n.lowBalanceClasses, n.packageExpiryNoticeDays, LIMITS.jobBatchSize],
       )
     ).rows;
     for (const p of packages) {
-      const data = { packageName: p.packageName, balance: p.balance, validUntil: new Date(p.validUntil).toISOString() };
+      const data = { packageName: p.packageName, balance: p.balance, validUntil: p.validUntil ? new Date(p.validUntil).toISOString() : null };
       if (p.balance <= n.lowBalanceClasses) queued += await queueForRider(c, p.riderId, { event: 'package.low_balance', branchId, dedupeKey: `package:${p.id}:low:${p.balance}`, data });
-      if (Date.parse(p.validUntil) <= now + n.packageExpiryNoticeDays * MS.day) queued += await queueForRider(c, p.riderId, { event: 'package.expiring', branchId, dedupeKey: `package:${p.id}:expiring`, data });
+      if (p.validUntil && Date.parse(p.validUntil) <= now + n.packageExpiryNoticeDays * MS.day) queued += await queueForRider(c, p.riderId, { event: 'package.expiring', branchId, dedupeKey: `package:${p.id}:expiring`, data });
     }
 
     const documents = (
@@ -186,6 +189,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
         ]);
       }
       await c.query(`UPDATE rider_packages SET status = $2 WHERE id = $1`, [p.id, PACKAGE_STATUS.EXPIRED]);
+      await voidPackageInvoice(c, p.id);
       await writeAudit(c, null, branchId, AUDIT.PACKAGE_EXPIRED, ENTITY.PACKAGE, p.id, { classesLost: p.balance });
     }
     return due.length;
