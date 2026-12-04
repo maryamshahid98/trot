@@ -15,7 +15,7 @@ export const en = {
   },
   shell: {
     search: 'Search riders by name', searchLabel: 'Search riders', menu: 'Menu', skip: 'Skip to content', branch: 'Branch', signOut: 'Sign out', theme: 'Change theme',
-    language: 'Language', loading: 'Loading…',
+    language: 'Language', loading: 'Loading…', screenFailed: 'This screen could not be loaded.', reload: 'Reload',
   },
   page: { comingSoon: 'This screen is built next.', welcome: 'Welcome', signedInAs: 'Signed in as' },
   roles: { director: 'Club director', finance: 'Finance officer', scheduler: 'Scheduler', auditor: 'Auditor', customer: 'Customer', coach: 'Coach', stable_hand: 'Stable manager', reception: 'Reception', manager: 'Manager', owner: 'Owner' },
