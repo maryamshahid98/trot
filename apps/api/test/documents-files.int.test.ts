@@ -113,6 +113,8 @@ describe('what is accepted', () => {
     assert.equal(json.status, 415);
     const text = await upload(doc, fam.token, 'hello', { 'content-type': 'text/plain' });
     assert.equal(text.status, 415);
+    // Lists and objects have a "length" too; they must not pass for file bytes.
+    for (const rawBody of ['["%PDF-"]', '{"length":9}']) assert.equal((await upload(doc, fam.token, rawBody, { 'content-type': 'application/json' })).status, 415, rawBody);
   });
 
   test('a file over the size limit is refused with 413', async () => {
