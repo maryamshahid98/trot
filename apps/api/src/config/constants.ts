@@ -57,6 +57,7 @@ export const AUDIT = {
   LOGIN_FAILED: 'auth.login_failed',
   REFRESH_REUSE_DETECTED: 'auth.refresh_reuse_detected',
   PASSWORD_CHANGED: 'auth.password_changed',
+  RESET_CODE_REFUSED: 'auth.reset_code_refused',
   OCCURRENCE_CREATE: 'occurrence.create',
   SERIES_CREATE: 'series.create',
   NOTIFICATION_RETRY: 'notification.retry',

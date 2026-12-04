@@ -25,6 +25,7 @@ Never bake these into the image and never commit them. Give them to the containe
 | `JWT_SECRET` | At least 32 random characters, unique to this environment. |
 | `COOKIE_SECURE` | `true`. The website must be served over https. |
 | `TRUST_PROXY` | The number of reverse proxies in front of the API (`1` behind one load balancer). Without it every request looks like it comes from the proxy, and all users share one rate limit. |
+| `MFA_REQUIRED_ROLES` | `owner,manager` at least. Those people set up two-step sign-in at their next sign-in. |
 | `CORS_ORIGINS` | The exact website address(es), for example `https://portal.example.com`. |
 | `DB_SSL` | `true` when the database requires TLS. |
 | `GENERAL_RATE_LIMIT`, `AUTH_RATE_LIMIT`, `RATE_LIMIT_WINDOW_SECONDS` | Defaults are 600 requests and 20 sign-in attempts per address per 60 seconds. Raise them if many users share one address (an office network). |

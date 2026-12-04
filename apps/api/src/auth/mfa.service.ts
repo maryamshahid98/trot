@@ -126,6 +126,8 @@ export class MfaService {
       await this.auth.registerFailure(accountId, { mfa: true });
       throw invalidCode();
     }
+    // The same answer as a wrong code, so a right guess made after the lock tells nothing.
+    if (!(await this.auth.notLocked(accountId))) throw invalidCode();
     if (b.recoveryCode !== undefined) await this.db.tx((c) => this.writeAudit(c, { id: accountId }, AUDIT.MFA_RECOVERY_USED, {}));
     return this.auth.startSession(a as SessionAccount, userAgent);
   }

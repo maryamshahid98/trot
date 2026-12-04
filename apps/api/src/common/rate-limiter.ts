@@ -3,6 +3,7 @@ import { LIMITS } from '../config/constants.ts';
 import { APP_CONFIG } from '../config/env.ts';
 import type { AppConfig } from '../config/env.ts';
 import { DbService } from '../db/db.service.ts';
+import type { Tx } from './sql.ts';
 
 /**
  * Counts requests per key in the database, so the limit holds however many API servers run.
@@ -16,8 +17,10 @@ export class RateLimiter {
   ) {}
 
   /** Counts this request. Returns true when it is allowed, false when `max` requests were already made in the window. */
-  async allow(key: string, max: number, windowMs: number): Promise<boolean> {
-    const r = await this.db.query<{ hits: number }>(
+  async allow(key: string, max: number, windowMs: number, c?: Tx): Promise<boolean> {
+    // Inside a transaction its own connection is used, so a small pool is never left waiting on itself.
+    const run: Tx['query'] = c ? (sql, params) => c.query(sql, params) : (sql, params) => this.db.query(sql, params);
+    const r = await run(
       `INSERT INTO rate_limits AS r (key, hits, reset_at) VALUES ($1, 1, now() + make_interval(secs => $2::double precision))
        ON CONFLICT (key) DO UPDATE
          SET hits = CASE WHEN r.reset_at <= now() THEN 1 ELSE r.hits + 1 END,

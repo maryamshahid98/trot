@@ -53,12 +53,21 @@ export class AuthService {
       `UPDATE accounts
           SET failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
               locked_until  = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3::int) ELSE locked_until END
-        WHERE id = $1 RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS now_locked, (failed_logins = 0 AND locked_until > now()) AS just_locked`,
+        WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS now_locked, (failed_logins = 0 AND locked_until > now()) AS just_locked`,
       [accountId, maxFailedLogins, lockoutMinutes],
     );
     await this.audit(this.db, accountId, AUDIT.LOGIN_FAILED, { lockedNow: !!u.rows[0]?.now_locked, ...detail });
     // The sign-in screen says the same thing for every failure, so the person who owns the account would never know. Tell them by message.
     if (u.rows[0]?.just_locked) await this.tellLocked(accountId, lockoutMinutes);
+  }
+
+  /**
+   * Asked AFTER the password or code has been checked. Guesses sent together all pass the first look at the lock, so a right
+   * one counts only if the account is still not locked now. The row lock waits for a wrong guess that is being counted.
+   */
+  async notLocked(accountId: string): Promise<boolean> {
+    const r = await this.db.query(`SELECT 1 FROM accounts WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now()) FOR UPDATE`, [accountId]);
+    return r.rowCount === 1;
   }
 
   /** Sends the account's owner a message that it is locked and for how long. A problem here must never stop the sign-in answer. */
@@ -96,6 +105,7 @@ export class AuthService {
       await this.registerFailure(a.id);
       throw invalid();
     }
+    if (!(await this.notLocked(a.id))) throw invalid();
     const mfa = await this.db.query(`SELECT 1 FROM account_mfa WHERE account_id = $1 AND confirmed_at IS NOT NULL`, [a.id]);
     if (mfa.rowCount) return { mfaRequired: true as const, mfaToken: await this.tokens.signMfa(a.id), expiresIn: LIMITS.mfaTokenSeconds };
     return this.startSession(a as SessionAccount, userAgent);

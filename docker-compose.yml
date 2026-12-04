@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trot}
       POSTGRES_DB: trot
     ports:
-      - "5432:5432"                # development only: in production do not publish the database port
+      - "127.0.0.1:5432:5432"      # this computer only: the password is a development default. In production do not publish the port
     volumes:
       - trot-data:/var/lib/postgresql/data
     healthcheck:
