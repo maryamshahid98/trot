@@ -552,7 +552,8 @@ describe('closing a ride for weather, and the horses on a ride', () => {
 
 describe('the rides report', () => {
   test('counts rides, places, bookings and no-shows by type, ignores classes, and counts cancelled rides separately', async () => {
-    const rday = randomDay();
+    // The report counts every ride of the day, so this day must be one no other test uses: later than any of their random days.
+    const rday = Math.floor(Date.now() / DAY) * DAY + (2900 + Math.floor(Math.random() * 600)) * DAY;
     const name = uniq('Report ride');
     const t = await makeType({ name, price: 11500 });
     const ride = await rideId(t, { day: rday, hour: 9, capacity: 4 });

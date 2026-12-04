@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
@@ -17,8 +18,8 @@ import { pgErrorCode } from '../common/errors.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
 const TYPE_COLS = `pt.id, pt.name, pt.classes, pt.price_minor AS "priceMinor", pt.valid_days AS "validDays", pt.active,
-  pt.levels::text[] AS levels, pt.default_ride_type_id AS "defaultRideTypeId", pt.discount_minor AS "discountMinor"`;
-const LIMIT_COLUMNS: Record<string, [string, string]> = { levels: ['levels', '::level[]'] };
+  pt.levels::text[] AS levels, pt.covers_ride_type_ids::text[] AS "coversRideTypeIds", pt.discount_minor AS "discountMinor"`;
+const LIMIT_COLUMNS: Record<string, [string, string]> = { levels: ['levels', '::level[]'], coversRideTypeIds: ['covers_ride_type_ids', '::uuid[]'] };
 const MS_DAY = 86_400_000;
 
 @Injectable()
@@ -31,7 +32,7 @@ export class PackagesService {
     // Only staff see retired types. A customer sees what can be bought today.
     const all = q.includeInactive === 'true' && user.role !== ROLE.CUSTOMER;
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => ({
-      packageTypes: (await c.query(`SELECT ${TYPE_COLS} FROM package_types pt WHERE pt.branch_id = $1 AND ($2::boolean OR pt.active) ORDER BY pt.price_minor, pt.name`, [branchId, all])).rows,
+      packageTypes: (await c.query(`SELECT ${TYPE_COLS} FROM package_types pt WHERE pt.branch_id = $1 AND pt.single_ride_type_id IS NULL AND ($2::boolean OR pt.active) ORDER BY pt.price_minor, pt.name`, [branchId, all])).rows,
     }));
   }
 
@@ -44,7 +45,7 @@ export class PackagesService {
           branchId, b.name, b.classes, b.priceMinor, b.validDays ?? null,
         ])
       ).rows[0].id;
-      if (b.defaultRideTypeId) await this.setDefaultRide(c, id, branchId, b.defaultRideTypeId);
+      await this.checkRides(c, branchId, b.coversRideTypeIds);
       if (b.discountMinor !== undefined) await this.setDiscount(c, id, b.priceMinor, b.discountMinor);
       const given = b as Record<string, unknown>;
       const keys = Object.keys(LIMIT_COLUMNS).filter((k) => given[k] !== undefined);
@@ -60,8 +61,9 @@ export class PackagesService {
     const b: Record<string, unknown> = parse(UpdatePackageType, body);
     const COLUMNS: Record<string, string> = { name: 'name', classes: 'classes', priceMinor: 'price_minor', validDays: 'valid_days', active: 'active' };
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
-      const t = (await c.query(`SELECT id, branch_id AS "branchId", price_minor AS "priceMinor", discount_minor AS "discountMinor" FROM package_types WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+      const t = (await c.query(`SELECT id, branch_id AS "branchId", price_minor AS "priceMinor", discount_minor AS "discountMinor" FROM package_types WHERE id = $1 AND single_ride_type_id IS NULL FOR UPDATE`, [id])).rows[0];
       if (!t) throw new NotFoundException('Package type not found.');
+      await this.checkRides(c, t.branchId, b.coversRideTypeIds as string[] | undefined);
       const sets: string[] = [];
       const params: unknown[] = [id];
       for (const [key, col] of Object.entries(COLUMNS)) {
@@ -83,7 +85,6 @@ export class PackagesService {
         sets.push(`discount_minor = $${params.length}`);
       }
       if (sets.length) await c.query(`UPDATE package_types SET ${sets.join(', ')} WHERE id = $1`, params);
-      if (b.defaultRideTypeId !== undefined) await this.setDefaultRide(c, id, t.branchId, b.defaultRideTypeId as string | null);
       await writeAudit(c, user, t.branchId, AUDIT.PACKAGE_TYPE_UPDATE, ENTITY.PACKAGE_TYPE, id, b);
       return (await c.query(`SELECT ${TYPE_COLS} FROM package_types pt WHERE pt.id = $1`, [id])).rows[0];
     });
@@ -94,11 +95,10 @@ export class PackagesService {
     await c.query(`UPDATE package_types SET discount_minor = $2 WHERE id = $1`, [packageTypeId, discountMinor]);
   }
 
-  private async setDefaultRide(c: Tx, packageTypeId: string, branchId: string, rideTypeId: string | null) {
-    if (rideTypeId && !(await c.query(`SELECT 1 FROM ride_types WHERE id = $1 AND branch_id = $2`, [rideTypeId, branchId])).rowCount) {
-      throw new UnprocessableEntityException(problem('That ride type does not exist in this branch.', 'RIDE_TYPE_NOT_FOUND'));
-    }
-    await c.query(`UPDATE package_types SET default_ride_type_id = $2 WHERE id = $1`, [packageTypeId, rideTypeId]);
+  private async checkRides(c: Tx, branchId: string, ids: string[] | undefined) {
+    if (!ids?.length) return;
+    const found = (await c.query(`SELECT count(*)::int AS n FROM ride_types WHERE id = ANY($1::uuid[]) AND branch_id = $2`, [ids, branchId])).rows[0].n as number;
+    if (found !== new Set(ids).size) throw new UnprocessableEntityException(problem('That ride type does not exist in this branch.', 'RIDE_TYPE_NOT_FOUND'));
   }
 
   /** A rider's packages with what is left in each. Customers see their own and their wards'. */
@@ -110,7 +110,7 @@ export class PackagesService {
         await c.query(
           `SELECT rp.id, rp.number, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, rp.rider_id AS "riderId",
                   coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance,
-                  pt.classes AS "ridesTotal", pt.default_ride_type_id AS "defaultRideTypeId", pt.levels::text[] AS levels, coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id AND l.reason = 'purchase'), 0)::int AS "ridesUnlocked",
+                  pt.classes AS "ridesTotal", pt.single_ride_type_id IS NOT NULL AS "singleRide", pt.covers_ride_type_ids::text[] AS "coversRideTypeIds", pt.levels::text[] AS levels, coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id AND l.reason = 'purchase'), 0)::int AS "ridesUnlocked",
                   rp.price_minor AS "priceMinor", rp.discount_minor AS "discountMinor", rp.total_minor AS "totalMinor", ${paidSql('rp.id')} AS "paidMinor", ${dueSql('rp')} AS "dueMinor"
              FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
             WHERE rp.rider_id = $1
@@ -149,10 +149,14 @@ export class PackagesService {
   async sell(rawId: string, body: unknown, user: AuthUser) {
     const { id: riderId } = parse(IdParam, { id: rawId });
     const b = parse(SellPackage, body);
-    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, (c) => this.sellIn(c, riderId, b, user));
+  }
+
+  /** The same sale inside a transaction already open, so a ride paid for at a slot is sold and booked together or not at all. */
+  async sellIn(c: Tx, riderId: string, b: z.infer<typeof SellPackage>, user: AuthUser) {
       const rider = await this.rider(c, riderId, user, true);
       if (rider.status !== RIDER_STATUS.ACTIVE) throw new UnprocessableEntityException(problem('Only an approved rider can buy a package.', PAYMENT_PROBLEM.RIDER_NOT_ACTIVE));
-      const type = (await c.query(`SELECT id, name, branch_id AS "branchId", classes, price_minor AS "priceMinor", discount_minor AS "discountMinor", valid_days AS "validDays", active FROM package_types WHERE id = $1`, [b.packageTypeId])).rows[0];
+      const type = (await c.query(`SELECT id, name, branch_id AS "branchId", classes, price_minor AS "priceMinor", discount_minor AS "discountMinor", valid_days AS "validDays", active FROM package_types WHERE id = $1`, [b.packageTypeId ?? await this.singleRide(c, b.rideTypeId!, rider.branchId)])).rows[0];
       if (!type || !type.active || type.branchId !== rider.branchId) throw new UnprocessableEntityException(problem('That package is not on sale for this rider\'s branch.', PAYMENT_PROBLEM.PACKAGE_TYPE_UNAVAILABLE));
       const price = type.priceMinor as number;
       const discount = b.discountMinor ?? (type.discountMinor as number);
@@ -166,6 +170,9 @@ export class PackagesService {
       const paid = b.amountMinor ?? total;
       if (paid > total || (total > 0 && paid === 0)) throw new UnprocessableEntityException(problem(`Enter an amount up to ${(total / 100).toFixed(2)}.`, PAYMENT_PROBLEM.AMOUNT_MISMATCH));
 
+      // Part of one ride unlocks nothing, so it is not taken.
+      if (b.rideTypeId && paid !== total) throw new UnprocessableEntityException(problem('A single ride is paid in full.', PAYMENT_PROBLEM.AMOUNT_MISMATCH));
+
       const validUntil = type.validDays === null ? null : new Date(Date.now() + type.validDays * MS_DAY).toISOString();
       const pk = (
         await c.query(`INSERT INTO rider_packages (rider_id, package_type_id, status, valid_until, price_minor, discount_minor, total_minor) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [
@@ -174,11 +181,25 @@ export class PackagesService {
       ).rows[0];
       // A free package has nothing to receipt.
       const receipt = paid > 0 ? await issueReceipt(c, { branchId: rider.branchId, riderId, amountMinor: paid, method: b.method, terminalRef: b.terminalRef, packageId: pk.id, userId: user.id }) : null;
-      if (receipt) await issuePackageInvoice(c, { branchId: rider.branchId, riderId, packageId: pk.id, description: `${type.name} (${type.classes} classes)`, grossMinor: total, receiptId: paid === total ? receipt.id : undefined, userId: user.id });
+      if (receipt) await issuePackageInvoice(c, { branchId: rider.branchId, riderId, packageId: pk.id, description: b.rideTypeId ? type.name : `${type.name} (${type.classes} classes)`, grossMinor: total, receiptId: paid === total ? receipt.id : undefined, userId: user.id });
       const unlocked = await unlockRides(c, pk.id, type.classes, paid, total, pk.id, user.id);
       await writeAudit(c, user, rider.branchId, AUDIT.PACKAGE_SELL, ENTITY.PACKAGE, pk.id, { riderId, packageTypeId: type.id, receipt: receipt?.number ?? null, totalMinor: total, discountMinor: discount, paidMinor: paid });
       return { id: pk.id as string, classes: type.classes as number, validUntil, receipt, totalMinor: total, paidMinor: paid, dueMinor: total - paid, ridesUnlocked: unlocked };
-    });
+  }
+
+  /** The price-list row behind a single ride, with the ride's price and discount of today. What was sold before keeps its own amounts. */
+  private async singleRide(c: Tx, rideTypeId: string, branchId: string): Promise<string> {
+    const made = await c.query(
+      `INSERT INTO package_types (branch_id, name, classes, price_minor, discount_minor, covers_ride_type_ids, single_ride_type_id)
+       SELECT t.branch_id, t.name, t.package_adjust, t.price_minor, t.price_minor - round(t.price_minor * (100 - t.discount_percent) / 100.0)::int, ARRAY[t.id], t.id
+         FROM ride_types t WHERE t.id = $1 AND t.branch_id = $2 AND t.active
+       ON CONFLICT (single_ride_type_id, classes) WHERE single_ride_type_id IS NOT NULL
+       DO UPDATE SET name = excluded.name, price_minor = excluded.price_minor, discount_minor = excluded.discount_minor
+       RETURNING id`,
+      [rideTypeId, branchId],
+    );
+    if (!made.rowCount) throw new UnprocessableEntityException(problem('That ride is not on sale for this rider\'s branch.', PAYMENT_PROBLEM.PACKAGE_TYPE_UNAVAILABLE));
+    return made.rows[0].id as string;
   }
 
   /** The next installment of a package: a receipt, more rides, and the invoice paid when nothing is left. */

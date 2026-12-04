@@ -7,7 +7,7 @@ import { parse } from '../common/validate.ts';
 import { AUDIT, BOOKING_STATUS, ENTITY, LIMITS } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
-import { dueSql, paidSql } from './installments.ts';
+import { dueSql, paidSql, receiptOfSql } from './installments.ts';
 import { IdParam } from './payments.schemas.ts';
 
 const Query = z.object({ branchId: uuid.optional() });
@@ -15,8 +15,8 @@ const NoRefund = z.object({ reason: z.string().trim().min(1, 'a reason is requir
 
 /** Money already given back, or kept as credit, against any receipt of a booking. */
 const RETURNED = `coalesce((SELECT sum(f.amount_minor) FROM financial_adjustments f JOIN receipts x ON x.id = f.receipt_id
-                             WHERE x.for_booking_id = b.id AND f.kind IN ('refund', 'credit')), 0)::int`;
-const PAID = `(SELECT sum(x.amount_minor)::int FROM receipts x WHERE x.for_booking_id = b.id)`;
+                             WHERE ${receiptOfSql('x', 'b')} AND f.kind IN ('refund', 'credit')), 0)::int`;
+const PAID = `(SELECT sum(x.amount_minor)::int FROM receipts x WHERE ${receiptOfSql('x', 'b')})`;
 
 /** What the desk still has to collect, and what it may have to give back. */
 @Injectable()
@@ -46,8 +46,8 @@ export class MoneyDueService {
         await c.query(
           `SELECT b.id AS "bookingId", r.full_name AS "riderName", o.title, lower(o.during) AS "startsAt", b.cancelled_at AS "cancelledAt", b.cancel_cause AS "cause",
                   coalesce(b.consumed_class, false) AS "late", ${PAID} AS "paidMinor", ${RETURNED} AS "returnedMinor", ${PAID} - ${RETURNED} AS "dueMinor",
-                  (SELECT x.id FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptId",
-                  (SELECT x.number FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber"
+                  (SELECT x.id FROM receipts x WHERE ${receiptOfSql('x', 'b')} ORDER BY x.issued_at DESC LIMIT 1) AS "receiptId",
+                  (SELECT x.number FROM receipts x WHERE ${receiptOfSql('x', 'b')} ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber"
              FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id
             WHERE b.branch_id = $1 AND b.status = $2 AND b.no_refund_reason IS NULL AND ${PAID} > ${RETURNED}
             ORDER BY b.cancelled_at DESC, b.id LIMIT $3`,

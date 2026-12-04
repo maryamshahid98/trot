@@ -10,9 +10,8 @@ These open the website in a real browser and click through it the way a person w
 | A wrong password does not get in | An error is shown and no dashboard |
 | Someone not signed in opens the bookings screen | They are sent to the sign-in screen |
 | A coach | Is not offered the payments screen, even by typing its address |
-| Book a ride for a child, pay at the office | Book is disabled until a ride is chosen; the place is held |
-| Take the payment | A receipt shows the amount and VAT; nothing is left to collect; the booking is Confirmed |
-| Cancel and refund | The refund is recorded and the booking is Cancelled |
+| Book a ride for a child, paid at the desk | Book is disabled until the money is chosen; a receipt number is shown |
+| Cancel the booking | The booking shows as a single ride, then as Cancelled |
 
 Everything else on the website is **not** covered by these tests. Test it by hand.
 

@@ -5,7 +5,7 @@ import { tr } from '../i18n';
 import { attendanceOf } from '../lib/attendance';
 import { useBranch } from '../lib/branch';
 import { fmtDate, fmtDateTime, fmtDay, fmtTime, label, money } from '../lib/format';
-import { splitRides } from '../lib/packageRides';
+import { coveredRides } from '../lib/packageRides';
 import type { RideType } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
 import { RescheduleDialog, ScopeChoice } from '../pages/Reschedule';
@@ -30,7 +30,7 @@ async function addToCalendar(bookingId?: string) {
 
 interface Mine { id: string; fullName: string }
 interface Pack {
-  id: string; number: string; name: string; balance: number; status: string; purchasedAt: string; validUntil: string | null; defaultRideTypeId: string | null;
+  id: string; number: string; name: string; balance: number; status: string; purchasedAt: string; validUntil: string | null; coversRideTypeIds: string[]; singleRide: boolean;
   totalMinor: number; paidMinor: number; dueMinor: number;
 }
 
@@ -38,7 +38,7 @@ interface Pack {
 function RiderPackages({ rider, rideTypes }: { rider: Mine; rideTypes: RideType[] }) {
   const { currency } = useBranch();
   const q = useQuery<{ packages: Pack[] }>(`/riders/${rider.id}/packages`);
-  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active').map((k) => (
+  return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active' && !(p.singleRide && p.balance <= 0)).map((k) => (
     <article className="pack" key={k.id}>
       <header className="pack-head">
         <div>
@@ -50,7 +50,7 @@ function RiderPackages({ rider, rideTypes }: { rider: Mine; rideTypes: RideType[
       {rideTypes.length > 0 && (
         <div className="pack-use">
           <span className="sub">{tr('Pays for')}</span>
-          {splitRides(rideTypes, k).covered.map((t) => <span className="pack-ride" key={t.id}>{t.name}{t.packageAdjust > 1 && <b>{t.packageAdjust} {tr('rides')}</b>}</span>)}
+          {coveredRides(rideTypes, k).map((t) => <span className="pack-ride" key={t.id}>{t.name}{t.packageAdjust > 1 && <b>{t.packageAdjust} {tr('rides')}</b>}</span>)}
         </div>
       )}
       <div className="sub">{tr('Total Amt')}: {money(k.totalMinor, currency)} · {k.dueMinor > 0 ? <b className="pack-due">{tr('Balance due')}: {money(k.dueMinor, currency)}</b> : tr('Paid')}</div>

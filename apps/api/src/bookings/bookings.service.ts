@@ -1,3 +1,5 @@
+import type { Tx } from './core.ts';
+import { receiptOfSql, singleRideSql } from '../payments/installments.ts';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { decideCancellation, place, spotsLeft } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
@@ -32,7 +34,8 @@ export class BookingsService {
   ) {}
 
   /** seriesId is set only by the weekly booking, never taken from the request. */
-  async create(body: unknown, user: AuthUser, seriesId?: string) {
+  /** `buy` makes the purchase that pays for this booking, in the same transaction: a refused booking takes no money. */
+  async create(body: unknown, user: AuthUser, seriesId?: string, buy?: (c: Tx) => Promise<string>) {
     const b = parse(CreateBooking, body);
     const now = Date.now();
     const customer = user.role === ROLE.CUSTOMER;
@@ -48,6 +51,7 @@ export class BookingsService {
         occ.branchId = occRow.branchId;
         await expireStaleHolds(c, occ.id, occ.branchId, now);
         const policy = await loadPolicy(c, occ.branchId);
+        if (buy) b.packageId = await buy(c);
 
         const ev = await evaluate(c, { occ, riderId: b.riderId, payWith: b.payWith, packageId: b.packageId, now, policy, ownedBy: customer ? user.id : undefined });
         if (ev.kind === 'no_rider') throw new NotFoundException('Rider not found.');
@@ -175,11 +179,12 @@ export class BookingsService {
         await c.query(
           `SELECT r.id AS "receiptId", r.number, r.amount_minor AS "paidMinor",
                   coalesce((SELECT sum(f.amount_minor) FROM financial_adjustments f WHERE f.receipt_id = r.id AND f.kind IN ('refund','credit')), 0)::int AS "returnedMinor"
-             FROM receipts r WHERE r.for_booking_id = $1 ORDER BY r.issued_at DESC LIMIT 1`,
+             FROM bookings b JOIN receipts r ON ${receiptOfSql('r', 'b')} WHERE b.id = $1 ORDER BY r.issued_at DESC LIMIT 1`,
           [id],
         )
       ).rows[0];
-      return { cause, ...decision, payment: paid ?? null };
+      const singleRide = !!row.packageId && (await c.query(`SELECT ${singleRideSql('$1')} AS yes`, [row.packageId])).rows[0].yes === true;
+      return { cause, ...decision, singleRide, payment: paid ?? null };
     });
   }
 
@@ -192,7 +197,8 @@ export class BookingsService {
                   b.number, b.in_review AS "inReview", b.review_note AS "reviewNote", b.series_id AS "seriesId", b.pay_at_session AS "payAtSession", o.price_minor AS "priceMinor",
                   (SELECT x.number FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber",
                   b.attendance, o.slot_id AS "slotId", o.ride_type_id AS "rideTypeId",
-                  (SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id) AS "packageNumber",
+                  coalesce((SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id), b.ride_number) AS "packageNumber",
+                  EXISTS (SELECT 1 FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id WHERE rp.id = b.rider_package_id AND pt.single_ride_type_id IS NOT NULL) AS "singleRide",
                   (SELECT a.name FROM arenas a WHERE a.id = o.arena_id) AS "arenaName",
                   coalesce((SELECT t.name FROM ride_types t WHERE t.id = o.ride_type_id), o.title) AS "rideType"
              FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id
@@ -247,7 +253,8 @@ export class BookingsService {
       const rows = (
         await c.query(
           `SELECT b.id, b.number, b.status, b.attendance, b.pay_with AS "payWith", b.in_review AS "inReview", r.id AS "riderId", r.full_name AS "riderName",
-                  coalesce(r.phone, own.phone, parent.phone) AS mobile, parent.full_name AS "parentName", rp.number AS "packageNumber",
+                  coalesce(r.phone, own.phone, parent.phone) AS mobile, parent.full_name AS "parentName", coalesce(rp.number, b.ride_number) AS "packageNumber",
+                  EXISTS (SELECT 1 FROM package_types pt WHERE pt.id = rp.package_type_id AND pt.single_ride_type_id IS NOT NULL) AS "singleRide",
                   o.id AS "occurrenceId", lower(o.during) AS "startsAt", upper(o.during) AS "endsAt", coalesce(t.name, o.title) AS "rideType", a.name AS "arenaName",
                   count(*) OVER()::int AS total
              FROM bookings b
@@ -261,11 +268,12 @@ export class BookingsService {
             WHERE b.branch_id = $1 AND (b.status <> $2 OR b.hold_expires_at > now())
               AND ($3::timestamptz IS NULL OR lower(o.during) >= $3) AND ($4::timestamptz IS NULL OR lower(o.during) < $4)
               AND ($5::text IS NULL OR unaccent(r.full_name) ILIKE unaccent($5) ESCAPE '\\' OR unaccent(coalesce(parent.full_name, '')) ILIKE unaccent($5) ESCAPE '\\'
-                   OR b.number ILIKE $5 ESCAPE '\\' OR coalesce(rp.number, '') ILIKE $5 ESCAPE '\\'
+                   OR b.number ILIKE $5 ESCAPE '\\' OR coalesce(rp.number, b.ride_number, '') ILIKE $5 ESCAPE '\\'
                    OR ($6::text IS NOT NULL AND (regexp_replace(coalesce(r.phone, own.phone, ''), '\\D', '', 'g') LIKE $6 OR regexp_replace(coalesce(parent.phone, ''), '\\D', '', 'g') LIKE $6)))
+              AND ($9::uuid IS NULL OR b.rider_id = $9)
             ORDER BY lower(o.during) ${q.order === 'desc' ? 'DESC' : 'ASC'}, b.number
             LIMIT $7 OFFSET $8`,
-          [branchId, BOOKING_STATUS.PENDING_OFFICE_PAYMENT, q.from ?? null, q.to ?? null, like, /^\d{3,}$/.test(digits) ? `%${digits}%` : null, q.limit, q.offset],
+          [branchId, BOOKING_STATUS.PENDING_OFFICE_PAYMENT, q.from ?? null, q.to ?? null, like, /^\d{3,}$/.test(digits) ? `%${digits}%` : null, q.limit, q.offset, q.riderId ?? null],
         )
       ).rows;
       return { total: (rows[0]?.total ?? 0) as number, bookings: rows.map(({ total: _total, ...row }) => row) };
@@ -282,6 +290,7 @@ export class BookingsService {
       const bookings = (
         await c.query(
           `SELECT b.id, b.status, b.pay_with AS "payWith", b.created_at AS "createdAt", r.id AS "riderId", r.full_name AS "riderName", r.level,
+                  coalesce((SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id), b.ride_number) AS "packageNumber",
                   b.source, b.number, b.series_id AS "seriesId", b.in_review AS "inReview", b.pay_at_session AS "payAtSession", b.attendance, b.actual_horse_id AS "horseId", b.lesson_outcome AS "outcome", b.skills_practised AS "skillIds", b.instructor_notes AS "notes", b.hold_expires_at AS "holdExpiresAt", (SELECT i.gross_minor FROM invoices i WHERE i.booking_id = b.id AND i.status = 'issued') AS "owedMinor"
              FROM bookings b JOIN riders r ON r.id = b.rider_id
             WHERE b.occurrence_id = $1 AND b.status = ANY($2::booking_status[]) AND (b.status <> $4 OR b.hold_expires_at > now())

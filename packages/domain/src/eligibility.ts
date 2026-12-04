@@ -71,6 +71,10 @@ export function checkEligibility(i: EligibilityInput): EligibilityResult {
 
   if (LEVEL_ORDER[rider.level] < LEVEL_ORDER[occ.minLevel]) {
     add("LEVEL_TOO_LOW", `This class needs ${occ.minLevel} level.`);
+  } else if (occ.arenaLevels?.length && !occ.arenaLevels.some((l) => LEVEL_ORDER[l] <= LEVEL_ORDER[rider.level])) {
+    // An arena is open to riders at any of its levels or above. A ride normally carries its arena's level already; this also
+    // holds when the arena's levels were changed after the ride was made.
+    add("ARENA_LEVEL_TOO_LOW", "This arena is above the rider's level.");
   }
 
   reasons.push(...documentReasons(rider, occ, policy));

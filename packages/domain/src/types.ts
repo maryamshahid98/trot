@@ -3,8 +3,9 @@
 
 export type Id = string;
 
-export type Level = "beginner" | "intermediate" | "advanced";
-export const LEVEL_ORDER: Record<Level, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+/** The three usual levels, then spare ones a club can name. Each is harder than the one before. */
+export type Level = "beginner" | "intermediate" | "advanced" | `level_${4 | 5 | 6 | 7 | 8 | 9 | 10}`;
+export const LEVEL_ORDER: Record<Level, number> = { beginner: 0, intermediate: 1, advanced: 2, level_4: 3, level_5: 4, level_6: 5, level_7: 6, level_8: 7, level_9: 8, level_10: 9 };
 
 export type RiderStatus = "draft" | "pending_review" | "active" | "restricted" | "suspended" | "inactive" | "archived";
 
@@ -31,6 +32,8 @@ export interface Occurrence {
   arenaId: Id;
   coachId: Id;
   minLevel: Level;
+  /** The levels of the arena it is held in. Left out or empty (outdoor rides), the arena sets no limit. */
+  arenaLevels?: readonly Level[] | null;
   status: OccurrenceStatus;
   format: "private" | "semi_private" | "group" | "trial" | "camp" | "assessment" | "open_riding" | "ride";
   priceMinor: number; // minor units (fils)

@@ -125,3 +125,15 @@ test("by default no medical form or waiver is needed to book", () => {
   const r = checkEligibility({ ...base, rider: rider({ medicalFormExpiresAt: undefined, waiverSignedAt: undefined }), occurrence: occ() });
   assert.equal(r.allowed, true);
 });
+
+test("an arena takes riders at any of its levels or above", () => {
+  const blocked = (level: "beginner" | "intermediate" | "advanced", arenaLevels: ("beginner" | "intermediate" | "advanced")[]) =>
+    codes(checkEligibility({ ...base, rider: rider({ level }), occurrence: occ({ minLevel: "beginner", arenaLevels }) })).includes("ARENA_LEVEL_TOO_LOW");
+  const all = ["beginner", "intermediate", "advanced"] as const;
+  for (const level of all) assert.equal(blocked(level, [...all]), false);
+  assert.equal(blocked("beginner", ["advanced"]), true);
+  assert.equal(blocked("intermediate", ["advanced"]), true);
+  assert.equal(blocked("advanced", ["advanced"]), false);
+  assert.equal(blocked("advanced", ["beginner"]), false);
+  assert.equal(blocked("beginner", []), false);
+});

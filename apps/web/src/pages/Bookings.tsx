@@ -3,7 +3,7 @@ import { BOOKING_STATUS } from '../constants';
 import { tr } from '../i18n';
 import { attendanceOf } from '../lib/attendance';
 import { useBranch } from '../lib/branch';
-import { addDays, dayEndIso, dayStartIso, fmtDate, fmtTime, label, todayLocal } from '../lib/format';
+import { bookedWith, addDays, dayEndIso, dayStartIso, fmtDate, fmtTime, label, todayLocal } from '../lib/format';
 import type { Occurrence } from '../lib/types';
 import { qs, useQuery } from '../lib/useApi';
 import { DateField } from '../ui/DateField';
@@ -11,8 +11,8 @@ import { Badge, Btn, Card, Load, Modal, Pager, PageHead, Table, Tabs } from '../
 import { ClassDialog } from './ClassDialog';
 import { RiderDialog } from './people/RiderDialog';
 
-interface Row {
-  id: string; number: string; status: string; attendance: string | null; payWith: string; inReview: boolean; riderId: string; riderName: string; mobile: string | null;
+export interface Row {
+  id: string; number: string; status: string; attendance: string | null; payWith: string; singleRide?: boolean; inReview: boolean; riderId: string; riderName: string; mobile: string | null;
   parentName: string | null; packageNumber: string | null; occurrenceId: string; startsAt: string; endsAt: string; rideType: string; arenaName: string | null;
 }
 type Period = 'upcoming' | 'today' | 'past' | 'all' | 'day';
@@ -24,14 +24,14 @@ const state = (b: Row) => (
 const came = (b: Row) => { const a = attendanceOf(b); return a ? label(a) : '—'; };
 
 /** One booking: what the club records about it, and everything that can be done with it. */
-function BookingDetail({ booking, onClose, onChanged }: { booking: Row; onClose: () => void; onChanged: () => void }) {
+export function BookingDetail({ booking, onClose, onChanged }: { booking: Row; onClose: () => void; onChanged: () => void }) {
   const { branchId } = useBranch();
   const [rider, setRider] = useState(false);
   const from = new Date(booking.startsAt).toISOString();
   const rides = useQuery<Occurrence[]>(`/schedule${qs({ branchId, from, to: new Date(booking.endsAt).toISOString() })}`);
   const occ = rides.data?.find((o) => o.id === booking.occurrenceId);
   const facts: [string, string | null][] = [
-    ['Booking ID', booking.number], ['Rider PackageID', booking.packageNumber ?? label(booking.payWith)], ['Date', fmtDate(booking.startsAt)],
+    ['Booking ID', booking.number], ['Package / Ride ID', bookedWith(booking)], ['Date', fmtDate(booking.startsAt)],
     ['Time', `${fmtTime(booking.startsAt)}–${fmtTime(booking.endsAt)}`], ['Ride Type', booking.rideType], ['Arena', booking.arenaName],
     ['Attendance Status', came(booking)], ['Parent', booking.parentName], ['Mobile Number', booking.mobile],
   ];
@@ -88,12 +88,11 @@ export function Bookings() {
               <Table rowKey={(b) => b.id} rows={d.bookings} empty="No bookings found." onRow={setOpen} cols={[
                 { head: 'Booking ID', cell: (b) => <b>{b.number}</b>, width: '0.9fr' },
                 { head: 'Rider', cell: (b) => <b>{b.riderName}</b>, width: '1.3fr' },
-                { head: 'Rider PackageID', cell: (b) => b.packageNumber ?? <span className="sub">{label(b.payWith)}</span>, width: '0.9fr' },
-                { head: 'Date', cell: (b) => <span className="nowrap">{fmtDate(b.startsAt)}</span>, width: '1.1fr' },
-                { head: 'Time', cell: (b) => <span className="nowrap">{fmtTime(b.startsAt)}</span>, width: '0.6fr' },
+                { head: 'Package / Ride ID', cell: bookedWith, width: '1fr' },
+                { head: 'When', cell: (b) => <span><span className="nowrap">{fmtDate(b.startsAt)}</span><br /><span className="sub">{fmtTime(b.startsAt)}</span></span>, width: '1.1fr' },
                 { head: 'Ride Type', cell: (b) => b.rideType, width: '1.1fr' },
                 { head: 'Arena', cell: (b) => b.arenaName ?? '—' },
-                { head: 'Attendance Status', cell: came, width: '0.9fr' },
+                { head: 'Attendance', cell: came, width: '0.8fr' },
                 { head: 'Status', cell: state, width: '1.1fr' },
               ]} />
               <Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} />

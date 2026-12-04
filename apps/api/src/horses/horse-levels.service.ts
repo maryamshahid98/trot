@@ -5,7 +5,7 @@ import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import type { Tx } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
-import { ENTITY, LEVELS } from '../config/constants.ts';
+import { BASE_LEVELS, ENTITY, LEVELS } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 
@@ -53,7 +53,7 @@ export async function applyHorseLevels(c: Tx, branchId: string, which: { horseId
 export class HorseLevelsService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
-  /** All three levels, set up or not. */
+  /** Every level in use, set up or not. */
   async list(query: unknown, user: AuthUser) {
     const branchId = branchFor(parse(Query, query).branchId, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
@@ -64,8 +64,9 @@ export class HorseLevelsService {
           [branchId],
         )
       ).rows;
+      const added = new Set((await c.query(`SELECT level::text AS level FROM skill_level_names WHERE branch_id = $1`, [branchId])).rows.map((r) => r.level as string));
       return {
-        levels: LEVELS.map((level) => rows.find((r) => r.level === level) ?? { level, riderLevels: [level], maxRiderWeightKg: null, minRiderAge: null, maxSessionsPerDay: null, maxSessionsPerWeek: null }),
+        levels: LEVELS.filter((l) => (BASE_LEVELS as readonly string[]).includes(l) || added.has(l)).map((level) => rows.find((r) => r.level === level) ?? { level, riderLevels: [level], maxRiderWeightKg: null, minRiderAge: null, maxSessionsPerDay: null, maxSessionsPerWeek: null }),
       };
     });
   }

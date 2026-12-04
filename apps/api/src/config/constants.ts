@@ -35,7 +35,9 @@ export const FORMATS = [...CLASS_FORMATS, RIDE_FORMAT] as const;
 /** What the schedule can be asked to show. */
 export const SCHEDULE_KIND = { CLASS: 'class', RIDE: 'ride' } as const;
 export const SCHEDULE_KINDS = Object.values(SCHEDULE_KIND);
-export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
+export const BASE_LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
+/** With the spare levels a club can add and name (migration 0055). */
+export const LEVELS = [...BASE_LEVELS, 'level_4', 'level_5', 'level_6', 'level_7', 'level_8', 'level_9', 'level_10'] as const;
 
 /** Any 8-4-4-4-12 hex id. The demo ids are not "version 4" uuids, so zod's own uuid() is too strict. */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

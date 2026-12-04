@@ -20,7 +20,7 @@ export interface RiderDetail extends Rider {
 export interface RosterBooking {
   seriesId: string | null;
   inReview?: boolean;
-  payAtSession?: boolean; number: string; attendance: string | null; horseId: string | null; outcome: string | null; skillIds: string[]; notes: string | null; id: string; status: string; payWith: string; createdAt: string; riderId: string; riderName: string; level: string; source: string; holdExpiresAt: string | null; owedMinor: number | null }
+  payAtSession?: boolean; packageNumber: string | null; number: string; attendance: string | null; horseId: string | null; outcome: string | null; skillIds: string[]; notes: string | null; id: string; status: string; payWith: string; createdAt: string; riderId: string; riderName: string; level: string; source: string; holdExpiresAt: string | null; owedMinor: number | null }
 export interface WaitEntry { id: string; status: string; joinedAt: string; offerExpiresAt: string | null; riderId: string; riderName: string }
 export interface Arena { autoMonths?: number | null; slotMinutes?: number; slotWeekdays?: number[]; /** The coaches of the arena. Empty means any coach. */ coaches: { id: string; name: string }[];
   id: string; name: string; maxCapacity: number; supportedLevels: string[]; kind: string | null; surface: string | null; activities: string | null;
@@ -50,7 +50,7 @@ export interface RideType {
   inArena: boolean; arenaIds: string[]; location: string | null; outdoorCapacity: number | null;
 }
 export interface PackageType {
-  id: string; name: string; classes: number; priceMinor: number; validDays: number | null; active: boolean; defaultRideTypeId: string | null; discountMinor: number;
+  id: string; name: string; classes: number; priceMinor: number; validDays: number | null; active: boolean; coversRideTypeIds: string[]; discountMinor: number;
   levels: string[];
 }
 export interface Receipt {

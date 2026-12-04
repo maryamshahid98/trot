@@ -9,7 +9,8 @@ export const RATING_MIN = 1;
 export const RATING_MAX = 5;
 export const DEFAULT_PASS_RATING = 3;
 
-const ORDERED = (Object.keys(LEVEL_ORDER) as Level[]).sort((a, b) => LEVEL_ORDER[a] - LEVEL_ORDER[b]);
+// Assessments promote through the three usual levels only. A manager sets a club's own level with "Correct level".
+const ORDERED = (Object.keys(LEVEL_ORDER) as Level[]).filter((l) => LEVEL_ORDER[l] < 3).sort((a, b) => LEVEL_ORDER[a] - LEVEL_ORDER[b]);
 
 /** The level above this one, or null for the highest. */
 export function nextLevel(level: Level): Level | null {

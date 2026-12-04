@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { post } from '../api/client';
 import { BOOKING_STATUS, PAY_WITH } from '../constants';
 import { tr } from '../i18n';
+import { takesRide } from '../lib/packageRides';
 import { fmtDate, fmtDateTime, fmtTime, money } from '../lib/format';
 import { errorText, useQuery } from '../lib/useApi';
 import type { Occurrence } from '../lib/types';
 import { Badge, Btn, Modal, useToast } from '../ui/kit';
 
-interface Pkg { id: string; status: string; name: string; balance: number }
+interface Pkg { id: string; status: string; name: string; balance: number; coversRideTypeIds: string[] }
 interface Day { date: string; occurrenceId: string | null; startsAt: string | null; state: 'available' | 'full' | 'blocked' | 'no_session'; reasons: { message: string }[] }
 interface Result { occurrenceId: string; status: string; message?: string; problems?: { message: string }[] }
 
@@ -29,7 +30,7 @@ export function BookDialog({ occ, rider, onClose, onDone }: { occ: Occurrence; r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const payment = pay === PAY_WITH.OFFICE ? { payWith: PAY_WITH.OFFICE, payAtSession } : { payWith: PAY_WITH.PACKAGE, packageId: pay };
-  const usable = (pkgs.data?.packages ?? []).filter((p) => p.status === 'active');
+  const usable = (pkgs.data?.packages ?? []).filter((p) => p.status === 'active' && takesRide(p, occ.rideTypeId));
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
