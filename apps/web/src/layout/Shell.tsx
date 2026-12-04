@@ -1,5 +1,5 @@
 import { Select } from '../ui/Select';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, Suspense, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
@@ -9,6 +9,7 @@ import { useLevelNames } from '../lib/levelNames';
 import { Icon } from '../ui/Icon';
 import { LanguageButton } from '../ui/LanguageButton';
 import { Logo } from '../ui/Logo';
+import { ScreenLoading } from '../ui/screen';
 import { toggleTheme } from '../ui/theme';
 
 const SUN = 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5';
@@ -84,7 +85,10 @@ export function Shell() {
           <button className="chip" onClick={() => void signOut()}>{t.shell.signOut}</button>
         </div>
         <main id="content" className="content" tabIndex={-1} key={levelNames}>
-          <Outlet />
+          {/* The menu stays while a screen is downloaded. A new one for each address, so the old screen is not left showing. */}
+          <Suspense key={location.pathname} fallback={<ScreenLoading />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

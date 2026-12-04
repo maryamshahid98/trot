@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { get, login as apiLogin, loginWithCode, loginWithGoogle, logout as apiLogout, restoreSession, setSignedOutHandler } from '../api/client';
+import { get, login as apiLogin, loginWithCode, loginWithGoogle, logout as apiLogout, refreshSession, setSignedOutHandler } from '../api/client';
 import type { SessionUser } from '../api/client';
 import { ROLE, STAFF_ROLES, STORAGE } from '../constants';
 
@@ -33,6 +33,15 @@ export const useAuth = (): AuthState => {
 };
 /** The server's list of what this person may do. If it cannot be read, nothing is hidden: the server still checks. */
 const readPermissions = () => get<{ can: string[] }>('/auth/permissions').then((r) => new Set(r.can)).catch(() => null);
+const readMe = () => get<SessionUser>('/auth/me');
+/**
+ * The branches, asked for at the same time as the person's own details. A failure is handed back, not thrown: someone who
+ * must still set up two-step sign-in is refused this list, and that is expected.
+ */
+const readBranches = () => get<{ branches: Branch[] }>('/branches').then(
+  (r) => ({ list: r.branches, error: null }),
+  (error: unknown) => ({ list: null, error }),
+);
 /** An account whose role this website has no screens for. */
 export class NotStaffError extends Error {}
 /** Staff get the club screens; customers get their own. */
@@ -46,30 +55,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranch] = useState<string | null>(null);
 
-  const loadBranches = useCallback(async (u: SessionUser) => {
-    const { branches: list } = await get<{ branches: Branch[] }>('/branches');
+  const showBranches = useCallback((u: SessionUser, list: Branch[]) => {
     setBranches(list);
     const saved = localStorage.getItem(STORAGE.BRANCH);
     setBranch(list.find((b) => b.id === saved)?.id ?? list.find((b) => u.branchIds.includes(b.id))?.id ?? list[0]?.id ?? null);
   }, []);
 
+  /** Shows who is signed in, what they may do and their branches. Answers with the error if the branches they should have could not be read. */
+  const open = useCallback((u: SessionUser, can: Set<string> | null, club: Awaited<ReturnType<typeof readBranches>>): unknown => {
+    setAllowed(can);
+    setUser(u);
+    if (u.mfaEnrollmentRequired) return null;
+    if (club.list) showBranches(u, club.list);
+    return club.error;
+  }, [showBranches]);
+
   useEffect(() => {
     setSignedOutHandler(() => { setUser(null); setBranches([]); setBranch(null); });
     (async () => {
-      const u = asScreens(await restoreSession());
-      if (u && allowedIn(u)) { setAllowed(await readPermissions()); setUser(u); if (!u.mfaEnrollmentRequired) await loadBranches(u).catch(() => {}); }
+      // If the browser still has a valid cookie, the person is signed in again without typing.
+      if (await refreshSession()) {
+        const [me, can, club] = await Promise.all([readMe().catch(() => null), readPermissions(), readBranches()]);
+        const u = asScreens(me);
+        if (u && allowedIn(u)) open(u, can, club);
+      }
       setReady(true);
     })();
-  }, [loadBranches]);
+  }, [open]);
 
-  /** Someone is signed in. And if the club requires two-step sign-in and it is not set up, the branches are not loaded yet (the API would refuse). */
+  /** Someone is signed in. If the club requires two-step sign-in and it is not set up, there are no branches yet (the API refuses them). */
   const enter = useCallback(async (basic: SessionUser) => {
     if (!allowedIn(basic)) { await apiLogout(); throw new NotStaffError(); }
-    const u = asScreens(await get<SessionUser>('/auth/me').catch(() => basic))!; // the sign-in answer does not say whether two-step sign-in is on
-    setAllowed(await readPermissions());
-    setUser(u);
-    if (!u.mfaEnrollmentRequired) await loadBranches(u);
-  }, [loadBranches]);
+    // The sign-in answer does not say whether two-step sign-in is on, so the person's details are read again.
+    const [me, can, club] = await Promise.all([readMe().catch(() => basic), readPermissions(), readBranches()]);
+    const error = open(asScreens(me)!, can, club);
+    if (error) throw error;
+  }, [open]);
 
   const signIn = useCallback(async (identifier: string, password: string): Promise<string | null> => {
     const outcome = await apiLogin(identifier, password);
@@ -90,11 +111,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [enter]);
 
   const refreshUser = useCallback(async () => {
-    const u = asScreens(await get<SessionUser>('/auth/me'))!;
-    setAllowed(await readPermissions());
-    setUser(u);
-    if (!u.mfaEnrollmentRequired) await loadBranches(u).catch(() => {});
-  }, [loadBranches]);
+    const [me, can, club] = await Promise.all([readMe(), readPermissions(), readBranches()]);
+    open(asScreens(me)!, can, club);
+  }, [open]);
 
   const signOut = useCallback(async () => { await apiLogout(); setUser(null); setBranches([]); setBranch(null); }, []);
   const setBranchId = useCallback((id: string) => { localStorage.setItem(STORAGE.BRANCH, id); setBranch(id); }, []);

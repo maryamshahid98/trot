@@ -103,12 +103,6 @@ export async function loginWithCode(mfaToken: string, entry: { code?: string; re
   return d.user;
 }
 
-/** Called when the page opens: if the browser still has a valid cookie, the person is signed in again without typing. */
-export async function restoreSession(): Promise<SessionUser | null> {
-  if (!(await refreshSession())) return null;
-  try { return await get<SessionUser>('/auth/me'); } catch { return null; }
-}
-
 export async function logout(): Promise<void> {
   setAccessToken(null);
   try { await raw('POST', '/auth/logout', {}, null); } catch { /* signed out here either way */ }
