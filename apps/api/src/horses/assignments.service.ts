@@ -393,6 +393,53 @@ export class AssignmentsService {
     return given;
   }
 
+  /**
+   * For a ride in an open slot: puts aside a horse that suits this rider before the booking is made, or refuses it.
+   * The caller books the rider in the same transaction and then calls releaseSpare.
+   */
+  async reserveFor(c: Tx, occurrenceId: string, riderId: string, user: AuthUser): Promise<void> {
+    const needed = await c.query(
+      `SELECT 1 FROM occurrences o WHERE o.id = $1 AND o.slot_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM horse_assignments x WHERE x.occurrence_id = o.id AND x.rider_id = $2)`,
+      [occurrenceId, riderId],
+    );
+    if (!needed.rowCount) return;
+    const full = await c.query(
+      `SELECT 1 FROM occurrences o JOIN slots s ON s.id = o.slot_id WHERE o.id = $1 AND s.capacity <=
+         (SELECT count(*) FROM bookings b JOIN occurrences x ON x.id = b.occurrence_id WHERE x.slot_id = s.id
+           AND (b.status IN ('confirmed', 'checked_in', 'completed') OR (b.status = 'pending_office_payment' AND b.hold_expires_at > now())))`,
+      [occurrenceId],
+    );
+    if (full.rowCount) throw new UnprocessableEntityException(problem('This slot is full.', 'SLOT_FULL'));
+    // Horses are put aside one at a time until one suits this rider (level, weight and age).
+    const actor = { ...user, role: ROLE.MANAGER };
+    while (!(await c.query(`SELECT 1 FROM free_horses($1, $2) LIMIT 1`, [occurrenceId, riderId])).rowCount) {
+      if (!(await this.autoAssign(c, occurrenceId, 1, actor))) {
+        throw new UnprocessableEntityException(problem('No suitable horse is free at this time.', 'NO_HORSE_FREE'));
+      }
+    }
+  }
+
+  /** A slot that moved: its horses were put aside for the old time, so each booked rider is given one again. Call after the ride has moved. */
+  async reassignFor(c: Tx, occurrenceId: string, riderIds: string[], user: AuthUser): Promise<void> {
+    const actor = { ...user, role: ROLE.MANAGER };
+    for (const riderId of riderIds) {
+      let found: string | undefined;
+      while (!(found = (await c.query(`SELECT assignment_id AS id FROM free_horses($1, $2) LIMIT 1`, [occurrenceId, riderId])).rows[0]?.id)) {
+        if (!(await this.autoAssign(c, occurrenceId, 1, actor))) {
+          throw new UnprocessableEntityException(problem('No suitable horse is free at that time.', 'NO_HORSE_FREE'));
+        }
+      }
+      await c.query(`UPDATE horse_assignments SET rider_id = $2 WHERE id = $1`, [found, riderId]);
+    }
+    await this.releaseSpare(c, occurrenceId);
+  }
+
+  /** Horses put aside and not taken go back, for the other rides of that time. */
+  async releaseSpare(c: Tx, occurrenceId: string): Promise<void> {
+    await c.query(`DELETE FROM horse_assignments a USING occurrences o WHERE o.id = a.occurrence_id AND o.id = $1 AND o.slot_id IS NOT NULL AND a.rider_id IS NULL`, [occurrenceId]);
+  }
+
   async unassign(rawId: string, rawAssignmentId: string, user: AuthUser) {
     const { assignmentId } = parse(AssignmentParams, { id: rawId, assignmentId: rawAssignmentId });
     const now = Date.now();

@@ -13,7 +13,7 @@ import {
 import { DbService } from '../db/db.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { CancelClass, CompleteClass, IdParam, LessonRecord, SetAttendance } from './bookings.schemas.ts';
-import { loadRiderFacts, lockOccurrence, returnPackageClass, toBooking, toOccurrence } from './core.ts';
+import { loadRiderFacts, lockOccurrence, packageCost, returnPackageClass, toBooking, toOccurrence } from './core.ts';
 import type { Tx } from '../common/sql.ts';
 
 const problem = (message: string, code: string, extra: object = {}) => ({ message, problems: [{ code, message }], ...extra });
@@ -93,7 +93,8 @@ export class AttendanceService {
   }
 
   /**
-   * Marks how a rider attended. While the class is open its runner marks present or late. Once attendance is final
+   * Marks how a rider attended. While the class is open its runner marks present or late. If nobody checked a rider in before
+   * the end, the desk or a manager can still mark them present or late afterwards. Once attendance is final
    * (completed or no-show) only a manager may change it, with a reason, and the package class follows (ATT-006, BR-021).
    */
   async attendance(rawId: string, body: unknown, user: AuthUser) {
@@ -103,6 +104,14 @@ export class AttendanceService {
       const before = (await c.query(`SELECT attendance, consumed_class AS consumed FROM bookings WHERE id = $1`, [id])).rows[0];
       const final = row.status === BOOKING_STATUS.COMPLETED || row.status === BOOKING_STATUS.NO_SHOW;
       const here = b.attendance === 'present' || b.attendance === 'late';
+      // Missed at the desk: the ride is over and a paid booking was never marked either way.
+      if (row.status === BOOKING_STATUS.CONFIRMED && here && Date.now() >= occ.endsAt) {
+        if (user.role === ROLE.COACH) throw new ForbiddenException(problem('Ask reception or a manager to mark attendance after the ride has ended.', 'ATTENDANCE_AFTER_END'));
+        if (occ.status !== OCCURRENCE_STATUS.PUBLISHED && occ.status !== OCCURRENCE_STATUS.IN_PROGRESS) throw new ConflictException(problem('This class is not running.', FLOW_PROBLEM.CLASS_NOT_RUNNING));
+        await c.query(`UPDATE bookings SET status = $2, attendance = $3 WHERE id = $1`, [id, BOOKING_STATUS.CHECKED_IN, b.attendance]);
+        await writeAudit(c, user, row.branchId, 'booking.attendance_after_end', ENTITY.BOOKING, id, { attendance: b.attendance, occurrenceId: occ.id });
+        return { id, status: BOOKING_STATUS.CHECKED_IN, attendance: b.attendance };
+      }
       if (!final) {
         if (row.status !== BOOKING_STATUS.CHECKED_IN || !here) throw new ConflictException(problem('Check the rider in first. Mark an absent rider as a no-show.', FLOW_PROBLEM.NOT_CHECKABLE));
         await c.query(`UPDATE bookings SET attendance = $2 WHERE id = $1`, [id, b.attendance]);
@@ -116,8 +125,9 @@ export class AttendanceService {
       const policy = await loadPolicy(c, row.branchId);
       const uses = here || (b.attendance === 'absent' && policy.noShowConsumesClass);
       if (row.payWith === PAY_WITH.PACKAGE && row.packageId && used !== uses) {
+        const cost = await packageCost(c, row.packageId, id);
         await c.query(`INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, note, by_account) VALUES ($1,$2,'adjustment',$3,$4,$5,$6)`, [
-          row.packageId, uses ? -1 : 1, `attendance:${id}:${randomUUID()}`, id, `Attendance changed to ${b.attendance}: ${b.reason}`, user.id,
+          row.packageId, uses ? -cost : cost, `attendance:${id}:${randomUUID()}`, id, `Attendance changed to ${b.attendance}: ${b.reason}`, user.id,
         ]);
       }
       await c.query(`UPDATE bookings SET status = $2, attendance = $3, consumed_class = $4 WHERE id = $1`, [id, status, b.attendance, row.payWith === PAY_WITH.PACKAGE ? uses : false]);

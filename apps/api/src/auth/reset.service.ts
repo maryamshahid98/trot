@@ -25,7 +25,7 @@ export class ResetService {
     return (
       await this.db.query(
         `SELECT a.id, a.role, (SELECT ab.branch_id::text FROM account_branches ab WHERE ab.account_id = a.id LIMIT 1) AS "branchId"
-           FROM accounts a WHERE (lower(a.email) = lower($1) OR a.phone = $1) AND a.status = $2 AND (a.password_hash IS NOT NULL OR a.role = $3) LIMIT 1`,
+           FROM accounts a WHERE (lower(a.email) = lower($1) OR (a.phone = $1 AND (SELECT count(*) FROM accounts p WHERE p.phone = $1) = 1)) AND a.status = $2 AND a.login_allowed AND (a.password_hash IS NOT NULL OR a.role = $3) LIMIT 1`,
         [identifier, ACCOUNT_STATUS.ACTIVE, ROLE.CUSTOMER],
       )
     ).rows[0] as { id: string; role: string; branchId: string | null } | undefined;

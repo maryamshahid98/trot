@@ -2,8 +2,8 @@
 export const en = {
   appName: 'Trot',
   nav: {
-    dashboard: 'Dashboard', calendar: 'Calendar', bookings: 'Bookings', people: 'Riders', horses: 'Horses',
-    staff: 'Staff', arenas: 'Arenas and levels', offers: 'Rides and prices', money: 'Finance', progress: 'Rider progress', comms: 'Communications', reports: 'Reports', admin: 'Administration', security: 'Account security',
+    dashboard: 'Dashboard', calendar: 'Slots', bookings: 'Bookings', people: 'Riders', horses: 'Horses DB',
+    staff: 'Staff', arenas: 'Arena Setup', offers: 'Ride Types and Packages', money: 'Payments', progress: 'Rider progress', comms: 'Communications', reports: 'Reports', admin: 'Equestrian Setup', security: 'Account security',
   },
   login: {
     title: 'Sign in', subtitle: 'For riders, parents and club staff', identifier: 'Email', password: 'Password',

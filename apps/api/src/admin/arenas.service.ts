@@ -12,10 +12,11 @@ import { ClosureParams, CreateArena, CreateClosure, IdParam, ListArenas, UpdateA
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
 const iso = (ms: number) => new Date(ms).toISOString();
-const COLS = `a.id, a.name, a.max_capacity AS "maxCapacity", a.supported_levels::text[] AS "supportedLevels", a.kind, a.surface, a.activities, a.length_m::float AS "lengthM", a.width_m::float AS "widthM", a.shared_use AS "sharedUse",
+const COLS = `a.id, a.active, a.name, a.max_capacity AS "maxCapacity", a.supported_levels::text[] AS "supportedLevels", a.kind, a.surface, a.activities, a.length_m::float AS "lengthM", a.width_m::float AS "widthM", a.shared_use AS "sharedUse",
+  a.auto_months AS "autoMonths", a.slot_minutes AS "slotMinutes", a.slot_weekdays AS "slotWeekdays",
   coalesce((SELECT json_agg(json_build_object('from', to_char(h.opens_at, 'HH24:MI'), 'to', to_char(h.closes_at, 'HH24:MI')) ORDER BY h.opens_at) FROM arena_hours h WHERE h.arena_id = a.id), '[]'::json) AS hours,
   coalesce((SELECT json_agg(json_build_object('id', s.id, 'name', s.full_name) ORDER BY s.full_name) FROM arena_coaches ac JOIN accounts s ON s.id = ac.coach_id WHERE ac.arena_id = a.id), '[]'::json) AS coaches`;
-const DETAILS: Record<string, string> = { kind: 'kind', surface: 'surface', activities: 'activities', lengthM: 'length_m', widthM: 'width_m', sharedUse: 'shared_use' };
+const DETAILS: Record<string, string> = { kind: 'kind', surface: 'surface', activities: 'activities', lengthM: 'length_m', widthM: 'width_m', sharedUse: 'shared_use', active: 'active' };
 
 @Injectable()
 export class ArenasService {
@@ -67,7 +68,7 @@ export class ArenasService {
     const q = parse(ListArenas, query);
     const branchId = branchFor(q.branchId, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => ({
-      arenas: (await c.query(`SELECT ${COLS} FROM arenas a WHERE a.branch_id = $1 AND a.removed_at IS NULL ORDER BY a.name`, [branchId])).rows,
+      arenas: (await c.query(`SELECT ${COLS} FROM arenas a WHERE a.branch_id = $1 AND a.removed_at IS NULL AND NOT a.off_site ORDER BY a.name`, [branchId])).rows,
     }));
   }
 

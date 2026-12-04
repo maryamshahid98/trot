@@ -2,7 +2,7 @@ import { Select } from '../ui/Select';
 import { useRef, useState } from 'react';
 import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { BOOKING_STATUS, CANCEL_CAUSES, CANCEL_CAUSES_CLASS, MANAGER_ROLES, OFFICE_METHODS, PAY_WITH, ROLE, OCCURRENCE_STATUS } from '../constants';
+import { BOOKING_STATUS, CANCEL_CAUSES, CANCEL_CAUSES_CLASS, FRONT_DESK, MANAGER_ROLES, OFFICE_METHODS, PAY_WITH, ROLE, OCCURRENCE_STATUS, SHOW } from '../constants';
 import type { Role } from '../constants';
 import { useBranch } from '../lib/branch';
 import { fmtDateTime, fmtTime, fromMinor, label, money, toMinor } from '../lib/format';
@@ -20,7 +20,7 @@ import { EditSessionDialog, PublishDialog } from './ScheduleForms';
 
 interface Roster { occurrence: { id: string; title: string; capacity: number }; bookings: RosterBooking[]; waitlist: WaitEntry[] }
 interface Assignment { id: string; horseId: string; horseName: string; horseStatus: string; riderId: string | null; riderName: string | null }
-interface Pkg { id: string; status: string; name: string; balance: number; validUntil: string }
+interface Pkg { id: string; status: string; name: string; balance: number; validUntil: string | null }
 interface Preview { allowed: boolean; consumesClass: boolean; returnsPackageClass: boolean; reason: string; payment: { receiptId: string; number: string; paidMinor: number; returnedMinor: number } | null }
 interface Customer { id: string; fullName: string; phone: string | null; riders: { id: string; fullName: string; level: string }[] }
 
@@ -33,7 +33,10 @@ type Dialog =
 const CHECK_IN_EARLY_MS = 60 * 60_000;
 const SOURCE_LABEL: Record<string, string> = { walk_in: 'Walk-in', staff_portal: 'Front desk', customer_app: 'App', imported: 'Imported' };
 
-export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onClose: () => void; onChanged: () => void }) {
+/** One ride: riders, attendance and horses. `inSlot` shows it inside the slot's own window, which does the booking, changing and cancelling. */
+export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: { occ: Occurrence; onClose: () => void; onChanged: () => void; inSlot?: boolean;
+  /** Show this one booking, without the actions that touch the whole ride. */
+  only?: string }) {
   const { user, can } = useAuth();
   const role = user!.role as Role;
   const act = useAct();
@@ -52,11 +55,12 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
   const started = openedAt >= Date.parse(occ.startsAt);
   const checkInOpen = openedAt >= Date.parse(occ.startsAt) - CHECK_IN_EARLY_MS && openedAt < Date.parse(occ.endsAt);
   const mine = role !== ROLE.COACH || occ.coachId === user!.id;
+  const ended = openedAt >= Date.parse(occ.endsAt);
   const noun = occ.rideTypeId ? 'ride' : 'class';
   // No more places than horses assigned, where a horse is required: the horses tab may just have changed that.
   const horseCount = occ.rideTypeId && horses.data ? new Set(horses.data.assignments.map((a) => a.horseName)).size : 0;
   const fitCount = horses.data ? new Set(horses.data.assignments.filter((a) => a.horseStatus === 'available').map((a) => a.horseName)).size : 0;
-  const onOffer = horseCount ? Math.min(occ.capacity, fitCount) : (occ.places ?? occ.capacity);
+  const onOffer = horseCount && !occ.slotId ? Math.min(occ.capacity, fitCount) : (occ.places ?? occ.capacity);
   // The schedule row this dialog was opened from does not change while it is open; the roster does.
   const taken = roster.data ? roster.data.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED && b.status !== BOOKING_STATUS.NO_SHOW).length : occ.booked;
   const refresh = () => { roster.reload(); horses.reload(); onChanged(); };
@@ -80,10 +84,11 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
     const pending = b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
     const owes = (pending && !b.inReview) || (b.owedMinor !== null && b.status !== BOOKING_STATUS.CANCELLED);
     return (
-      <span className="actions">
+      <span className="actions roster">
         {owes && can('POST /bookings/:/payment') && <Btn small kind="primary" onClick={() => setDlg({ kind: 'pay', b })}>Take payment</Btn>}
         {pending && !b.inReview && manager && can('POST /bookings/:/confirm-unpaid') && <Btn small onClick={() => setDlg({ kind: 'unpaid', b })}>Confirm unpaid</Btn>}
         {b.status === BOOKING_STATUS.CONFIRMED && can('POST /bookings/:/check-in') && open && checkInOpen && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/check-in`), 'Checked in').then((ok) => ok && refresh())}>Check in</Btn>}
+        {b.status === BOOKING_STATUS.CONFIRMED && can('POST /bookings/:/attendance') && FRONT_DESK.includes(role) && open && ended && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/attendance`, { attendance: 'present' }), 'Marked present').then((ok) => ok && refresh())}>Mark present</Btn>}
         {(b.status === BOOKING_STATUS.CONFIRMED || pending) && can('POST /bookings/:/no-show') && open && started && <Btn small onClick={() => void act(() => post(`/bookings/${b.id}/no-show`), 'Marked no-show').then((ok) => ok && refresh())}>No-show</Btn>}
         {can('PUT /bookings/:/record') && mine && started && b.status !== BOOKING_STATUS.CANCELLED && <Btn small onClick={() => setDlg({ kind: 'record', b })}>Lesson record</Btn>}
         <Btn small onClick={() => setDlg({ kind: 'pass', b })}>Pass</Btn>
@@ -99,36 +104,39 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
     refresh();
   });
 
-  return (
-    <Modal title={occ.title} onClose={onClose} wide>
-      <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {money(occ.priceMinor)} · {Math.max(0, onOffer - taken)} of {onOffer} places free · <Badge value={occ.status} /></p>
+  const body = (
+    <>
+      {inSlot
+        ? <p><b>{occ.title}</b> <span className="sub">· {label(occ.minLevel)} · {money(occ.priceMinor)} · <Badge value={occ.status} /></span></p>
+        : <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {money(occ.priceMinor)} · {Math.max(0, onOffer - taken)} of {onOffer} places free · <Badge value={occ.status} /></p>}
       {draft && <p className="note">This is a draft. Riders cannot be booked until it is published.</p>}
       <div className="actions" style={{ padding: '8px 0 12px' }}>
         {seesRiders && seesHorses && <Tabs tabs={[{ id: 'riders', label: 'Riders' }, { id: 'horses', label: 'Horses' }]} value={tab} onChange={setTab} />}
         <span style={{ flex: 1 }} />
         {can('POST /schedule/:/publish') && draft && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'publish' })}>Publish</Btn>}
-        {can('PATCH /schedule/:') && (draft || occ.status === OCCURRENCE_STATUS.PUBLISHED) && !started && <Btn onClick={() => setDlg({ kind: 'edit' })}>Change time, place or coach</Btn>}
-        {can('POST /bookings') && open && !started && <Btn kind="primary" onClick={() => setDlg({ kind: 'addBooking' })}>Add rider</Btn>}
-        {can('POST /schedule/:/waitlist/refresh') && open && !started && (roster.data?.waitlist.length ?? 0) > 0 && <Btn onClick={offerPlaces}>Offer free places</Btn>}
-        {can('POST /bookings/:/check-in') && open && checkInOpen && checkInable.length > 0 && <Btn kind="primary" onClick={() => setDlg({ kind: 'checkInAll' })}>Check in all ({checkInable.length})</Btn>}
-        {can('POST /schedule/:/complete') && mine && open && started && <Btn onClick={() => setDlg({ kind: 'complete' })}>Finish {noun}</Btn>}
-        {can('POST /schedule/:/cancel') && (open || draft) && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelClass' })}>Cancel {noun}</Btn>}
-        {can('POST /schedule/series/:/cancel') && open && occ.seriesId && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelSeries' })}>Cancel series</Btn>}
+        {!only && !occ.slotId && can('PATCH /schedule/:') && (draft || occ.status === OCCURRENCE_STATUS.PUBLISHED) && !started && <Btn onClick={() => setDlg({ kind: 'edit' })}>Change time, place or coach</Btn>}
+        {!inSlot && can('POST /bookings') && open && !started && onOffer - taken > 0 && <Btn kind="primary" onClick={() => setDlg({ kind: 'addBooking' })}>Add rider</Btn>}
+        {SHOW.waitlist && can('POST /schedule/:/waitlist/refresh') && open && !started && (roster.data?.waitlist.length ?? 0) > 0 && <Btn onClick={offerPlaces}>Offer free places</Btn>}
+        {!only && can('POST /bookings/:/check-in') && open && checkInOpen && checkInable.length > 0 && <Btn kind="primary" onClick={() => setDlg({ kind: 'checkInAll' })}>Check in all ({checkInable.length})</Btn>}
+        {!only && can('POST /schedule/:/complete') && mine && open && started && <Btn onClick={() => setDlg({ kind: 'complete' })}>Finish {noun}</Btn>}
+        {!inSlot && can('POST /schedule/:/cancel') && (open || draft) && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelClass' })}>Cancel {noun}</Btn>}
+        {!inSlot && can('POST /schedule/series/:/cancel') && open && occ.seriesId && <Btn kind="danger" onClick={() => setDlg({ kind: 'cancelSeries' })}>Cancel series</Btn>}
       </div>
 
       {tab === 'riders' && seesRiders && (
         <Load q={roster}>{(r) => (
           <>
-            <Card title={`Booked ${r.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED).length} of ${onOffer}`}>
-              <Table rowKey={(b) => b.id} rows={r.bookings} empty="No riders booked yet." cols={[
+            <Card title={only ? "Booking" : `Booked ${r.bookings.filter((b) => b.status !== BOOKING_STATUS.CANCELLED).length} of ${onOffer}`}>
+              <Table rowKey={(b) => b.id} rows={only ? r.bookings.filter((b) => b.id === only) : r.bookings} empty="No riders booked yet." cols={[
                 { head: 'Rider', cell: (b) => <span><b>{b.riderName}</b><br /><span className="sub">{b.number} · {SOURCE_LABEL[b.source] ?? label(b.source)}</span></span> },
                 { head: 'Level', cell: (b) => label(b.level), width: '0.7fr' },
                 { head: 'Paying', cell: (b) => <span>{label(b.payWith)}{b.owedMinor !== null && <><br /><span className="sub">{money(b.owedMinor)} owed</span></>}</span>, width: '0.8fr' },
-                { head: 'Status', cell: (b) => <span><Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />{b.attendance && <><br /><span className="sub">{attendanceText(b)}</span></>}{b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && b.holdExpiresAt && <><br /><span className="sub">{b.payAtSession && !b.inReview ? 'pays at the session' : `held until ${fmtDateTime(b.holdExpiresAt)}`}</span></>}</span>, width: '1fr' },
+                { head: 'Status', cell: (b) => <span><Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />{b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && b.holdExpiresAt && <><br /><span className="sub">{b.payAtSession && !b.inReview ? 'pays at the session' : `held until ${fmtDateTime(b.holdExpiresAt)}`}</span></>}</span>, width: '0.9fr' },
+                { head: 'Attendance Status', cell: attendanceText, width: '0.8fr' },
                 { head: '', cell: rowActions, width: '2.4fr', right: true },
               ]} />
             </Card>
-            {r.waitlist.length > 0 && (
+            {SHOW.waitlist && r.waitlist.length > 0 && (
               <Card title="Waitlist">
                 <Table rowKey={(w) => w.id} rows={r.waitlist.map((w, i) => ({ ...w, position: i + 1 }))} cols={[
                   { head: 'Place', cell: (w) => w.position, width: '0.4fr' }, { head: 'Rider', cell: (w) => <b>{w.riderName}</b> }, { head: 'Status', cell: (w) => <Badge value={w.status} /> },
@@ -158,7 +166,7 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
         </Card>
       )}
 
-      {dlg?.kind === 'move' && <RescheduleDialog booking={{ id: dlg.b.id, seriesId: dlg.b.seriesId, riderName: dlg.b.riderName, title: occ.title, startsAt: occ.startsAt }} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === 'move' && <RescheduleDialog booking={{ id: dlg.b.id, slotId: occ.slotId, rideTypeId: occ.rideTypeId, seriesId: dlg.b.seriesId, riderName: dlg.b.riderName, title: occ.title, startsAt: occ.startsAt }} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'pass' && <BookingPass b={dlg.b} occ={occ} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'record' && <LessonRecord b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'edit' && <EditSessionDialog occ={occ} onClose={() => setDlg(null)} onDone={replaced} />}
@@ -194,8 +202,9 @@ export function ClassDialog({ occ, onClose, onChanged }: { occ: Occurrence; onCl
       )}
       {dlg?.kind === 'assign' && <AssignHorse occurrenceId={occ.id} riders={(roster.data?.bookings ?? []).filter((r) => r.status !== BOOKING_STATUS.CANCELLED)} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'unassign' && <Confirm title="Remove this horse?" text={dlg.a.horseName} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/schedule/${occ.id}/horses/${dlg.a.id}`)} />}
-    </Modal>
+    </>
   );
+  return inSlot ? <section>{body}</section> : <Modal title={occ.title} onClose={onClose} wide>{body}</Modal>;
 }
 
 /** Records cash or card taken at the desk, then hands back the receipt. */
@@ -325,25 +334,28 @@ function AcceptOffer({ w, onClose, onDone }: { w: WaitEntry; onClose: () => void
   );
 }
 
-export function AddBooking({ occ, onClose, onDone }: { occ: Occurrence; onClose: () => void; onDone: () => void }) {
+/** Find a rider by name, or through a parent's name or phone. */
+export function RiderSearch({ onPick, onClose }: { onPick: (r: { id: string; fullName: string }) => void; onClose: () => void }) {
   const { branchId } = useBranch();
   const [q, setQ] = useState('');
-  const [rider, setRider] = useState<{ id: string; fullName: string } | null>(null);
-  const searching = q.trim().length >= 2 && !rider;
+  const searching = q.trim().length >= 2;
   const found = useQuery<{ riders: Rider[] }>(searching ? `/riders${qs({ branchId, q: q.trim(), limit: 8 })}` : null);
   const families = useQuery<{ customers: Customer[] }>(searching ? `/accounts/customers${qs({ branchId, q: q.trim() })}` : null);
-  if (!rider) {
-    return (
-      <Modal title="Add a rider" onClose={onClose}>
-        <div className="field"><label htmlFor="rq">Find a rider, or a parent by name or phone</label><input id="rq" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type at least 2 characters" /></div>
-        <Load q={found}>{(d) => <Table rowKey={(r) => r.id} rows={d.riders} empty="No riders match." onRow={setRider} cols={[{ head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Born', cell: (r) => r.dateOfBirth }, { head: 'Level', cell: (r) => label(r.level) }]} />}</Load>
-        {(families.data?.customers ?? []).filter((c) => c.riders.length > 0).map((c) => (
-          <Card key={c.id} title={`${c.fullName}’s riders`}>
-            <Table rowKey={(r) => r.id} rows={c.riders} onRow={setRider} cols={[{ head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Level', cell: (r) => label(r.level) }]} />
-          </Card>
-        ))}
-      </Modal>
-    );
-  }
+  return (
+    <Modal title="Add a rider" onClose={onClose}>
+      <div className="field"><label htmlFor="rq">Find a rider, or a parent by name or phone</label><input id="rq" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type at least 2 characters" /></div>
+      <Load q={found}>{(d) => <Table rowKey={(r) => r.id} rows={d.riders} empty="No riders match." onRow={onPick} cols={[{ head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Born', cell: (r) => r.dateOfBirth }, { head: 'Level', cell: (r) => label(r.level) }]} />}</Load>
+      {(families.data?.customers ?? []).filter((c) => c.riders.length > 0).map((c) => (
+        <Card key={c.id} title={`${c.fullName}’s riders`}>
+          <Table rowKey={(r) => r.id} rows={c.riders} onRow={onPick} cols={[{ head: 'Rider', cell: (r) => <b>{r.fullName}</b> }, { head: 'Level', cell: (r) => label(r.level) }]} />
+        </Card>
+      ))}
+    </Modal>
+  );
+}
+
+export function AddBooking({ occ, onClose, onDone }: { occ: Occurrence; onClose: () => void; onDone: () => void }) {
+  const [rider, setRider] = useState<{ id: string; fullName: string } | null>(null);
+  if (!rider) return <RiderSearch onPick={setRider} onClose={onClose} />;
   return <BookDialog occ={occ} rider={rider} onClose={onClose} onDone={onDone} />;
 }

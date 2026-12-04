@@ -11,6 +11,17 @@ const fields = {
   priceMinor: z.number().int().min(0).max(LIMITS.priceMaxMinor),
   /** A discount off the price, in whole per cent. It is taken off when a ride is scheduled; rides already scheduled keep their price. */
   discountPercent: z.number().int().min(0).max(100),
+  /** How many rides of a package one of these takes. */
+  packageAdjust: z.number().int().min(1).max(20),
+  /** Only a package sold for this ride type can pay for it. */
+  ownPackageOnly: z.boolean(),
+  /** Ridden in an arena, or outdoors (beach, desert). */
+  inArena: z.boolean(),
+  /** The arenas it can be booked in. Empty means any arena. */
+  arenaIds: z.array(uuid).max(50).refine((a) => new Set(a).size === a.length, 'must not repeat an arena'),
+  /** Outdoor only, and not required. */
+  location: z.string().trim().max(60).nullable(),
+  outdoorCapacity: z.number().int().min(1).max(100).nullable(),
   durationMinutes: z.number().int().min(LIMITS.rideDurationMinMinutes).max(LIMITS.rideDurationMaxMinutes),
   minLevel: z.enum(LEVELS),
   minAgeYears: z.number().int().min(0).max(LIMITS.rideMinAgeMax).nullable(),
@@ -34,6 +45,12 @@ export const ListRideTypes = z.object({ branchId: uuid.optional(), includeInacti
 export const CreateRideType = z.object({
   branchId: uuid.optional(),
   anyArena: fields.anyArena.optional(),
+  packageAdjust: fields.packageAdjust.optional(),
+  ownPackageOnly: fields.ownPackageOnly.optional(),
+  inArena: fields.inArena.optional(),
+  arenaIds: fields.arenaIds.optional(),
+  location: fields.location.optional(),
+  outdoorCapacity: fields.outdoorCapacity.optional(),
   trial: fields.trial.optional(),
   name: fields.name,
   description: fields.description.optional(),

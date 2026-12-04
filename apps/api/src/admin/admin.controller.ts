@@ -7,6 +7,7 @@ import { ArenasService } from './arenas.service.ts';
 import { BranchesService } from './branches.service.ts';
 import { LeaveService } from './leave.service.ts';
 import { StaffService } from './staff.service.ts';
+import { SkillLevelsService } from './skill-levels.service.ts';
 
 const MANAGERS = [ROLE.MANAGER, ROLE.OWNER] as const;
 const STAFF = [ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, ...MANAGERS] as const;
@@ -45,6 +46,13 @@ export class BranchesController {
   @Patch(':id') @Roles(...MANAGERS) update(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.branches.update(id, b, u); }
   @Get(':id/policy') @Roles(...STAFF) policy(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.branches.getPolicy(id, u); }
   @Patch(':id/policy') @Roles(...MANAGERS) setPolicy(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.branches.updatePolicy(id, b, u); }
+}
+
+@Controller('skill-levels')
+export class SkillLevelsController {
+  constructor(@Inject(SkillLevelsService) private readonly levels: SkillLevelsService) {}
+  @Get() @Roles(ROLE.CUSTOMER, ...STAFF) list(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.levels.list(q, u); }
+  @Put() @Roles(...MANAGERS) save(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.levels.save(b, u); }
 }
 
 @Controller('arenas')

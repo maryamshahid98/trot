@@ -24,8 +24,8 @@ export interface Slot { from: string; to: string }
 export type Values = Record<string, string | boolean | string[] | Slot[]>;
 
 /** One dialog for every simple form. The caller turns the typed values into the API's body, so each screen stays small. */
-export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSubmit, onClose, onDone, wide, extra, onValues }: {
-  title: string; fields: FieldDef[]; initial?: Values; submit?: string; wide?: boolean; extra?: ReactNode;
+export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSubmit, onClose, onDone, wide, extra, intro, onValues }: {
+  title: string; fields: FieldDef[]; initial?: Values; submit?: string; wide?: boolean; extra?: ReactNode; intro?: ReactNode;
   onSubmit: (v: Values) => Promise<unknown>; onClose: () => void; onDone: () => void;
   /** Called with the answers after each change. */
   onValues?: (v: Values) => void;
@@ -56,6 +56,7 @@ export function FormDialog({ title, fields, initial = {}, submit = 'Save', onSub
   return (
     <Modal title={title} onClose={onClose} wide={wide}>
       <form onSubmit={go} className="form" noValidate>
+        {intro}
         {fields.filter((f) => !f.showIf || f.showIf(v)).map((f) => {
           const id = `f-${f.name}`;
           const err = problems[f.name];

@@ -106,7 +106,7 @@ export class GenerateService {
     const branchId = branchFor(b.branchId, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
       const arena = (
-        await c.query(`SELECT name, max_capacity AS "maxCapacity", ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id ORDER BY ac.coach_id) AS "coachIds" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`, [b.arenaId, branchId])
+        await c.query(`SELECT name, max_capacity AS "maxCapacity", ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id ORDER BY ac.coach_id) AS "coachIds" FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL AND active`, [b.arenaId, branchId])
       ).rows[0] as { name: string; maxCapacity: number; coachIds: string[] } | undefined;
       if (!arena) throw new NotFoundException('Arena not found.');
       const pool = arena.coachIds.length ? arena.coachIds : b.coachId ? [b.coachId] : [];
@@ -128,7 +128,7 @@ export class GenerateService {
     const arena = (
       await c.query(
         `SELECT name, max_capacity AS "maxCapacity", ARRAY(SELECT ac.coach_id FROM arena_coaches ac WHERE ac.arena_id = arenas.id ORDER BY ac.coach_id) AS "coachIds", ${slotsSql('arenas.id')} AS hours
-           FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL`,
+           FROM arenas WHERE id = $1 AND branch_id = $2 AND removed_at IS NULL AND active`,
         [b.arenaId, branchId],
       )
     ).rows[0] as { name: string; maxCapacity: number; coachIds: string[]; hours: OpenSlot[] } | undefined;

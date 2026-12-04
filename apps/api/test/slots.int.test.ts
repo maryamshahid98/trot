@@ -1,0 +1,303 @@
+// Open slots: the ride type is chosen when booking, the slot's places are shared between ride types, and nobody is booked without a horse.
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { api, BRANCH, ctx, makeBranch, randomDay, startApp, stopApp } from './helpers.ts';
+import { codes, readyRider } from './booking-helpers.ts';
+import { customer, post, staff } from './flow-helpers.ts';
+import type { Json } from './helpers.ts';
+
+let R: Awaited<ReturnType<typeof staff>>;
+let M: Awaited<ReturnType<typeof staff>>;
+let coachId: string;
+before(async () => {
+  await startApp();
+  R = await staff('reception');
+  M = await staff('manager');
+  coachId = (await staff('coach')).id;
+});
+after(stopApp);
+
+let n = 0;
+const uniq = (s: string) => `${s} ${Date.now()}-${n++}`;
+const dayText = () => new Date(randomDay()).toISOString().slice(0, 10);
+async function arena(capacity = 2): Promise<string> {
+  const id: string = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,$2,$3) RETURNING id`, [BRANCH, uniq('Slot arena'), capacity])).rows[0].id;
+  await ctx.admin.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,'08:00','11:00')`, [id]);
+  await ctx.admin.query(`INSERT INTO arena_coaches (arena_id, coach_id) VALUES ($1,$2)`, [id, coachId]);
+  return id;
+}
+async function rideType(extra: Json = {}): Promise<string> {
+  const made = await post('/ride-types', M.token, { branchId: BRANCH, name: uniq('Slot ride'), durationMinutes: 60, priceMinor: 10000, ...extra });
+  assert.equal(made.status, 201, made.text);
+  return made.body.id;
+}
+const list = async (day: string) => (await api('GET', `/slots?branchId=${BRANCH}&from=${day}T00:00:00Z&to=${day}T23:59:00Z`, { token: R.token })).body.slots as Json[];
+const open = (body: Json, token = R.token) => post('/slots', token, { branchId: BRANCH, ...body });
+const book = (slotId: string, riderId: string, rideTypeId: string) => post(`/slots/${slotId}/bookings`, R.token, { riderId, rideTypeId, payWith: 'office' });
+const horsesOn = async (occurrenceId: string) => (await ctx.admin.query(`SELECT count(*)::int AS n FROM horse_assignments WHERE occurrence_id = $1`, [occurrenceId])).rows[0].n as number;
+async function openedArena(capacity = 2) {
+  const arenaId = await arena(capacity);
+  const day = dayText();
+  const made = await open({ arenaId, from: day, to: day });
+  assert.equal(made.status, 201, made.text);
+  return { arenaId, day, made, slots: (await list(day)).filter((s) => s.arenaId === arenaId) };
+}
+
+describe('open slots', () => {
+  test('hourly slots fill the opening hours, ending by closing time', async () => {
+    const { slots, made, arenaId, day } = await openedArena();
+    assert.equal(made.body.created, 3, made.text);
+    assert.deepEqual(slots.map((s) => s.capacity), [2, 2, 2]);
+    const again = await open({ arenaId, from: day, to: day });
+    assert.equal(again.body.created, 0);
+    assert.equal(again.body.skipped.length, 3);
+  });
+
+  test('two ride types share the places of one slot, and a full slot is refused without a waitlist', async () => {
+    const first = await rideType();
+    const second = await rideType();
+    const { slots } = await openedArena(2);
+    const slot = slots[0]!;
+    assert.ok(slot.rideTypes.some((t: Json) => t.id === first));
+    const one = await book(slot.id, await readyRider(), first);
+    assert.equal(one.status, 201, one.text);
+    assert.equal(await horsesOn(one.body.occurrenceId), 1);
+    const two = await book(slot.id, await readyRider(), second);
+    assert.equal(two.status, 201, two.text);
+    assert.notEqual(two.body.occurrenceId, one.body.occurrenceId);
+    const third = await book(slot.id, await readyRider(), first);
+    assert.deepEqual(codes(third), ['SLOT_FULL'], third.text);
+    assert.equal((await ctx.admin.query(`SELECT count(*)::int AS n FROM waitlist_entries WHERE occurrence_id = $1`, [one.body.occurrenceId])).rows[0].n, 0);
+    assert.equal((await post(`/bookings/${one.body.id}/cancel`, M.token, { cause: 'club', reason: 'Test' })).status, 201);
+    assert.equal((await book(slot.id, await readyRider(), first)).status, 201);
+  });
+
+  test('two bookings at once cannot both take the last place', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(1);
+    const riders = [await readyRider(), await readyRider()];
+    const both = await Promise.all(riders.map((r) => book(slots[0]!.id, r, type)));
+    assert.deepEqual(both.map((r) => r.status).sort(), [201, 422], both.map((r) => r.text).join(' '));
+  });
+
+  test('no suitable horse means no booking', async () => {
+    // A branch of its own, with no horses at all, so nothing made by other tests can be given.
+    const branch = await makeBranch();
+    const manager = await staff('manager', [branch]);
+    const coach = (await staff('coach', [branch])).id;
+    const arenaId: string = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,'Empty yard',2) RETURNING id`, [branch])).rows[0].id;
+    const type = await post('/ride-types', manager.token, { branchId: branch, name: uniq('No horse ride'), durationMinutes: 60, priceMinor: 10000 });
+    const day = dayText();
+    const made = await post('/slots', manager.token, { branchId: branch, arenaId, from: day, to: day, startTime: '09:00', endTime: '10:00', coachIds: [coach] });
+    assert.equal(made.body.created, 1, made.text);
+    const slot = (await api('GET', `/slots?branchId=${branch}&from=${day}T00:00:00Z&to=${day}T23:59:00Z`, { token: manager.token })).body.slots[0];
+    const refused = await post(`/slots/${slot.id}/bookings`, manager.token, { riderId: await readyRider({ branchId: branch }), rideTypeId: type.body.id, payWith: 'office' });
+    assert.deepEqual(codes(refused), ['NO_HORSE_FREE'], refused.text);
+    // No empty ride is left behind.
+    assert.equal((await ctx.admin.query(`SELECT count(*)::int AS n FROM occurrences WHERE slot_id = $1 AND status <> 'cancelled'`, [slot.id])).rows[0].n, 0);
+  });
+
+  test('a ride type is offered only where it is ridden', async () => {
+    const { arenaId, day } = await openedArena();
+    const elsewhere = await arena();
+    const onlyThere = await rideType({ arenaIds: [elsewhere] });
+    const outdoor = await rideType({ inArena: false, location: 'Test beach', outdoorCapacity: 4 });
+    const slot = (await list(day)).find((s) => s.arenaId === arenaId)!;
+    assert.deepEqual(codes(await book(slot.id, await readyRider(), onlyThere)), ['RIDE_NOT_IN_SLOT']);
+    assert.deepEqual(codes(await book(slot.id, await readyRider(), outdoor)), ['RIDE_NOT_IN_SLOT']);
+
+    const beachDay = dayText();
+    const opened = await open({ location: 'Test beach', from: beachDay, to: beachDay, startTime: '14:00', endTime: '15:00', coachIds: [coachId] });
+    assert.equal(opened.status, 201, opened.text);
+    assert.equal(opened.body.created, 1, opened.text);
+    const beach = (await list(beachDay)).find((s) => s.arenaName === 'Test beach')!;
+    assert.equal(beach.outdoor, true);
+    assert.ok(beach.rideTypes.some((t: Json) => t.id === outdoor));
+    assert.ok(!beach.rideTypes.some((t: Json) => t.id === onlyThere));
+    const booked = await book(beach.id, await readyRider(), outdoor);
+    assert.equal(booked.status, 201, booked.text);
+    // Outdoor places are not listed with the arenas.
+    const arenas = (await api('GET', `/arenas?branchId=${BRANCH}`, { token: R.token })).body.arenas as Json[];
+    assert.ok(!arenas.some((a) => a.name === 'Test beach'));
+  });
+
+  test('adding or moving a rider from the calendar follows the same slot rules', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(1);
+    const first = await book(slots[0]!.id, await readyRider(), type);
+    const second = await book(slots[1]!.id, await readyRider(), type);
+    assert.equal(second.status, 201, second.text);
+    const direct = await post('/bookings', R.token, { occurrenceId: first.body.occurrenceId, riderId: await readyRider(), payWith: 'office' });
+    assert.deepEqual(codes(direct), ['SLOT_FULL'], direct.text);
+    const move = await post(`/bookings/${second.body.id}/reschedule`, R.token, { occurrenceId: first.body.occurrenceId });
+    assert.equal(move.status, 409, move.text);
+    assert.equal((await post(`/bookings/${first.body.id}/cancel`, M.token, { cause: 'club', reason: 'Test' })).status, 201);
+    const moved = await post(`/bookings/${second.body.id}/reschedule`, R.token, { occurrenceId: first.body.occurrenceId });
+    assert.equal(moved.status, 201, moved.text);
+    assert.equal(await horsesOn(first.body.occurrenceId), 1);
+    assert.equal(await horsesOn(second.body.occurrenceId), 0);
+  });
+
+  test('several slots are booked as one set from a package, and a full one says why without stopping the rest', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(1);
+    assert.equal((await book(slots[1]!.id, await readyRider(), type)).status, 201);
+    const riderId = await readyRider();
+    const packageTypeId = (await ctx.admin.query(`INSERT INTO package_types (branch_id, name, classes, price_minor, valid_days) VALUES ($1,$2,5,50000,NULL) RETURNING id`, [BRANCH, uniq('Set')])).rows[0].id;
+    const sold = await post(`/riders/${riderId}/packages`, R.token, { packageTypeId, method: 'cash' });
+    const made = await post('/slots/bookings', R.token, { slotIds: slots.map((s) => s.id), riderId, rideTypeId: type, payWith: 'package', packageId: sold.body.id });
+    assert.equal(made.status, 201, made.text);
+    assert.deepEqual(made.body.results.map((r: Json) => r.status), ['confirmed', 'failed', 'confirmed'], made.text);
+    assert.match(made.body.results[1].message, /full/i);
+    // Paid from a package, so nothing is held waiting for money.
+    assert.equal(made.body.results[0].holdExpiresAt ?? null, null);
+    const rows = (await ctx.admin.query(`SELECT count(*)::int AS n, count(DISTINCT series_id)::int AS sets FROM bookings WHERE rider_id = $1`, [riderId])).rows[0];
+    assert.deepEqual([rows.n, rows.sets], [2, 1]);
+    assert.equal((await api('GET', `/riders/${riderId}/packages`, { token: R.token })).body.packages[0].balance, 3);
+  });
+
+  test('a slot is changed with its riders, one booking moves to another slot, and cancelling the slot cancels every booking', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(8);
+    const first = await readyRider();
+    const second = await readyRider();
+    const booked = await book(slots[0]!.id, first, type);
+    assert.equal(booked.status, 201, booked.text);
+    assert.equal((await book(slots[0]!.id, second, type)).status, 201);
+    const rideOf = async (riderId: string) => (await ctx.admin.query(
+      `SELECT b.id, b.status, o.id AS ride, o.slot_id AS slot, lower(o.during) AS at, (SELECT count(*)::int FROM horse_assignments h WHERE h.occurrence_id = o.id AND h.rider_id = b.rider_id) AS horses
+         FROM bookings b JOIN occurrences o ON o.id = b.occurrence_id WHERE b.rider_id = $1`, [riderId])).rows[0];
+
+    // The ride itself cannot be moved away from its slot.
+    const direct = await api('PATCH', `/schedule/${(await rideOf(first)).ride}`, { token: M.token, body: { startsAt: slots[2]!.startsAt } });
+    assert.equal(direct.status, 409, direct.text);
+
+    // Onto another slot's time: refused. Half an hour past the last one: the riders go with it and keep a horse.
+    assert.equal((await api('PATCH', `/slots/${slots[0]!.id}`, { token: R.token, body: { startsAt: slots[1]!.startsAt } })).status, 409);
+    const later = new Date(Date.parse(slots[slots.length - 1]!.startsAt) + 3 * 3600_000).toISOString();
+    const changed = await api('PATCH', `/slots/${slots[0]!.id}`, { token: R.token, body: { startsAt: later } });
+    assert.equal(changed.status, 200, changed.text);
+    const now = await rideOf(first);
+    assert.deepEqual([now.at.toISOString(), now.horses], [later, 1]);
+    assert.equal((await api('PATCH', `/slots/${slots[0]!.id}`, { token: R.token, body: { capacity: 1 } })).status, 422);
+
+    const moved = await post(`/slots/${slots[1]!.id}/moves`, R.token, { bookingId: now.id });
+    assert.equal(moved.status, 201, moved.text);
+    const after = await rideOf(first);
+    assert.deepEqual([after.slot, after.horses, after.status !== 'cancelled'], [slots[1]!.id, 1, true]);
+
+    assert.equal((await post(`/slots/${slots[0]!.id}/cancel`, R.token, { reason: 'Rain' })).status, 403);
+    const cancelled = await post(`/slots/${slots[0]!.id}/cancel`, M.token, { cause: 'weather', reason: 'Rain' });
+    assert.equal(cancelled.status, 201, cancelled.text);
+    assert.equal(cancelled.body.bookingsCancelled, 1);
+    assert.equal((await rideOf(second)).status, 'cancelled');
+    assert.equal((await ctx.admin.query(`SELECT open FROM slots WHERE id = $1`, [slots[0]!.id])).rows[0].open, false);
+  });
+
+  test('booking several slots to pay at the desk says how long each place is held', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(8);
+    const made = await post('/slots/bookings', R.token, { slotIds: [slots[0]!.id, slots[1]!.id], riderId: await readyRider(), rideTypeId: type, payWith: 'office' });
+    assert.equal(made.status, 201, made.text);
+    for (const r of made.body.results) {
+      assert.equal(r.status, 'pending_office_payment', made.text);
+      assert.ok(Date.parse(r.holdExpiresAt) > Date.now(), made.text);
+      // What the desk needs to record the money at once.
+      const paid = await post(`/bookings/${r.bookingId}/payment`, R.token, { method: 'cash', amountMinor: r.priceMinor });
+      assert.equal(paid.status, 201, paid.text);
+      assert.equal(paid.body.status, 'confirmed');
+    }
+  });
+
+  test('a family moves their own booking into another open slot, and cannot move another family’s', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(8);
+    const family = await customer();
+    const stranger = await customer();
+    const made = await book(slots[0]!.id, family.riderId, type);
+    assert.equal(made.status, 201, made.text);
+    assert.equal((await post(`/slots/${slots[1]!.id}/moves`, stranger.token, { bookingId: made.body.id })).status, 404);
+    const moved = await post(`/slots/${slots[1]!.id}/moves`, family.token, { bookingId: made.body.id });
+    assert.equal(moved.status, 201, moved.text);
+    const mine = (await api('GET', '/bookings/mine', { token: family.token })).body.bookings[0];
+    assert.deepEqual([mine.slotId, !!mine.rideType, !!mine.arenaName, !!mine.number], [slots[1]!.id, true, true, true]);
+  });
+
+  test('arena timings make slots months ahead; a change removes empty ones, keeps booked ones and does not bring back a closed one', async () => {
+    const arenaId = await arena(4);
+    const today = new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10);
+    const from = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const body = { monthsAhead: 1, minutes: 60, weekdays: [0, 1, 2, 3, 4, 5, 6], hours: [{ from: '08:00', to: '10:00' }], from };
+    const url = `/arenas/${arenaId}/slot-schedule`;
+    const count = async () => (await ctx.admin.query(`SELECT count(*)::int AS n FROM slots WHERE arena_id = $1 AND open`, [arenaId])).rows[0].n as number;
+
+    assert.equal((await post(url, R.token, body)).status, 403);
+    const preview = await post(url, M.token, { ...body, dryRun: true });
+    assert.equal(preview.status, 201, preview.text);
+    assert.ok(preview.body.created > 40, preview.text);
+    assert.equal(await count(), 0);
+
+    const made = await post(url, M.token, body);
+    assert.equal(made.body.created, preview.body.created);
+    assert.equal(await count(), made.body.created);
+    // Saving the same again changes nothing.
+    assert.deepEqual([(await post(url, M.token, body)).body.created, await count()], [0, made.body.created]);
+
+    const open = (await ctx.admin.query(`SELECT id, lower(during) AS at FROM slots WHERE arena_id = $1 AND open ORDER BY lower(during) LIMIT 8`, [arenaId])).rows as { id: string; at: Date }[];
+    // A one-off evening slot added by hand, which no change of timings takes away.
+    const extra = await post('/slots', R.token, { branchId: BRANCH, arenaId, from, to: from, minutes: 60, startTime: '18:00', endTime: '19:00' });
+    assert.equal(extra.body.created, 1, extra.text);
+    const oneOff = async () => (await ctx.admin.query(`SELECT count(*)::int AS n FROM slots WHERE arena_id = $1 AND open AND extra`, [arenaId])).rows[0].n as number;
+    // The first 08:00 slot is booked; a 09:00 slot of a later day is closed by hand.
+    const early = open.find((s) => s.at.getUTCHours() === 4)!;
+    const closed = open.filter((s) => s.at.getUTCHours() === 5)[2]!;
+    assert.equal((await book(early.id, await readyRider(), await rideType())).status, 201);
+    assert.equal((await api('DELETE', `/slots/${closed.id}`, { token: R.token })).status, 200);
+
+    const changed = await post(url, M.token, { ...body, hours: [{ from: '09:00', to: '11:00' }] });
+    assert.equal(changed.status, 201, changed.text);
+    assert.deepEqual(changed.body.affected.map((x: Json) => x.slotId), [early.id], changed.text);
+    assert.equal(await oneOff(), 1);
+    assert.ok(changed.body.removed > 20 && changed.body.created > 20, changed.text);
+    const state = (await ctx.admin.query(`SELECT open FROM slots WHERE id = $1`, [early.id])).rows[0];
+    assert.equal(state.open, true);
+    assert.equal((await ctx.admin.query(`SELECT count(*)::int AS n FROM slots WHERE arena_id = $1 AND open AND during && (SELECT during FROM slots WHERE id = $2)`, [arenaId, closed.id])).rows[0].n, 0);
+    const listed = await api('GET', `/slots?branchId=${BRANCH}&from=${early.at.toISOString()}&to=${new Date(early.at.getTime() + 3600_000).toISOString()}`, { token: R.token });
+    assert.equal(listed.body.slots.find((s: Json) => s.id === early.id).outsideTimings, true, listed.text);
+
+    // The daily job brings the horizon up again after days pass.
+    await ctx.admin.query(`UPDATE slots SET open = false WHERE arena_id = $1 AND lower(during) > now() + interval '20 days'`, [arenaId]);
+    await ctx.admin.query(`UPDATE arenas SET slots_until = current_date + 20 WHERE id = $1`, [arenaId]);
+    const before = await count();
+    assert.equal((await post('/jobs/expiry', M.token, {})).status, 200);
+    assert.ok(await count() > before);
+  });
+
+  test('a slot with riders cannot be closed, an empty one can', async () => {
+    const type = await rideType();
+    const { slots, day, arenaId } = await openedArena();
+    assert.equal((await book(slots[0]!.id, await readyRider(), type)).status, 201);
+    assert.equal((await api('DELETE', `/slots/${slots[0]!.id}`, { token: R.token })).status, 409);
+    assert.equal((await api('DELETE', `/slots/${slots[1]!.id}`, { token: R.token })).status, 200);
+    assert.equal((await list(day)).filter((s) => s.arenaId === arenaId).length, 2);
+  });
+
+  test('an inactive arena takes no new slots or bookings, and a manager can switch it back on', async () => {
+    const type = await rideType();
+    const { slots, arenaId, day } = await openedArena();
+    assert.equal((await api('PATCH', `/arenas/${arenaId}`, { token: M.token, body: { active: false } })).status, 200);
+    assert.deepEqual(codes(await book(slots[0]!.id, await readyRider(), type)), ['SLOT_BLOCKED']);
+    assert.deepEqual(codes(await open({ arenaId, from: day, to: day })), ['ARENA_INACTIVE']);
+  });
+
+  test('skill levels take the club\'s own names, and a branch has a location', async () => {
+    const saved = await api('PUT', '/skill-levels', { token: M.token, body: { branchId: BRANCH, names: { advanced: 'Gold' } } });
+    assert.equal(saved.status, 200, saved.text);
+    assert.equal(saved.body.levels.find((l: Json) => l.level === 'advanced').name, 'Gold');
+    const reset = await api('PUT', '/skill-levels', { token: M.token, body: { branchId: BRANCH, names: { advanced: '' } } });
+    assert.equal(reset.body.levels.find((l: Json) => l.level === 'advanced').name, null);
+    const branch = await api('PATCH', `/branches/${BRANCH}`, { token: M.token, body: { location: 'Al Qudra Road' } });
+    assert.equal(branch.status, 200, branch.text);
+    assert.equal(branch.body.location, 'Al Qudra Road');
+  });
+});

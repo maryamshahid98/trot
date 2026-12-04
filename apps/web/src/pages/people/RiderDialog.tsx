@@ -1,23 +1,26 @@
+import { attendanceOf } from '../../lib/attendance';
 import type { ReactNode } from 'react';
+import { BookSlots } from '../BookSlots';
 import { PlanBooking } from '../PlanBooking';
-import { BookSessions } from '../BookSessions';
 import { useState } from 'react';
 import { api, fetchFile, post, uploadFile } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
-import { DOC_KINDS, LEVELS, NO_MEDICAL_TITLES, OFFICE_METHODS, PACKAGE_STATUSES_SETTABLE, RIDER_STATUSES } from '../../constants';
+import { DOC_KINDS, LEVELS, NO_MEDICAL_TITLES, OFFICE_METHODS, PACKAGE_STATUSES_SETTABLE, RIDER_STATUSES, SHOW } from '../../constants';
 import { tr } from '../../i18n';
 import type { Role } from '../../constants';
 import { useBranch } from '../../lib/branch';
-import { fmtDate, fmtDateTime, label, money, toMinor } from '../../lib/format';
-import { contactFrom } from './contact';
+import { fmtDate, fmtTime, label, money, toMinor } from '../../lib/format';
+import { EditParent, EditRider } from './EditRider';
+import type { ParentAccount } from './EditRider';
 import { GuardianDialog } from './GuardianDialog';
 import { PreferencesDialog } from '../MessageSettings';
-import { aboutForUpdate, RIDER_ABOUT_FIELDS, RIDER_ABOUT_KEYS } from './riderFields';
 import { asValues, textOrNull } from '../../lib/form';
 import { errorText } from '../../lib/useApi';
 import { qs, useQuery } from '../../lib/useApi';
-import type { PackageType, RiderDetail } from '../../lib/types';
+import type { PackageType, RideType, RiderDetail } from '../../lib/types';
+import { splitRides } from '../../lib/packageRides';
 import { FormDialog } from '../../ui/FormDialog';
+import { PayPackage } from '../PayPackage';
 import { Badge, Btn, Card, Confirm, Load, Modal, Table, Tabs, useAct, More, Paged, Avatar } from '../../ui/kit';
 import { opts } from '../../ui/pickers';
 import { AccountPanel } from '../Invoices';
@@ -44,11 +47,11 @@ interface Progress {
   history: { fromLevel: string | null; toLevel: string; reason: string; changedAt: string; changedBy: string | null }[];
   assessments: { id: string; fromLevel: string; targetLevel: string; status: string; decidedAt: string | null; ratings: { skillName: string; rating: number }[] }[];
 }
-interface Guardian { accountId: string; fullName: string | null; email: string | null; phone: string | null; relationship: string | null; hasAuthority: boolean; isPrimary: boolean; isBilling: boolean; isEmergency: boolean }
+interface Guardian { accountId: string; fullName: string | null; email: string | null; phone: string | null; loginAllowed: boolean; relationship: string | null; hasAuthority: boolean; isPrimary: boolean; isBilling: boolean; isEmergency: boolean }
 const guardianRoles = (g: Guardian) => [g.hasAuthority ? 'Authority' : null, g.isPrimary ? 'Primary' : null, g.isBilling ? 'Billing' : null, g.isEmergency ? 'Emergency' : null].filter(Boolean).join(', ') || 'None';
-interface Pkg { id: string; status: string; name: string; balance: number; purchasedAt: string; validUntil: string }
+interface Pkg { number: string; levels: string[]; defaultRideTypeId: string | null; id: string; status: string; name: string; balance: number; priceMinor: number; discountMinor: number; purchasedAt: string; validUntil: string | null; totalMinor: number; paidMinor: number; dueMinor: number; ridesTotal: number; ridesUnlocked: number }
 interface Ledger { entries: { id: string; delta: number; reason: string; note: string | null; at: string; riderName: string | null }[]; balance: number }
-type Dlg = null | 'edit' | 'status' | 'level' | 'doc' | 'addGuardian' | 'sell' | { attach: Doc } | { view: { name: string; url: string | null } } | { reject: Doc } | { removeG: Guardian } | { editG: Guardian } | { prefs: Guardian } | { ledger: Pkg } | { adjust: Pkg } | { pstatus: Pkg } | { book: Pkg } | { plan: Pkg };
+type Dlg = null | { book: Pkg } | { plan: Pkg } | 'edit' | 'status' | 'level' | 'doc' | 'addGuardian' | 'sell' | 'sessions' | { attach: Doc } | { view: { name: string; url: string | null } } | { reject: Doc } | { removeG: Guardian } | { editG: Guardian } | { editParent: ParentAccount } | { prefs: Guardian } | { ledger: Pkg } | { adjust: Pkg } | { pstatus: Pkg } | { payPkg: Pkg };
 
 /** How old someone is today, from a date of birth written as 2012-01-18. */
 const ageOf = (dob: string): number => {
@@ -74,6 +77,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
   const docs = useQuery<{ documents: Doc[] }>(tab === 'documents' ? `/riders/${riderId}/documents` : null);
   const pkgs = useQuery<{ packages: Pkg[] }>(tab === 'packages' ? `/riders/${riderId}/packages` : null);
   const progress = useQuery<Progress>(tab === 'progress' ? `/riders/${riderId}/progress` : null);
+  const rides = useQuery<{ rideTypes: RideType[] }>(tab === 'packages' && branchId ? `/ride-types${qs({ branchId })}` : null);
   const types = useQuery<{ packageTypes: PackageType[] }>(dlg === 'sell' && branchId ? `/package-types${qs({ branchId })}` : null);
   const [pick, setPick] = useState<File | null>(null);
   const openFile = (k: Doc) => void act(async () => {
@@ -88,6 +92,8 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
   });
+  // Bumped after booking, so the Bookings tab is read again.
+  const [booked, setBooked] = useState(0);
   const reloadAll = () => { r.reload(); guardians.reload(); docs.reload(); pkgs.reload(); onChanged(); };
   const done = () => { setDlg(null); reloadAll(); };
   const d = r.data;
@@ -103,26 +109,26 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
           </div>
           <div className="actions">
             {can('PATCH /riders/:') && <Btn small onClick={() => setDlg('edit')}>Edit</Btn>}
-            <More items={[can('POST /riders/:/level') && { label: 'Correct level', onClick: () => setDlg('level') }, can('POST /riders/:/status') && { label: 'Change status', onClick: () => setDlg('status') }]} />
+            <More items={[can('POST /riders/:/level') && { label: 'Correct level', onClick: () => setDlg('level') }, can('POST /riders/:/status') && { label: 'Change status', onClick: () => setDlg('status') }, can('POST /riders/:/login') && !!d?.accountId && { label: d.loginAllowed ? 'Stop login' : 'Allow login', onClick: () => void act(async () => { await post(`/riders/${riderId}/login`, { accountId: d.accountId, allowLogin: !d.loginAllowed }); r.reload(); }, d.loginAllowed ? 'Login stopped' : 'Login allowed') }, can('POST /riders/:/login-email') && !!d?.accountId && !!d.loginAllowed && !!d.loginEmail && { label: 'Send login email again', onClick: () => void act(() => post(`/riders/${riderId}/login-email`, { accountId: d.accountId }), 'Login email sent') }]} />
           </div>
         </div>
       )}
       <div className="subtabs" style={{ paddingBottom: 12 }}>
-        <Tabs tabs={[{ id: 'profile', label: 'Profile' }, ...(seesGuardians ? [{ id: 'guardians' as const, label: 'Guardians' }] : []), { id: 'bookings', label: 'Bookings' }, ...(medical && can('GET /riders/:/documents') ? [{ id: 'documents' as const, label: 'Documents' }] : []), ...(can('GET /riders/:/packages') ? [{ id: 'packages' as const, label: 'Packages' }] : []), ...(can('GET /riders/:/account') ? [{ id: 'account' as const, label: 'Account' }] : []), { id: 'progress', label: 'Progress' }]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: 'profile', label: 'Profile' }, ...(seesGuardians ? [{ id: 'guardians' as const, label: 'Guardians' }] : []), { id: 'bookings', label: 'Bookings' }, ...(medical && can('GET /riders/:/documents') ? [{ id: 'documents' as const, label: 'Documents' }] : []), ...(can('GET /riders/:/packages') ? [{ id: 'packages' as const, label: 'Packages' }] : []), ...(can('GET /riders/:/account') ? [{ id: 'account' as const, label: 'Account' }] : []), ...(SHOW.progress ? [{ id: 'progress' as const, label: 'Progress' }] : [])]} value={tab} onChange={setTab} />
       </div>
 
       {tab === 'profile' && <Load q={r}>{(x) => {
         const hide = tr('Not shown to your role');
         const groups: { title: string; rows: [string, ReactNode][] }[] = [
-          { title: 'About', rows: [['Born', born(x.dateOfBirth)], ['Walk-in', x.isWalkIn ? 'Yes' : null], ['Booking limited', x.restrictedFrom || x.restrictedUntil ? `${x.restrictedFrom ? `${tr('from')} ${x.restrictedFrom} ` : ''}${x.restrictedUntil ? `${tr('until')} ${x.restrictedUntil}` : ''}` : null]] },
-          { title: 'Contact', rows: [['Emergency contact', x.emergencyContact ? `${x.emergencyContact.name}, ${x.emergencyContact.phone}` : null], ['Phone', x.phone], ['Email', x.email]] },
+          { title: 'About', rows: [['DOB', born(x.dateOfBirth)], ['Walk-in', x.isWalkIn ? 'Yes' : null], ['Booking limited', x.restrictedFrom || x.restrictedUntil ? `${x.restrictedFrom ? `${tr('from')} ${x.restrictedFrom} ` : ''}${x.restrictedUntil ? `${tr('until')} ${x.restrictedUntil}` : ''}` : null]] },
+          { title: 'Contact', rows: [['Emergency contact', x.emergencyContact ? `${x.emergencyContact.name}, ${x.emergencyContact.phone}` : null], ['Mobile Number', x.phone], ['Email', x.email]] },
           { title: 'Health', rows: [['Medical notes', medical ? x.medicalNotes : hide], ['Allergies', medical ? x.allergies : hide], ['Height', x.heightCm ? `${x.heightCm} cm` : null], ['Restrictions', x.restrictions]] },
           { title: 'Riding', rows: [['Riding experience', x.ridingExperience], ['Preferences', x.preferences]] },
         ];
         return (
           <>
             <div className="row">
-              <div className="stat indigo"><span className="stat-l">{tr('Level')}</span><span className="stat-v">{label(x.level)}</span></div>
+              <div className="stat indigo"><span className="stat-l">{tr('Skill Level')}</span><span className="stat-v">{label(x.level)}</span></div>
               <div className="stat"><span className="stat-l">{tr('Age')}</span><span className="stat-v">{ageOf(x.dateOfBirth)}</span><span className="stat-s">{tr('years')}</span></div>
               <div className="stat"><span className="stat-l">{tr('Weight')}</span><span className="stat-v">{x.weightKg ?? '—'}</span><span className="stat-s">{x.weightKg ? 'kg' : ''}</span></div>
             </div>
@@ -143,13 +149,20 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
       {tab === 'guardians' && seesGuardians && (
         <Card title="Guardians" actions={can('POST /riders/:/guardians') ? <Btn small kind="primary" onClick={() => setDlg('addGuardian')}>Add guardian</Btn> : undefined}>
           <Load q={guardians}>{(g) => <Table rowKey={(x) => x.accountId} rows={g.guardians} empty="No guardian linked." cols={[
-            { head: 'Name', cell: (x) => <span><b>{x.fullName}</b>{x.relationship ? <><br /><span className="sub">{x.relationship}</span></> : null}</span> }, { head: 'Contact', cell: (x) => [x.phone, x.email].filter(Boolean).join(', '), width: '1.4fr' }, { head: 'Marked as', cell: guardianRoles, width: '1.4fr' },
-            { head: '', cell: (x) => <span className="actions">{can('PUT /notifications/customers/:/preferences') && <Btn small onClick={() => setDlg({ prefs: x })}>Messages</Btn>}{can('PATCH /riders/:/guardians/:') && <Btn small onClick={() => setDlg({ editG: x })}>Edit</Btn>}{can('DELETE /riders/:/guardians/:') && <Btn small kind="danger" onClick={() => setDlg({ removeG: x })}>Remove</Btn>}</span>, right: true, width: '1.2fr' },
+            { head: 'Name', cell: (x) => <span><b>{x.fullName}</b>{x.relationship ? <><br /><span className="sub">{x.relationship}</span></> : null}</span> }, { head: 'Contact', cell: (x) => [x.phone, x.email].filter(Boolean).join(', '), width: '1.4fr' }, { head: 'Marked as', cell: guardianRoles, width: '1.4fr' }, { head: 'Login', cell: (x) => (x.loginAllowed ? tr('Yes') : tr('No')), width: '0.6fr' },
+            { head: '', cell: (x) => <span className="actions">{can('PATCH /riders/:/account') && <Btn small onClick={() => setDlg({ editParent: x })}>Edit parent</Btn>}<More items={[can('PATCH /riders/:/guardians/:') && { label: 'Relationship and roles', onClick: () => setDlg({ editG: x }) }, can('PUT /notifications/customers/:/preferences') && { label: 'Messages', onClick: () => setDlg({ prefs: x }) }, can('POST /riders/:/login') && { label: x.loginAllowed ? 'Stop login' : 'Allow login', onClick: () => void act(async () => { await post(`/riders/${riderId}/login`, { accountId: x.accountId, allowLogin: !x.loginAllowed }); guardians.reload(); }, x.loginAllowed ? 'Login stopped' : 'Login allowed') }, can('POST /riders/:/login-email') && x.loginAllowed && !!x.email && { label: 'Send login email again', onClick: () => void act(() => post(`/riders/${riderId}/login-email`, { accountId: x.accountId }), 'Login email sent') }, can('DELETE /riders/:/guardians/:') && { label: 'Remove', danger: true, onClick: () => setDlg({ removeG: x }) }]} /></span>, right: true, width: '1.2fr' },
           ]} />}</Load>
         </Card>
       )}
 
-      {tab === 'bookings' && <History riderId={riderId} />}
+      {tab === 'bookings' && (
+        <>
+          {/* Several slots in one go, paid at the desk or from a package. */}
+          {can('POST /slots/:/bookings') && d && <div className="actions" style={{ paddingBottom: 12 }}><Btn small kind="primary" onClick={() => setDlg('sessions')}>Book sessions</Btn></div>}
+          <History key={booked} riderId={riderId} />
+        </>
+      )}
+      {dlg === 'sessions' && d && <BookSlots rider={{ id: riderId, fullName: d.fullName }} onClose={() => setDlg(null)} onDone={() => { setBooked((n) => n + 1); done(); }} />}
 
       {tab === 'documents' && (
         <Card title="Medical form, waiver and permissions" actions={can('POST /riders/:/documents') ? <Btn small kind="primary" onClick={() => setDlg('doc')}>Record a document</Btn> : undefined}>
@@ -187,25 +200,50 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
           )}</Load>
         </Card>
       )}      {tab === 'packages' && (
-        <Card title="Ride packages" actions={can('POST /riders/:/packages') ? <Btn small kind="primary" onClick={() => setDlg('sell')}>Sell package</Btn> : undefined}>
-          <Load q={pkgs}>{(x) => <Table rowKey={(k) => k.id} rows={x.packages} empty="No packages." cols={[
-            { head: 'Package', cell: (k) => <b>{k.name}</b>, width: '1.4fr' }, { head: 'Left', cell: (k) => k.balance, width: '0.5fr' }, { head: 'Status', cell: (k) => <Badge value={k.status} /> },
-            { head: 'Valid until', cell: (k) => fmtDate(k.validUntil) },
-            { head: '', width: '2fr', right: true, cell: (k) => (
-              <span className="actions">{can('POST /bookings/series') && k.status === 'active' && k.balance > 0 && <Btn small kind="primary" onClick={() => setDlg({ book: k })}>Book sessions</Btn>}{can('POST /bookings/series') && k.status === 'active' && k.balance > 0 && <Btn small kind="primary" onClick={() => setDlg({ plan: k })}>Weekly plan</Btn>}<More items={[{ label: 'History', onClick: () => setDlg({ ledger: k }) }, can('POST /packages/:/adjust') && { label: 'Adjust', onClick: () => setDlg({ adjust: k }) }, can('POST /packages/:/status') && { label: 'Status', onClick: () => setDlg({ pstatus: k }) }]} /></span>
-            ) },
-          ]} />}</Load>
+        <Card title="Rider Package" actions={can('POST /riders/:/packages') ? <Btn small kind="primary" onClick={() => setDlg('sell')}>Sell package</Btn> : undefined}>
+          <Load q={pkgs}>{(x) => (x.packages.length ? (
+            <div className="packs">{x.packages.map((k) => {
+              const use = splitRides(rides.data?.rideTypes ?? [], k);
+              const usable = can('POST /slots/:/bookings') && k.status === 'active' && k.balance > 0;
+              const amounts: [string, ReactNode][] = [
+                ['Package Amt', money(k.priceMinor, currency)], ['Discount', k.discountMinor ? money(k.discountMinor, currency) : '—'], ['Total Amt', money(k.totalMinor, currency)],
+                k.dueMinor ? ['Balance due', <b className="pack-due">{money(k.dueMinor, currency)}</b>] : ['Paid', money(k.paidMinor, currency)],
+              ];
+              return (
+                <article className="pack" key={k.id}>
+                  <header className="pack-head">
+                    <div>
+                      <div className="pack-name"><h3 className="card-title">{k.name}</h3><Badge value={k.status} /></div>
+                      <div className="sub">{tr('Rider PackageID')}: {k.number} · {tr('Date')}: {fmtDate(k.purchasedAt)} · {k.validUntil ? `${tr('Valid until')} ${fmtDate(k.validUntil)}` : tr('No expiry')}</div>
+                    </div>
+                    <div className="pack-balance"><b>{k.balance}</b><span className="sub">{tr('Balance Rides')}</span></div>
+                  </header>
+                  {rides.data && (
+                    <div className="pack-use">
+                      <span className="sub">{tr('Pays for')}</span>
+                      {use.covered.map((t) => <span className="pack-ride" key={t.id}>{t.name}{t.packageAdjust > 1 && <b>{t.packageAdjust} {tr('rides')}</b>}</span>)}
+                      {!use.covered.length && <span className="sub">{tr('No active ride')}</span>}
+                      {use.excluded.length > 0 && <div className="sub pack-line">{tr('Not for')}: {use.excluded.map((t) => t.name).join(', ')}</div>}
+                      {k.levels.length > 0 && <div className="sub pack-line">{tr('Levels')}: {k.levels.map(label).join(', ')} {tr('only')}</div>}
+                    </div>
+                  )}
+                  <dl className="pack-facts">{amounts.map(([name, value]) => <div key={name}><dt>{tr(name)}</dt><dd>{value}</dd></div>)}</dl>
+                  {k.ridesUnlocked < k.ridesTotal && <div className="sub">{tr('Paid')} {money(k.paidMinor, currency)} · {tr('Rides unlocked')} {k.ridesUnlocked} / {k.ridesTotal}</div>}
+                  <div className="pack-actions">
+                    {can('POST /packages/:/payment') && k.dueMinor > 0 && <Btn small kind="primary" onClick={() => setDlg({ payPkg: k })}>Take payment</Btn>}
+                    {usable && <Btn small kind="primary" onClick={() => setDlg({ book: k })}>Book sessions</Btn>}
+                    {usable && <Btn small onClick={() => setDlg({ plan: k })}>Weekly plan</Btn>}
+                    <span className="pack-more"><More items={[{ label: 'History', onClick: () => setDlg({ ledger: k }) }, can('POST /packages/:/adjust') && { label: 'Adjust', onClick: () => setDlg({ adjust: k }) }, can('POST /packages/:/status') && { label: 'Status', onClick: () => setDlg({ pstatus: k }) }]} /></span>
+                  </div>
+                </article>
+              );
+            })}</div>
+          ) : <div className="empty">{tr('No packages.')}</div>)}</Load>
         </Card>
       )}
 
-      {typeof dlg === 'object' && dlg && 'book' in dlg && d && <BookSessions rider={{ id: riderId, fullName: d.fullName, level: d.level }} pkg={dlg.book} onClose={() => setDlg(null)} onDone={done} />}
-      {typeof dlg === 'object' && dlg && 'plan' in dlg && d && <PlanBooking rider={{ id: riderId, fullName: d.fullName, level: d.level }} pkg={dlg.plan} onClose={() => setDlg(null)} onDone={done} />}
-      {dlg === 'edit' && d && (
-        <FormDialog title="Edit rider" onClose={() => setDlg(null)} onDone={done}
-          initial={{ ...asValues(d, RIDER_ABOUT_KEYS), fullName: d.fullName, dateOfBirth: d.dateOfBirth, medicalNotes: d.medicalNotes ?? '', allergies: d.allergies ?? '', ecName: d.emergencyContact?.name ?? '', ecPhone: d.emergencyContact?.phone ?? '' }}
-          fields={[{ name: 'fullName', label: 'Full name', type: 'text', required: true }, { name: 'dateOfBirth', label: 'Date of birth', type: 'date' }, { name: 'ecName', label: 'Emergency contact name', type: 'text' }, { name: 'ecPhone', label: 'Emergency contact phone', type: 'tel' }, { name: 'medicalNotes', label: 'Medical notes', type: 'textarea' }, { name: 'allergies', label: 'Allergies', type: 'textarea' }, ...RIDER_ABOUT_FIELDS]}
-          onSubmit={(v) => api('PATCH', `/riders/${riderId}`, { ...aboutForUpdate(v), fullName: v.fullName, dateOfBirth: v.dateOfBirth, emergencyContact: contactFrom(v.ecName, v.ecPhone), medicalNotes: v.medicalNotes || null, allergies: v.allergies || null })} />
-      )}
+      {dlg === 'edit' && d && <EditRider rider={d} onClose={() => setDlg(null)} onDone={done} onEditParent={(p) => setDlg({ editParent: p })} />}
+      {typeof dlg === 'object' && dlg && 'editParent' in dlg && <EditParent riderId={riderId} parent={dlg.editParent} onClose={() => setDlg(null)} onDone={done} />}
       {dlg === 'level' && d && <FormDialog title="Correct level" submit="Correct level" onClose={() => setDlg(null)} onDone={done} initial={{ level: d.level }} fields={[{ name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For fixing a mistake. A promotion should go through an assessment.' }]} onSubmit={(v) => post(`/riders/${riderId}/level`, { level: v.level, reason: v.reason })} />}
       {dlg === 'status' && d && <FormDialog title="Change status" onClose={() => setDlg(null)} onDone={done} initial={{ status: d.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(RIDER_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text' },
         { name: 'from', label: 'Applies from', type: 'date', hint: 'Leave empty for now.', showIf: (v) => v.status === 'restricted' || v.status === 'suspended' }, { name: 'until', label: 'Applies until', type: 'date', hint: 'Leave empty for no end date.', showIf: (v) => v.status === 'restricted' || v.status === 'suspended' }]}
@@ -246,10 +284,13 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
       {typeof dlg === 'object' && dlg && 'reject' in dlg && <FormDialog title="Reject document" onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/documents/${dlg.reject.id}/reject`, { reason: v.reason })} />}
       {dlg === 'addGuardian' && <GuardianDialog riderId={riderId} onClose={() => setDlg(null)} onDone={done} />}
       {typeof dlg === 'object' && dlg && 'removeG' in dlg && <Confirm title="Remove guardian?" text={dlg.removeG.fullName ?? ''} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/riders/${riderId}/guardians/${dlg.removeG.accountId}`)} />}
+      {typeof dlg === 'object' && dlg && 'book' in dlg && d && <BookSlots rider={{ id: riderId, fullName: d.fullName }} pkg={dlg.book} onClose={() => setDlg(null)} onDone={done} />}
+      {typeof dlg === 'object' && dlg && 'plan' in dlg && d && <PlanBooking rider={{ id: riderId, fullName: d.fullName }} pkg={dlg.plan} onClose={() => setDlg(null)} onDone={done} />}
+      {typeof dlg === 'object' && dlg && 'payPkg' in dlg && <PayPackage pkg={dlg.payPkg} currency={currency} onClose={() => setDlg(null)} onDone={done} />}
       {dlg === 'sell' && (
         <FormDialog title="Sell a package" submit="Sell and take payment" onClose={() => setDlg(null)} onDone={done}
-          fields={[{ name: 'packageTypeId', label: 'Package', type: 'select', required: true, options: (types.data?.packageTypes ?? []).filter((t) => t.active).map((t) => ({ value: t.id, label: `${t.name} · ${t.classes} rides · ${money(t.priceMinor, currency)}` })) }, { name: 'amount', label: 'Amount (AED, optional)', type: 'money', hint: 'Leave blank to charge the package price.' }, { name: 'method', label: 'Method', type: 'select', required: true, options: opts(OFFICE_METHODS) }]}
-          initial={{ method: 'cash' }} onSubmit={(v) => post(`/riders/${riderId}/packages`, { packageTypeId: v.packageTypeId, method: v.method, ...(v.amount ? { amountMinor: toMinor(String(v.amount)) } : {}) })} />
+          fields={[{ name: 'packageTypeId', label: 'Package', type: 'select', required: true, options: (types.data?.packageTypes ?? []).filter((t) => t.active).map((t) => ({ value: t.id, label: `${t.name} · ${t.classes} rides · ${money(t.priceMinor - t.discountMinor, currency)}` })) }, { name: 'discount', label: 'Discount (AED, optional)', type: 'money', hint: 'Leave blank for the package’s own discount.' }, { name: 'amount', label: 'Amt Received (AED, optional)', type: 'money', hint: 'Leave blank to take the full total. Less is an installment.' }, { name: 'method', label: 'Mode of Payment', type: 'select', required: true, options: opts(OFFICE_METHODS) }]}
+          initial={{ method: 'cash' }} onSubmit={(v) => post(`/riders/${riderId}/packages`, { packageTypeId: v.packageTypeId, method: v.method, ...(v.amount ? { amountMinor: toMinor(String(v.amount)) } : {}), ...(v.discount ? { discountMinor: toMinor(String(v.discount)) } : {}) })} />
       )}
       {typeof dlg === 'object' && dlg && 'ledger' in dlg && <LedgerDialog pkg={dlg.ledger} onClose={() => setDlg(null)} />}
       {typeof dlg === 'object' && dlg && 'adjust' in dlg && <FormDialog title={`Adjust: ${dlg.adjust.name}`} onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'delta', label: 'Rides to add (negative to remove)', type: 'number', required: true }, { name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/packages/${dlg.adjust.id}/adjust`, { delta: Number(v.delta), reason: v.reason })} />}
@@ -270,17 +311,19 @@ function LedgerDialog({ pkg, onClose }: { pkg: Pkg; onClose: () => void }) {
   );
 }
 
-interface HistoryRow { number: string; attendance: string | null; outcome: string | null; notes: string | null; actualHorse: string | null; skills: string | null; id: string; status: string; payWith: string; title: string; startsAt: string; horse: string | null; cancelCause: string | null; consumedClass: boolean | null }
+interface HistoryRow { packageNumber: string | null; arena: string | null; rideType: string; number: string; attendance: string | null; outcome: string | null; notes: string | null; actualHorse: string | null; skills: string | null; id: string; status: string; payWith: string; title: string; startsAt: string; horse: string | null; cancelCause: string | null; consumedClass: boolean | null }
 
 function History({ riderId }: { riderId: string }) {
   const q = useQuery<{ bookings: HistoryRow[] }>(`/riders/${riderId}/history`);
   return (
     <Card title="Bookings and attendance">
       <Load q={q}>{(d) => <Paged rows={d.bookings}>{(shown) => <Table rowKey={(b) => b.id} rows={shown} empty="No bookings yet." cols={[
-        { head: 'When', cell: (b) => fmtDateTime(b.startsAt), width: '1.4fr' }, { head: 'Ride', cell: (b) => <b>{b.title}</b>, width: '1.4fr' },
-        { head: 'Result', cell: (b) => <span><Badge value={b.status} />{b.cancelCause ? <span className="sub"> {label(b.cancelCause)}</span> : null}</span> },
-        { head: 'Booking', cell: (b) => <span>{b.number}<br /><span className="sub">{label(b.payWith)}</span></span> }, { head: 'Horse', cell: (b) => b.actualHorse ?? b.horse ?? '—' },
-        { head: 'Lesson', width: '2fr', cell: (b) => <span>{[b.attendance ? label(b.attendance) : null, b.outcome, b.skills ? `Skills: ${b.skills}` : null].filter(Boolean).join(' · ')}{b.notes ? <><br /><span className="sub">{b.notes}</span></> : null}</span> },
+        { head: 'Booking ID', cell: (b) => <span><b>{b.number}</b><br /><span className="sub">{b.packageNumber ?? label(b.payWith)}</span></span> },
+        { head: 'Date', cell: (b) => <span className="nowrap">{fmtDate(b.startsAt)}</span>, width: '1.2fr' }, { head: 'Time', cell: (b) => <span className="nowrap">{fmtTime(b.startsAt)}</span>, width: '0.7fr' },
+        { head: 'Ride Type', width: '1.3fr', cell: (b) => <span className="nowrap">{b.rideType}{(b.actualHorse ?? b.horse) ? <><br /><span className="sub">{tr('Horse')}: {b.actualHorse ?? b.horse}</span></> : null}</span> },
+        { head: 'Arena', cell: (b) => <span className="nowrap">{b.arena ?? '—' }</span>},
+        { head: 'Attendance Status', width: '1.4fr', cell: (b) => <span>{attendanceOf(b) ? label(attendanceOf(b)!) : '—'}{b.outcome || b.skills ? <><br /><span className="sub">{[b.outcome, b.skills ? `Skills: ${b.skills}` : null].filter(Boolean).join(' · ')}</span></> : null}{b.notes ? <><br /><span className="sub">{b.notes}</span></> : null}</span> },
+        { head: 'Status', cell: (b) => <span><Badge value={b.status} />{b.cancelCause ? <><br /><span className="sub">{tr('Cancelled by')}: {label(b.cancelCause)}</span></> : null}</span> },
       ]} />}</Paged>}</Load>
     </Card>
   );

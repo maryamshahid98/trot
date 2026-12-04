@@ -78,9 +78,9 @@ export class AuthService {
    */
   async login(input: { identifier: string; password: string }, userAgent?: string) {
     const r = await this.db.query(
-      `SELECT id, role, full_name, status, password_hash, locale, theme,
+      `SELECT id, role, full_name, status, password_hash, login_allowed, locale, theme,
               (locked_until IS NOT NULL AND locked_until > now()) AS is_locked
-         FROM accounts WHERE lower(email) = lower($1) OR phone = $1 LIMIT 1`,
+         FROM accounts WHERE lower(email) = lower($1) OR (phone = $1 AND (SELECT count(*) FROM accounts p WHERE p.phone = $1) = 1) LIMIT 1`,
       [input.identifier],
     );
     const a = r.rows[0];
@@ -88,7 +88,7 @@ export class AuthService {
       if (!a) throw new UnauthorizedException(emailProblem('EMAIL_NOT_REGISTERED', NOT_REGISTERED));
       if (a.status === ACCOUNT_STATUS.ACTIVE && a.role === ROLE.CUSTOMER && !a.password_hash) throw new UnauthorizedException(emailProblem('NO_PASSWORD_YET', NO_PASSWORD_YET));
     }
-    if (!a || a.status !== ACCOUNT_STATUS.ACTIVE || !a.password_hash || a.is_locked) {
+    if (!a || a.status !== ACCOUNT_STATUS.ACTIVE || !a.login_allowed || !a.password_hash || a.is_locked) {
       await verifyPassword(input.password, await dummyHash()); // same effort as a real check
       throw invalid();
     }
@@ -134,8 +134,8 @@ export class AuthService {
         return { ok: false as const };
       }
       if (row.expired) return { ok: false as const };
-      const acct = (await c.query(`SELECT status FROM accounts WHERE id = $1`, [row.account_id])).rows[0];
-      if (!acct || acct.status !== ACCOUNT_STATUS.ACTIVE) return { ok: false as const };
+      const acct = (await c.query(`SELECT status, login_allowed FROM accounts WHERE id = $1`, [row.account_id])).rows[0];
+      if (!acct || acct.status !== ACCOUNT_STATUS.ACTIVE || !acct.login_allowed) return { ok: false as const };
 
       await c.query(`UPDATE refresh_tokens SET used_at = now() WHERE id = $1`, [row.id]);
       const refreshToken = await this.newRefresh(c, row.account_id, row.family_id, userAgent);

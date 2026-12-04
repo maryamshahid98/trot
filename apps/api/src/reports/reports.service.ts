@@ -86,7 +86,7 @@ export class ReportsService {
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
       const rows = (
         await c.query(
-          `SELECT a.id AS "arenaId", a.name AS "arenaName", count(*)::int AS classes, sum(o.capacity)::int AS places,
+          `SELECT a.id AS "arenaId", a.name AS "arenaName", count(*)::int AS classes, sum(CASE WHEN o.slot_id IS NULL THEN o.capacity ELSE o.capacity::numeric / GREATEST(1, (SELECT count(*) FROM occurrences x WHERE x.slot_id = o.slot_id AND x.status <> 'cancelled')) END)::int AS places,
                   sum((SELECT count(*) FROM bookings b WHERE b.occurrence_id = o.id AND b.status = ANY($5::booking_status[])))::int AS filled
              FROM occurrences o JOIN arenas a ON a.id = o.arena_id
             WHERE o.branch_id = $1 AND o.status = ANY($4::occurrence_status[]) AND lower(o.during) >= $2::timestamptz AND lower(o.during) < $3::timestamptz
@@ -113,7 +113,7 @@ export class ReportsService {
       const holding = [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CHECKED_IN, BOOKING_STATUS.COMPLETED];
       const occupancy = (
         await c.query(
-          `SELECT rt.id AS "rideTypeId", rt.name, count(*)::int AS rides, sum(o.capacity)::int AS places,
+          `SELECT rt.id AS "rideTypeId", rt.name, count(*)::int AS rides, sum(CASE WHEN o.slot_id IS NULL THEN o.capacity ELSE o.capacity::numeric / GREATEST(1, (SELECT count(*) FROM occurrences x WHERE x.slot_id = o.slot_id AND x.status <> 'cancelled')) END)::int AS places,
                   sum((SELECT count(*) FROM bookings b WHERE b.occurrence_id = o.id AND b.status = ANY($5::booking_status[])))::int AS booked,
                   sum((SELECT count(*) FROM bookings b WHERE b.occurrence_id = o.id AND b.status = $6))::int AS "noShows"
              FROM occurrences o JOIN ride_types rt ON rt.id = o.ride_type_id

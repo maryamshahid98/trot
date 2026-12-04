@@ -56,10 +56,10 @@ export async function markInvoicePaid(c: Tx, invoiceId: string, receiptId: strin
   await c.query(`UPDATE invoices SET status = 'paid', paid_at = now(), receipt_id = $2 WHERE id = $1 AND status = 'issued'`, [invoiceId, receiptId]);
 }
 
-/** A package is paid for when it is sold, so its invoice is issued already paid. */
-export async function issuePackageInvoice(c: Tx, p: { branchId: string; riderId: string; packageId: string; description: string; grossMinor: number; receiptId: string; userId: string }): Promise<{ id: string; number: string }> {
+/** The invoice for the whole price of a package. Paid at once, it is issued paid; paid in parts, it stays open until the last part. */
+export async function issuePackageInvoice(c: Tx, p: { branchId: string; riderId: string; packageId: string; description: string; grossMinor: number; receiptId?: string; userId: string }): Promise<{ id: string; number: string }> {
   const currency = (await c.query(`SELECT currency FROM branches WHERE id = $1`, [p.branchId])).rows[0].currency as string;
-  const inv = await insertInvoice(c, { ...p, currency, status: 'paid' });
+  const inv = await insertInvoice(c, { ...p, currency, status: p.receiptId ? 'paid' : 'issued' });
   return { id: inv.id, number: inv.number };
 }
 
@@ -69,7 +69,14 @@ export async function issuePackageInvoice(c: Tx, p: { branchId: string; riderId:
  * When the credit notes add up to the whole invoice, the invoice becomes "credited".
  */
 export async function issueCreditNote(c: Tx, p: { receiptId: string; adjustmentId: string; amountMinor: number; reason: string; userId: string }): Promise<{ id: string; number: string } | null> {
-  const inv = (await c.query(`SELECT id, branch_id AS "branchId", gross_minor AS "grossMinor" FROM invoices WHERE receipt_id = $1`, [p.receiptId])).rows[0];
+  // Any installment of a package belongs to the package's invoice. Only a paid invoice can be credited.
+  const inv = (
+    await c.query(
+      `SELECT id, branch_id AS "branchId", gross_minor AS "grossMinor" FROM invoices
+        WHERE (receipt_id = $1 OR rider_package_id = (SELECT for_rider_package_id FROM receipts WHERE id = $1)) AND status IN ('paid', 'credited')`,
+      [p.receiptId],
+    )
+  ).rows[0];
   if (!inv) return null;
   // A credit note can only reduce what the invoice charged. A goodwill credit larger than that (or a refund after earlier credits) is credited
   // here only up to what is left on the invoice; the rest is simply a credit on the family's account and has no tax effect.

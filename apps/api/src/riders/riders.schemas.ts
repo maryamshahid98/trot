@@ -49,7 +49,35 @@ export const CreateRider = z.object({
   /** Staff only: the parent of a child, who signs in online with this email. */
   parent: z.object({ name: plain(LIMITS.nameMax), email: z.string().trim().toLowerCase().email().max(254), phone: phoneNumber.optional() }).optional(),
   isWalkIn: z.boolean().optional(), // staff only
+  level: z.enum(LEVELS).optional(), // staff only: where the rider starts
+  allowLogin: z.boolean().optional(), // staff only: whether an adult added with an email may sign in
   confirmDuplicate: z.boolean().optional(), // staff only: save although a rider with this name and birth date exists
+});
+
+/** One rider of a family. */
+const member = { dateOfBirth: birthDate, weightKg: z.number().int().min(10).max(250), level: z.enum(LEVELS) };
+
+/** Staff register a family in one go: the parent who holds the account, the children, and the parent too if they ride. */
+export const CreateFamily = z.object({
+  branchId: uuid.optional(),
+  parent: z.union([
+    z.object({ accountId: uuid }).strict(), // a parent already on file
+    z.object({ name: plain(LIMITS.nameMax), phone: phoneNumber, email: z.string().trim().toLowerCase().email().max(254).optional(), allowLogin: z.boolean() }).strict()
+      .refine((p) => !p.allowLogin || !!p.email, { message: 'an email is needed to sign in online', path: ['email'] }),
+  ]),
+  children: z.array(z.object({ fullName: plain(LIMITS.nameMax), ...member }).strict()).min(1).max(10),
+  parentRides: z.object(member).strict().optional(),
+  confirmDuplicate: z.boolean().optional(),
+});
+export const SetLogin = z.object({ accountId: uuid, allowLogin: z.boolean() });
+export const LoginEmail = z.object({ accountId: uuid });
+/** The account behind a rider: their own, or a parent's. Without accountId, an adult with an email gets one. */
+export const SaveAccount = z.object({
+  accountId: uuid.optional(),
+  fullName: plain(LIMITS.nameMax).optional(),
+  phone: phoneNumber.nullable().optional(),
+  email: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+  allowLogin: z.boolean().optional(),
 });
 
 export const UpdateRiderCustomer = z
@@ -72,6 +100,9 @@ export const ListRiders = z.object({
   limit: z.coerce.number().int().min(1).max(LIMITS.ridersListMax).default(LIMITS.ridersListDefault),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
+
+/** The desk's list: riders with their families. Pages count families, so one is never cut in two. */
+export const RiderDirectory = ListRiders.extend({ view: z.enum(['all', 'adults', 'parents', 'children']).default('all') });
 
 export const IdParam = z.object({ id: uuid });
 export const GuardianParams = z.object({ id: uuid, accountId: uuid });

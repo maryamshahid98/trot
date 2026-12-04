@@ -19,7 +19,7 @@ export const LIVE = [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFI
 
 export const OCC_COLS = `o.id, o.branch_id AS "branchId", o.title, o.format, o.min_level AS "minLevel", o.status, o.capacity,
   o.min_age_years AS "minAgeYears", o.max_age_years AS "maxAgeYears", o.max_rider_weight_kg AS "maxRiderWeightKg", o.book_until_hours AS "bookUntilHours",
-  o.cancel_hours AS "cancelHours", o.horse_required AS "horseRequired", o.single_visit AS "singleVisit", o.ride_type_id AS "rideTypeId", coalesce((SELECT t.trial FROM ride_types t WHERE t.id = o.ride_type_id), false) AS "isTrial", o.price_minor AS "priceMinor", o.arena_id AS "arenaId", o.coach_id AS "coachId",
+  o.cancel_hours AS "cancelHours", o.horse_required AS "horseRequired", o.single_visit AS "singleVisit", o.ride_type_id AS "rideTypeId", coalesce((SELECT t.trial FROM ride_types t WHERE t.id = o.ride_type_id), false) AS "isTrial", o.price_minor AS "priceMinor", o.package_adjust AS "packageAdjust", o.arena_id AS "arenaId", o.coach_id AS "coachId",
   ${epochMs('lower(o.during)')} AS "startsAt", ${epochMs('upper(o.during)')} AS "endsAt"`;
 
 export const toOccurrence = (o: Row): Occurrence => ({ ...(o as Omit<Occurrence, 'startsAt' | 'endsAt'>), startsAt: Number(o.startsAt), endsAt: Number(o.endsAt) });
@@ -140,7 +140,7 @@ export async function checkPackage(c: Tx, packageId: string, riderId: string, oc
   const problems: Reason[] = [];
   const p = (
     await c.query(
-      `SELECT rp.id, rp.status, ${epochMs('rp.valid_until')} AS "validUntil", pt.levels::text[] AS levels,
+      `SELECT rp.id, rp.status, ${epochMs('rp.valid_until')} AS "validUntil", pt.levels::text[] AS levels, pt.default_ride_type_id AS "defaultRideTypeId",
               coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance
          FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
         WHERE rp.id = $1 AND rp.rider_id = $2`,
@@ -149,8 +149,19 @@ export async function checkPackage(c: Tx, packageId: string, riderId: string, oc
   ).rows[0];
   if (!p) return { problems: [{ code: PROBLEM.PACKAGE_NOT_FOUND, message: 'That package does not belong to this rider.' }], balance: 0, found: false };
   if (p.status !== PACKAGE_STATUS.ACTIVE) problems.push({ code: PROBLEM.PACKAGE_NOT_ACTIVE, message: 'This package is not active.' });
-  if (Number(p.validUntil) < occ.startsAt) problems.push({ code: PROBLEM.PACKAGE_EXPIRED, message: 'This package will have expired by this class.' });
+  // No expiry date means the rides do not run out.
+  if (p.validUntil !== null && Number(p.validUntil) < occ.startsAt) problems.push({ code: PROBLEM.PACKAGE_EXPIRED, message: 'This package will have expired by this class.' });
   if (p.levels.length && !p.levels.includes(occ.minLevel)) problems.push({ code: 'PACKAGE_LEVEL_MISMATCH', message: 'This package cannot be used for this level.' });
+  // A ride type that needs its own package is paid only by that package, and that package pays for nothing else.
+  const rideTypeId = (occ as { rideTypeId?: string | null }).rideTypeId ?? null;
+  const own = (
+    await c.query(`SELECT id, name, own_package_only AS own FROM ride_types WHERE id = ANY($1::uuid[])`, [[p.defaultRideTypeId, rideTypeId].filter(Boolean)])
+  ).rows as { id: string; name: string; own: boolean }[];
+  const blocked = p.defaultRideTypeId !== rideTypeId ? own.find((t) => t.own) : undefined;
+  if (blocked) {
+    const message = blocked.id === rideTypeId ? `${blocked.name} needs its own package.` : `This package is only for ${blocked.name}.`;
+    problems.push({ code: 'PACKAGE_RIDE_TYPE_MISMATCH', message });
+  }
   return { problems, balance: p.balance as number, found: true };
 }
 
@@ -175,11 +186,20 @@ export async function evaluate(
   const problems: Reason[] = [];
   let packageBalance = 0;
   let packageMissing = false;
+  let packageShort = false;
   if (p.payWith === PAY_WITH.PACKAGE) {
     const pk = await checkPackage(c, p.packageId as string, p.riderId, p.occ);
     problems.push(...pk.problems);
     packageBalance = pk.balance;
     packageMissing = !pk.found;
+    // Some rides take more than one from a package, and a package paid in parts holds only the rides paid for.
+    const cost = (p.occ as { packageAdjust?: number }).packageAdjust ?? 1;
+    if (pk.found && pk.balance < cost) {
+      const owes = (await c.query(`SELECT 1 FROM invoices WHERE rider_package_id = $1 AND status = 'issued'`, [p.packageId])).rowCount;
+      const why = owes ? 'Take the next installment to unlock more rides.' : pk.balance > 0 ? `This ride takes ${cost} from a package and only ${pk.balance} is left.` : 'No classes left in the package.';
+      problems.push({ code: PROBLEM.NO_PACKAGE_BALANCE, message: why });
+      packageShort = true;
+    }
   }
   if (!p.ignoreWaitlist) {
     const waiting = await c.query(`SELECT 1 FROM waitlist_entries WHERE occurrence_id = $1 AND rider_id = $2 AND status = ANY($3)`, [
@@ -199,15 +219,28 @@ export async function evaluate(
       [p.riderId, p.occ.id, p.ignoreBookingId ?? null],
     );
     if (had.rowCount) problems.push({ code: 'TRIAL_ALREADY_TAKEN', message: 'This rider has already had their trial ride.' });
-    if (p.payWith === PAY_WITH.PACKAGE) problems.push({ code: 'SINGLE_VISIT_NO_PACKAGE', message: 'A trial ride is not taken from a package.' });
   }
   const e = checkEligibility({ rider, occurrence: p.occ, now: p.now, policy: p.policy, payWith: p.payWith, packageBalance, riderBookings, dayKeyOf: dayKeyFor(tz) });
   // A missing package already has its own, clearer reason.
-  const reasons = [...problems, ...e.reasons.filter((r) => !(r.code === 'NO_PACKAGE_BALANCE' && packageMissing))];
+  const reasons = [...problems, ...e.reasons.filter((r) => !(r.code === 'NO_PACKAGE_BALANCE' && (packageMissing || packageShort)))];
   return { kind: 'checked', reasons, inClass, offered };
 }
 
-/** Inserts the booking and, for a package, spends one class in the same transaction. The ledger guard refuses to go below zero. */
+/** Takes what the ride costs (its Package Adjust) from the package, for this booking. */
+export async function spendPackage(c: Tx, packageId: string, occurrenceId: string, bookingId: string, byAccount: string) {
+  await c.query(
+    `INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) SELECT $1, -o.package_adjust, $2, $3, $4, $5 FROM occurrences o WHERE o.id = $6`,
+    [packageId, LEDGER_REASON.USE, `use:${bookingId}`, bookingId, byAccount, occurrenceId],
+  );
+}
+
+/** How many a booking took from its package. One, for bookings recorded without a use entry. */
+export async function packageCost(c: Tx, packageId: string, bookingId: string): Promise<number> {
+  const r = await c.query(`SELECT -delta AS n FROM package_ledger WHERE rider_package_id = $1 AND ref_key = $2`, [packageId, `use:${bookingId}`]);
+  return (r.rows[0]?.n as number | undefined) ?? 1;
+}
+
+/** Inserts the booking and, for a package, spends its rides in the same transaction. The ledger guard refuses to go below zero. */
 export async function insertBooking(
   c: Tx,
   p: { branchId: string; occurrenceId: string; riderId: string; status: string; payWith: 'package' | 'office'; packageId?: string; source: string; userId: string; now: number; policy: Policy; seriesId?: string; payUntil?: number; reviewUntil?: number },
@@ -228,20 +261,16 @@ export async function insertBooking(
   ).rows[0];
   // Something to pay at the office: invoice it now. (A free class has nothing to invoice; a package booking was invoiced when the package was sold.)
   if (p.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && !inReview) await ensureBookingInvoice(c, ins.id, p.userId);
-  if (p.payWith === PAY_WITH.PACKAGE && !inReview) {
-    await c.query(`INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) VALUES ($1,-1,$2,$3,$4,$5)`, [
-      p.packageId, LEDGER_REASON.USE, `use:${ins.id}`, ins.id, p.userId,
-    ]);
-  }
+  if (p.payWith === PAY_WITH.PACKAGE && !inReview) await spendPackage(c, p.packageId as string, p.occurrenceId, ins.id, p.userId);
   return { id: ins.id, holdExpiresAt };
 }
 
-/** Gives one class back to the package, once, however many times it is asked. */
+/** Gives back to the package what the booking took, once, however many times it is asked. */
 export async function returnPackageClass(c: Tx, packageId: string, bookingId: string, byAccount: string | null) {
   await c.query(
-    `INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) VALUES ($1,1,$2,$3,$4,$5)
+    `INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) VALUES ($1,$6,$2,$3,$4,$5)
      ON CONFLICT (rider_package_id, ref_key) DO NOTHING`,
-    [packageId, LEDGER_REASON.RETURN, `return:${bookingId}`, bookingId, byAccount],
+    [packageId, LEDGER_REASON.RETURN, `return:${bookingId}`, bookingId, byAccount, await packageCost(c, packageId, bookingId)],
   );
 }
 

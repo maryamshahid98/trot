@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { ReplaceHorse } from './ReplaceHorse';
 import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { HORSE_STATUSES, LEVELS } from '../constants';
+import { HORSE_STATUSES, LEVELS, SHOW } from '../constants';
 import { useBranch } from '../lib/branch';
 import { addDays, dayEndIso, dayStartIso, fmtDateTime, label, todayLocal } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
@@ -25,18 +25,18 @@ const OWN_FIELDS = [
 const differs = (v: Values) => v.different === true;
 const horseFields = (rideTypes: { value: string; label: string }[]): FieldDef[] => [
   { name: 'name', label: 'Name', type: 'text', required: true },
-  { name: 'levels', label: 'Levels', type: 'checks', required: true, options: opts(LEVELS), hint: 'Tick every level this horse works at. It is used in arenas of those levels. Its riders and limits come from these levels (Administration, Horse levels); where they differ, the strictest limit applies.' },
-  { name: 'rideTypeIds', label: 'Rides', type: 'checks', options: rideTypes, showIf: () => rideTypes.length > 0, hint: 'Tick the rides this horse is approved for, for example the beach or the desert. Leave all empty if it can do any ride.' },
-  { name: 'owner', label: 'Owner', type: 'text' }, { name: 'stable', label: 'Stable', type: 'text' },
+  { name: 'levels', label: 'Skill Level', type: 'checks', required: true, options: opts(LEVELS), hint: 'Tick every level this horse works at. It is used in arenas of those levels. Its riders and limits come from these levels (Arena Setup, Skill Level); where they differ, the strictest limit applies.' },
+  { name: 'rideTypeIds', label: 'Ride Types', type: 'checks', options: rideTypes, showIf: () => rideTypes.length > 0, hint: 'Tick the rides this horse is approved for, for example the beach or the desert. Leave all empty if it can do any ride.' },
+  { name: 'owner', label: 'Owner', type: 'text' },
   { name: 'different', label: 'Different limit for this horse', type: 'checkbox' },
   ...OWN_FIELDS.map(([name, text]): FieldDef => ({ name, label: text, type: 'number', min: name === 'minRiderAge' ? 0 : 1, showIf: differs, hint: 'Empty uses the limit of its levels.' })),
 ];
 const horseBody = (v: Values) => ({
-  name: v.name, levels: v.levels, rideTypeIds: v.rideTypeIds, owner: textOrNull(v.owner), stable: textOrNull(v.stable),
+  name: v.name, levels: v.levels, rideTypeIds: v.rideTypeIds, owner: textOrNull(v.owner),
   ...Object.fromEntries(OWN_FIELDS.map(([key]) => [key, differs(v) ? numberOrNull(v[key]) : null])),
 });
 const horseInitial = (h: Horse): Values => ({
-  name: h.name, levels: h.levels, rideTypeIds: h.rideTypes.map((t) => t.id), owner: h.owner ?? '', stable: h.stable ?? '', different: Object.keys(h.ownLimits ?? {}).length > 0,
+  name: h.name, levels: h.levels, rideTypeIds: h.rideTypes.map((t) => t.id), owner: h.owner ?? '', different: Object.keys(h.ownLimits ?? {}).length > 0,
   ...Object.fromEntries(OWN_FIELDS.map(([key]) => [key, h.ownLimits?.[key] === undefined ? '' : String(h.ownLimits[key])])),
 });
 
@@ -65,22 +65,23 @@ export function Horses() {
 
   return (
     <>
-      <PageHead title="Horses" sub={`${branch?.name ?? ''} · ${total} ${tr('horses')} · ${horses.data?.workingToday ?? 0} ${tr('working today')}`} actions={<>
-        <Tabs tabs={[{ id: 'all', label: 'All', count: total }, { id: 'available', label: 'Available', count: counts.available ?? 0 }, { id: 'resting', label: 'Resting', count: counts.resting ?? 0 }, { id: 'unavailable', label: 'Not available', count: total - (counts.available ?? 0) - (counts.resting ?? 0) }, { id: 'incidents', label: 'Incidents' }]} value={filter} onChange={(f) => { setFilter(f); setOffset(0); setIOffset(0); }} />
+      <PageHead title="Horses DB" sub={`${branch?.name ?? ''} · ${total} ${tr('horses')} · ${horses.data?.workingToday ?? 0} ${tr('working today')}`} actions={<>
+        <Tabs tabs={[{ id: 'all', label: 'All', count: total }, { id: 'available', label: 'Available', count: counts.available ?? 0 }, { id: 'resting', label: 'Resting', count: counts.resting ?? 0 }, { id: 'unavailable', label: 'Not available', count: total - (counts.available ?? 0) - (counts.resting ?? 0) }, ...(SHOW.incidents ? [{ id: 'incidents' as const, label: 'Incidents' }] : [])]} value={filter} onChange={(f) => { setFilter(f); setOffset(0); setIOffset(0); }} />
         {tab === 'horses' && can('POST /horses') ? <Btn kind="primary" onClick={() => setForm('new')}>New horse</Btn> : tab === 'incidents' && can('POST /incidents') ? <Btn kind="primary" onClick={() => setForm('incident')}>Report incident</Btn> : null}
       </>} />
       <div className="page">
         {tab === 'horses' && (
           <Card flex>
             <div className="filters"><input aria-label="Search horses" placeholder="Search by name" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></div>
-            <Load q={horses}>{(d) => <><Table rowKey={(h) => h.id} rows={d.horses} onRow={(h) => setForm(can('PATCH /horses/:') ? { edit: h } : { record: h })} empty="No horses here. Add your horses first; arenas and rides come after." cols={[
+            <Load q={horses}>{(d) => <><Table rowKey={(h) => h.id} rows={d.horses} onRow={can('PATCH /horses/:') ? (h) => setForm({ edit: h }) : undefined} empty="No horses here. Add your horses first; arenas and rides come after." cols={[
               { head: 'Horse', width: '1.5fr', cell: (h) => <span className="who"><Avatar name={h.name} /><span><b>{h.name}</b>{h.stable || h.stall ? <><br /><span className="sub">{[h.stable, h.stall].filter(Boolean).join(' · ')}</span></> : null}</span></span> },
+              { head: 'Owner', cell: (h) => h.owner ?? '' },
               { head: 'Today', cell: (h) => ((h.todaySessions ?? 0) > 0 || h.maxSessionsPerDay ? `${h.todaySessions ?? 0}${h.maxSessionsPerDay ? ` / ${h.maxSessionsPerDay}` : ''} ${tr('sessions')}` : '') },
-              { head: 'Levels', width: '1.2fr', cell: (h) => h.levels.map(label).join(', ') },
-              { head: 'Rides', width: '1.2fr', cell: (h) => (h.rideTypes.length ? h.rideTypes.map((t) => t.name).join(', ') : tr('Any ride')) },
-              { head: 'Status', cell: (h) => <span><Badge value={h.status} />{h.nextCareDue ? <><br /><span className="sub">{tr('Care due')} {h.nextCareDue}</span></> : null}</span> },
+              { head: 'Skill Level', width: '1.2fr', cell: (h) => h.levels.map(label).join(', ') },
+              { head: 'Ride Types', width: '1.2fr', cell: (h) => (h.rideTypes.length ? h.rideTypes.map((t) => t.name).join(', ') : tr('Any ride')) },
+              { head: 'Status', cell: (h) => <span><Badge value={h.status} />{SHOW.horseCare && h.nextCareDue ? <><br /><span className="sub">{tr('Care due')} {h.nextCareDue}</span></> : null}</span> },
               { head: '', right: true, cell: (h) => (
-                <More dots items={[can('PATCH /horses/:') && { label: 'Edit', onClick: () => setForm({ edit: h }) }, { label: 'Record', onClick: () => setForm({ record: h }) }, { label: 'Workload', onClick: () => setForm({ load: h }) }, can('POST /horses/:/status') && { label: 'Status', onClick: () => setForm({ status: h }) }, can('POST /schedule/:/horses/:/replace') && h.status !== 'available' && { label: 'Replace this horse', onClick: () => setForm({ replace: h }) }]} />
+                <More dots items={[can('PATCH /horses/:') && { label: 'Edit', onClick: () => setForm({ edit: h }) }, SHOW.horseCare && { label: 'Record', onClick: () => setForm({ record: h }) }, { label: 'Workload', onClick: () => setForm({ load: h }) }, can('POST /horses/:/status') && { label: 'Status', onClick: () => setForm({ status: h }) }, can('POST /schedule/:/horses/:/replace') && h.status !== 'available' && { label: 'Replace this horse', onClick: () => setForm({ replace: h }) }]} />
               ) },
             ]} /><Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} /></>}</Load>
           </Card>

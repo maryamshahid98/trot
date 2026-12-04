@@ -84,6 +84,8 @@ const RuntimeEnv = z.object({
   MFA_ISSUER: text('Trot'), // the name an authenticator app shows
   // "Sign in with Google" for customers. Blank = the button is not offered. The ID comes from the Google Cloud console.
   GOOGLE_CLIENT_ID: optionalText(10),
+  // The web app's address, written into the welcome email. Blank = the first of CORS_ORIGINS, or no link.
+  WEB_URL: optionalText(8),
   /** 'true' lets customers create accounts (also with Google), add riders and book by themselves. Off unless set. */
   CUSTOMER_SELF_SERVICE: z.preprocess((v) => v === 'true', z.boolean()),
   // Only for tests: where Google's signing keys are read from. Ignored in production.
@@ -144,7 +146,7 @@ export interface AppConfig {
     lockoutMinutes: number;
   };
   rateLimit: { authMax: number; generalMax: number; windowMs: number; keyPrefix: string };
-  http: { corsOrigins: string[]; trustProxy: number; hstsMaxAgeSeconds: number };
+  http: { webUrl: string | null; corsOrigins: string[]; trustProxy: number; hstsMaxAgeSeconds: number };
   jobs: { intervalSeconds: number; cronSecret: string | null };
   /** s3 is null while files are kept in the local folder. */
   uploads: { dir: string; maxBytes: number; s3: S3Settings | null };
@@ -192,6 +194,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimit: { authMax: e.AUTH_RATE_LIMIT, generalMax: e.GENERAL_RATE_LIMIT, windowMs: e.RATE_LIMIT_WINDOW_SECONDS * 1_000, keyPrefix: e.RATE_LIMIT_KEY_PREFIX },
     http: {
       corsOrigins: e.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),
+      webUrl: e.WEB_URL ?? (e.CORS_ORIGINS.split(',')[0]?.trim() || null),
       trustProxy: e.TRUST_PROXY,
       hstsMaxAgeSeconds: e.HSTS_MAX_AGE_SECONDS,
     },

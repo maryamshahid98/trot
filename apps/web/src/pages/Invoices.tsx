@@ -12,6 +12,7 @@ interface InvoiceRow {
 }
 interface InvoiceDetail extends InvoiceRow {
   branchName: string; payerName: string | null; sellerName: string; sellerTaxNumber: string | null; sellerAddress: string | null; sellerPhone: string | null; sellerEmail: string | null; sellerLogo: string | null;
+  paidMinor: number;
   lines: { description: string; quantity: number; totalMinor: number; vatMinor: number }[];
   creditNotes: { id: string; number: string; amountMinor: number; vatMinor: number; reason: string; issuedAt: string }[];
 }
@@ -61,7 +62,7 @@ export function InvoiceDialog({ id, onClose }: { id: string; onClose: () => void
         <div className="print-area">
           <div className="doc-head">
             <div>{i.sellerLogo && <img className="doc-logo" src={i.sellerLogo} alt="" />}<h2 className="card-title" style={{ fontSize: 20 }}>Tax invoice {i.number}</h2><span className="sub">{[i.sellerName, i.branchName, i.sellerAddress, i.sellerPhone, i.sellerEmail].filter(Boolean).join(' · ')}</span><br />
-              <span className="sub">{i.sellerTaxNumber ? `Tax number ${i.sellerTaxNumber}` : <span className="no-print">Add the club’s tax number under Administration &gt; Club details.</span>}</span></div>
+              <span className="sub">{i.sellerTaxNumber ? `Tax number ${i.sellerTaxNumber}` : <span className="no-print">Add the club’s tax number under Equestrian Setup &gt; Club details.</span>}</span></div>
             <Badge value={i.status} />
           </div>
           <dl className="kv">
@@ -78,6 +79,7 @@ export function InvoiceDialog({ id, onClose }: { id: string; onClose: () => void
             <dt>Total excluding VAT</dt><dd>{money(i.grossMinor - i.vatMinor, i.currency)}</dd>
             <dt>VAT ({i.vatPercent}%)</dt><dd>{money(i.vatMinor, i.currency)}</dd>
             <dt><b>Total</b></dt><dd><b>{money(i.grossMinor, i.currency)}</b></dd>
+            {i.status === 'issued' && <><dt>Paid so far</dt><dd>{money(i.paidMinor, i.currency)}</dd><dt><b>Balance due</b></dt><dd><b>{money(i.grossMinor - i.paidMinor, i.currency)}</b></dd></>}
           </dl>
           {i.creditNotes.length > 0 && (
             <>

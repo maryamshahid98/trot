@@ -13,7 +13,12 @@ const packageTypeFields = {
   name: z.string().trim().min(1).max(LIMITS.packageTypeNameMax),
   classes: z.number().int().min(1).max(LIMITS.packageClassesMax),
   priceMinor: money,
-  validDays: z.number().int().min(1).max(LIMITS.packageValidDaysMax),
+  /** Days the rides can be used for. Empty means they do not expire. */
+  validDays: z.number().int().min(1).max(LIMITS.packageValidDaysMax).nullable().optional(),
+  /** The ride type the package is sold for. */
+  defaultRideTypeId: uuid.nullable().optional(),
+  /** Taken off the price when it is sold, unless the sale says otherwise. */
+  discountMinor: money.optional(),
 };
 /** Which levels the package is for. A package belongs to the rider it was sold to, and pays for any class or ride of those levels. */
 const packageLimits = { levels: z.array(z.enum(LEVELS)).optional() };
@@ -25,7 +30,9 @@ export const UpdatePackageType = z
 export const ListPackageTypes = z.object({ branchId: uuid.optional(), includeInactive: z.enum(['true', 'false']).default('false') });
 
 const terminalRef = z.string().trim().min(1).max(64).optional();
-export const SellPackage = z.object({ packageTypeId: uuid, method: z.enum(OFFICE_METHODS), amountMinor: money.optional(), terminalRef });
+/** `amountMinor` is what is paid now; left out, the whole total. */
+export const SellPackage = z.object({ packageTypeId: uuid, method: z.enum(OFFICE_METHODS), amountMinor: money.optional(), discountMinor: money.optional(), terminalRef });
+export const PayPackage = z.object({ method: z.enum(OFFICE_METHODS), amountMinor: money, terminalRef });
 export const AdjustPackage = z.object({
   delta: z.number().int().min(-LIMITS.adjustClassesMax).max(LIMITS.adjustClassesMax).refine((n) => n !== 0, 'must not be zero'),
   reason,

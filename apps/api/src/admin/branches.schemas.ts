@@ -16,6 +16,8 @@ const branchFields = {
   name: z.string().trim().min(1).max(LIMITS.nameMax),
   timeZone: z.string().trim().min(1).max(64).refine(knownZone, 'is not a known time zone, for example Asia/Dubai'),
   address: z.string().trim().max(300).nullable(),
+  /** Where the club is: an area, a landmark or a map link. */
+  location: z.string().trim().max(300).nullable(),
   opensAt: clock.nullable(),
   closesAt: clock.nullable(),
   holidays: z.array(isoDate).max(100),
@@ -58,7 +60,7 @@ const arenaDetails = { kind: words, surface: words, activities: words, lengthM: 
 const supportedLevels = z.array(z.enum(LEVELS)).min(1, 'choose at least one level').max(LEVELS.length);
 export const CreateArena = z.object({ ...arenaDetails, branchId: uuid.optional(), name: z.string().trim().min(1).max(LIMITS.arenaNameMax), maxCapacity: z.number().int().min(1).max(LIMITS.arenaCapacityMax), supportedLevels: supportedLevels.optional() });
 export const UpdateArena = z
-  .object({ name: z.string().trim().min(1).max(LIMITS.arenaNameMax), maxCapacity: z.number().int().min(1).max(LIMITS.arenaCapacityMax), supportedLevels, ...arenaDetails })
+  .object({ name: z.string().trim().min(1).max(LIMITS.arenaNameMax), maxCapacity: z.number().int().min(1).max(LIMITS.arenaCapacityMax), supportedLevels, active: z.boolean(), ...arenaDetails })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'send at least one field to change');
 export const CreateClosure = z.object({ from: isoTime, to: isoTime, reason });

@@ -1,3 +1,4 @@
+import { attendanceOf } from '../lib/attendance';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, post } from '../api/client';
@@ -61,4 +62,4 @@ export function LessonRecord({ b, onClose, onDone }: { b: RosterBooking; onClose
   );
 }
 
-export const attendanceText = (b: RosterBooking) => (b.attendance ? label(b.attendance) : '');
+export const attendanceText = (b: RosterBooking) => { const a = attendanceOf(b); return a ? label(a) : '—'; };

@@ -10,12 +10,14 @@ import { ScheduleService } from '../schedule/schedule.service.ts';
 import type { PrepareRide } from '../schedule/schedule.service.ts';
 import { CreateRide, CreateRideType, IdParam, ListRideTypes, UpdateRideType } from './rides.schemas.ts';
 import { pgErrorCode } from '../common/errors.ts';
+import type { Tx } from '../common/sql.ts';
 
 const problem = (message: string, code: string, field?: string) => ({ message, problems: [{ code, ...(field ? { field } : {}), message }] });
 const COLUMNS = `id, branch_id AS "branchId", name, description, price_minor AS "priceMinor", duration_minutes AS "durationMinutes", discount_percent AS "discountPercent", round(price_minor * (100 - discount_percent) / 100.0)::int AS "finalPriceMinor",
   min_level AS "minLevel", min_age_years AS "minAgeYears", active, to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
-  arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena"`;
-const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required', trial: 'trial', anyArena: 'any_arena', discountPercent: 'discount_percent' };
+  arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena", package_adjust AS "packageAdjust", own_package_only AS "ownPackageOnly", in_arena AS "inArena", location, outdoor_capacity AS "outdoorCapacity",
+  ARRAY(SELECT x.arena_id FROM ride_type_arenas x WHERE x.ride_type_id = ride_types.id ORDER BY x.arena_id) AS "arenaIds"`;
+const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required', trial: 'trial', anyArena: 'any_arena', discountPercent: 'discount_percent', packageAdjust: 'package_adjust', ownPackageOnly: 'own_package_only', inArena: 'in_arena', location: 'location', outdoorCapacity: 'outdoor_capacity' };
 
 /** Request field -> column. Only these names are ever put into the UPDATE, never anything the caller typed. */
 const COLUMN_OF: Record<string, string> = {
@@ -72,6 +74,7 @@ export class RidesService {
         const given = b as Record<string, unknown>;
         const keys = Object.keys(EXTRA).filter((k) => given[k] !== undefined);
         if (keys.length) await c.query(`UPDATE ride_types SET ${keys.map((k, i) => `${EXTRA[k]} = $${i + 2}`).join(', ')} WHERE id = $1`, [id, ...keys.map((k) => given[k])]);
+        if (b.arenaIds) await this.saveArenas(c, id, branchId, b.arenaIds);
         await writeAudit(c, user, branchId, AUDIT.RIDE_TYPE_CREATE, ENTITY.RIDE_TYPE, id, { name: b.name, priceMinor: b.priceMinor, durationMinutes: b.durationMinutes });
         return { id };
       });
@@ -92,11 +95,12 @@ export class RidesService {
 
         const keys = Object.keys(b).filter((k) => k in COLUMN_OF);
         const sets = keys.map((k, i) => `${COLUMN_OF[k]} = $${i + 2}`);
-        await c.query(`UPDATE ride_types SET ${sets.join(', ')} WHERE id = $1`, [id, ...keys.map((k) => (b as Record<string, unknown>)[k])]);
+        if (sets.length) await c.query(`UPDATE ride_types SET ${sets.join(', ')} WHERE id = $1`, [id, ...keys.map((k) => (b as Record<string, unknown>)[k])]);
+        if (b.arenaIds) await this.saveArenas(c, id, row.branchId, b.arenaIds);
         const changed = keys.filter((k) => (b as Record<string, unknown>)[k] !== row[k]);
         // Money and safety settings are recorded with their old and new value. Free text is not copied into the log.
         const detail: Record<string, unknown> = { changed };
-        for (const k of ['priceMinor', 'discountPercent', 'durationMinutes', 'minLevel', 'minAgeYears', 'active', 'activeFrom', 'activeTo']) {
+        for (const k of ['priceMinor', 'discountPercent', 'packageAdjust', 'ownPackageOnly', 'durationMinutes', 'minLevel', 'minAgeYears', 'active', 'activeFrom', 'activeTo']) {
           if (changed.includes(k)) detail[k] = { from: row[k], to: (b as Record<string, unknown>)[k] };
         }
         await writeAudit(c, user, row.branchId, AUDIT.RIDE_TYPE_UPDATE, ENTITY.RIDE_TYPE, id, detail);
@@ -131,7 +135,7 @@ export class RidesService {
         await c.query(
           `SELECT id, name, round(price_minor * (100 - discount_percent) / 100.0)::int AS "priceMinor", duration_minutes AS "durationMinutes", min_level AS "minLevel", min_age_years AS "minAgeYears", active,
                   to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
-                  max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena"
+                  max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena", package_adjust AS "packageAdjust"
              FROM ride_types WHERE id = $1 AND branch_id = $2 FOR SHARE`,
           [b.rideTypeId, branchId],
         )
@@ -158,7 +162,7 @@ export class RidesService {
         if (level) t.minLevel = level;
       }
       return {
-        extra: { max_rider_weight_kg: t.maxRiderWeightKg, book_until_hours: t.bookUntilHours, cancel_hours: t.cancelHours, horse_required: t.horseRequired },
+        extra: { max_rider_weight_kg: t.maxRiderWeightKg, book_until_hours: t.bookUntilHours, cancel_hours: t.cancelHours, horse_required: t.horseRequired, package_adjust: t.packageAdjust },
         rideTypeId: t.id,
         minAgeYears: t.minAgeYears,
         spec: {
@@ -170,6 +174,13 @@ export class RidesService {
         },
       };
     };
+  }
+
+  private async saveArenas(c: Tx, rideTypeId: string, branchId: string, arenaIds: string[]) {
+    const known = (await c.query(`SELECT count(*)::int AS n FROM arenas WHERE branch_id = $1 AND removed_at IS NULL AND NOT off_site AND id = ANY($2::uuid[])`, [branchId, arenaIds])).rows[0].n as number;
+    if (known !== arenaIds.length) throw new BadRequestException(problem('Choose arenas of this branch.', 'ARENA_NOT_FOUND', 'arenaIds'));
+    await c.query(`DELETE FROM ride_type_arenas WHERE ride_type_id = $1`, [rideTypeId]);
+    for (const arenaId of arenaIds) await c.query(`INSERT INTO ride_type_arenas (ride_type_id, arena_id) VALUES ($1,$2)`, [rideTypeId, arenaId]);
   }
 
   private dbError(e: unknown) {

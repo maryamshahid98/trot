@@ -5,6 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { menuFor, PATH } from '../constants';
 import { t, tr } from '../i18n';
+import { useLevelNames } from '../lib/levelNames';
 import { Icon } from '../ui/Icon';
 import { LanguageButton } from '../ui/LanguageButton';
 import { Logo } from '../ui/Logo';
@@ -18,6 +19,7 @@ export function Shell() {
   const { user, branches, branchId, setBranchId, signOut, can } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const levelNames = useLevelNames();
   const items = (user ? menuFor(user.role, user.title, can) : []).filter((n) => !user?.mfaEnrollmentRequired || n.key === 'security');
   // The search looks riders up, so only people who can open the People screen get it.
   const canSearch = items.some((n) => n.key === 'people');
@@ -81,7 +83,7 @@ export function Shell() {
           <LanguageButton />
           <button className="chip" onClick={() => void signOut()}>{t.shell.signOut}</button>
         </div>
-        <main id="content" className="content" tabIndex={-1}>
+        <main id="content" className="content" tabIndex={-1} key={levelNames}>
           <Outlet />
         </main>
       </div>

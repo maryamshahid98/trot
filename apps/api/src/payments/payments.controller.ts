@@ -35,6 +35,10 @@ export class PaymentsController {
   @Post('riders/:id/packages') @Roles(...STAFF)
   sell(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.packages.sell(id, b, u); }
 
+  /** The next installment of a package. */
+  @Post('packages/:id/payment') @Roles(...STAFF)
+  payPackage(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.packages.pay(id, b, u); }
+
   @Get('packages/:id/ledger') @Roles(...FAMILY_AND_STAFF)
   ledger(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.packages.ledger(id, u); }
 

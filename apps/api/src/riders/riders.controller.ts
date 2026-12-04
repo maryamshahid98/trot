@@ -19,6 +19,18 @@ export class RidersController {
   @SelfService() @Post() @Roles(...FAMILY_AND_STAFF)
   create(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.create(body, user); }
 
+  @Post('families') @Roles(...STAFF)
+  createFamily(@Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.createFamily(body, user); }
+
+  @Post(':id/login') @Roles(...STAFF)
+  setLogin(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.setLogin(id, body, user); }
+
+  @Post(':id/login-email') @Roles(...STAFF)
+  sendLoginEmail(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.sendLoginEmail(id, body, user); }
+
+  @Patch(':id/account') @Roles(...STAFF)
+  saveAccount(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.saveAccount(id, body, user); }
+
   /** Declared before ':id' so "mine" is never read as an id. */
   @Get('mine') @Roles(ROLE.CUSTOMER)
   mine(@CurrentUser() user: AuthUser) { return this.riders.mine(user); }
@@ -26,6 +38,10 @@ export class RidersController {
   /** A coach sees only the riders booked into their own classes: names and levels, never medical details. */
   @Get() @Roles(ROLE.COACH, ...STAFF)
   list(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.riders.list(query, user); }
+
+  /** Declared before ':id' too. Contacts of whole families: for the desk, not for coaches. */
+  @Get('directory') @Roles(...STAFF)
+  directory(@Query() query: unknown, @CurrentUser() user: AuthUser) { return this.riders.directory(query, user); }
 
   @Get(':id/history') @Roles(...FAMILY_AND_STAFF)
   history(@Param('id') id: string, @CurrentUser() user: AuthUser) { return this.riders.history(id, user); }

@@ -79,15 +79,15 @@ export class SignupService {
 
     const account = await this.db.tx(async (c) => {
       await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`signup:${email}`]);
-      const find = () => c.query(`SELECT id, role, full_name, status, locale, theme FROM accounts WHERE lower(email) = $1`, [email]);
+      const find = () => c.query(`SELECT id, role, full_name, status, login_allowed, locale, theme FROM accounts WHERE lower(email) = $1`, [email]);
       let row = (await find()).rows[0];
       if (!row) {
         await this.createCustomer(c, { fullName, email, phone: null, branchId: b.branchId, via: 'google' });
         row = (await find()).rows[0];
       }
-      return row as SessionAccount & { status: string };
+      return row as SessionAccount & { status: string; login_allowed: boolean };
     });
-    if (account.role !== ROLE.CUSTOMER || account.status !== ACCOUNT_STATUS.ACTIVE) throw refused();
+    if (account.role !== ROLE.CUSTOMER || account.status !== ACCOUNT_STATUS.ACTIVE || !account.login_allowed) throw refused();
     const mfa = await this.db.query(`SELECT 1 FROM account_mfa WHERE account_id = $1 AND confirmed_at IS NOT NULL`, [account.id]);
     if (mfa.rowCount) return { mfaRequired: true as const, mfaToken: await this.tokens.signMfa(account.id), expiresIn: LIMITS.mfaTokenSeconds };
     return this.auth.startSession(account, userAgent);

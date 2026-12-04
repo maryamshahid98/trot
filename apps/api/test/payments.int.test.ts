@@ -111,7 +111,7 @@ describe('selling a package at the desk', () => {
     const rec = await staff();
     const rider = await readyRider();
     const type = await makeType({ price: 50000 });
-    const wrong = await post(`/riders/${rider}/packages`, rec.token, { packageTypeId: type, method: 'cash', amountMinor: 49999 });
+    const wrong = await post(`/riders/${rider}/packages`, rec.token, { packageTypeId: type, method: 'cash', amountMinor: 50001 });
     assert.equal(wrong.status, 422);
     assert.deepEqual(codes(wrong), ['AMOUNT_MISMATCH']);
     assert.equal((await receiptsFor(rider)).length, 0, 'nothing is left behind by a refused sale');

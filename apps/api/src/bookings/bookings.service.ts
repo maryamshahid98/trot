@@ -11,10 +11,12 @@ import {
 import { DbService } from '../db/db.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { calendarFile } from './calendar.ts';
-import { CalendarQuery, CancelBooking, CreateBooking, IdParam, RosterQuery } from './bookings.schemas.ts';
+import { branchFor } from '../common/branch.ts';
+import { CalendarQuery, CancelBooking, CreateBooking, IdParam, RegisterQuery, RosterQuery } from './bookings.schemas.ts';
 import {
   evaluate, expireStaleHolds, insertBooking, LIVE, lockOccurrence, policyFor, promoteWaitlist, returnPackageClass, toBooking, toOccurrence,
 } from './core.ts';
+import { AssignmentsService } from '../horses/assignments.service.ts';
 import { pgErrorCode } from '../common/errors.ts';
 import { limitReason, unpaidRoom } from './unpaid-limit.ts';
 import { canWaitForReview, reviewDeadline, tellReviewers } from './review.ts';
@@ -24,7 +26,10 @@ export const cannotBook = (reasons: unknown[]) => new UnprocessableEntityExcepti
 
 @Injectable()
 export class BookingsService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AssignmentsService) private readonly horses: AssignmentsService,
+  ) {}
 
   /** seriesId is set only by the weekly booking, never taken from the request. */
   async create(body: unknown, user: AuthUser, seriesId?: string) {
@@ -34,6 +39,8 @@ export class BookingsService {
 
     try {
       return await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+        // A ride in an open slot gets its horse before the rules are read; any refusal below undoes it with the rest.
+        await this.horses.reserveFor(c, b.occurrenceId, b.riderId, user);
         const occRow = await lockOccurrence(c, b.occurrenceId);
         // A customer must not learn that an unpublished class exists.
         if (!occRow || (customer && occRow.status !== OCCURRENCE_STATUS.PUBLISHED)) throw new NotFoundException('Class not found.');
@@ -66,6 +73,10 @@ export class BookingsService {
           placement = BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
         }
 
+        const inSlot = !!(await c.query(`SELECT 1 FROM occurrences WHERE id = $1 AND slot_id IS NOT NULL`, [occ.id])).rowCount;
+        // Open slots have no waitlist: a full one is simply refused.
+        if (placement === 'waitlisted' && inSlot) throw cannotBook([{ code: 'SLOT_FULL' as typeof PROBLEM.RIDER_WRONG_BRANCH, message: 'This slot is full.' }]);
+
         if (placement === 'waitlisted') {
           // clock_timestamp(), not the default now(): now() is when this transaction began, which can be earlier than
           // another request that queued on the class lock first. The place in line is the order the lock was won.
@@ -81,6 +92,7 @@ export class BookingsService {
         }
 
         const ins = await insertBooking(c, { branchId: occ.branchId, occurrenceId: occ.id, riderId: b.riderId, status: placement, payWith: b.payWith, packageId: b.packageId, source, userId: user.id, now, policy, seriesId, payUntil: b.payAtSession && !inReview ? occ.endsAt : undefined, reviewUntil: inReview ? reviewDeadline(now, occ.startsAt) : undefined });
+        if (inSlot) await this.horses.releaseSpare(c, occ.id);
         if (inReview) {
           // The choice of when to pay is kept for the day the booking is approved.
           if (b.payAtSession) await c.query(`UPDATE bookings SET pay_at_session = true WHERE id = $1`, [ins.id]);
@@ -178,7 +190,11 @@ export class BookingsService {
           `SELECT b.id, b.status, b.pay_with AS "payWith", b.hold_expires_at AS "holdExpiresAt", b.rider_id AS "riderId", r.full_name AS "riderName",
                   o.id AS "occurrenceId", o.title, o.format, lower(o.during) AS "startsAt", upper(o.during) AS "endsAt",
                   b.number, b.in_review AS "inReview", b.review_note AS "reviewNote", b.series_id AS "seriesId", b.pay_at_session AS "payAtSession", o.price_minor AS "priceMinor",
-                  (SELECT x.number FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber"
+                  (SELECT x.number FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber",
+                  b.attendance, o.slot_id AS "slotId", o.ride_type_id AS "rideTypeId",
+                  (SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id) AS "packageNumber",
+                  (SELECT a.name FROM arenas a WHERE a.id = o.arena_id) AS "arenaName",
+                  coalesce((SELECT t.name FROM ride_types t WHERE t.id = o.ride_type_id), o.title) AS "rideType"
              FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id
             WHERE ${OWNS_RIDER('r', '$1')}
             ORDER BY lower(o.during) DESC LIMIT $2`,
@@ -218,6 +234,41 @@ export class BookingsService {
       ).rows;
       if (!rows.length) throw new NotFoundException('There is no upcoming booking to add.');
       return calendarFile(rows.map((r) => ({ ...r, pending: r.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT })));
+    });
+  }
+
+  /** Every booking of a branch, one row each, in the club's columns. A lapsed office hold is left out, as on a roster. */
+  async register(query: unknown, user: AuthUser) {
+    const q = parse(RegisterQuery, query);
+    const branchId = branchFor(q.branchId, user);
+    const like = q.q ? `%${q.q.replace(/[\\\\%_]/g, (m) => `\\${m}`)}%` : null;
+    const digits = (q.q ?? '').replace(/[ ()+-]/g, '').replace(/^0+/, '');
+    return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
+      const rows = (
+        await c.query(
+          `SELECT b.id, b.number, b.status, b.attendance, b.pay_with AS "payWith", b.in_review AS "inReview", r.id AS "riderId", r.full_name AS "riderName",
+                  coalesce(r.phone, own.phone, parent.phone) AS mobile, parent.full_name AS "parentName", rp.number AS "packageNumber",
+                  o.id AS "occurrenceId", lower(o.during) AS "startsAt", upper(o.during) AS "endsAt", coalesce(t.name, o.title) AS "rideType", a.name AS "arenaName",
+                  count(*) OVER()::int AS total
+             FROM bookings b
+             JOIN riders r ON r.id = b.rider_id
+             JOIN occurrences o ON o.id = b.occurrence_id
+             LEFT JOIN arenas a ON a.id = o.arena_id
+             LEFT JOIN ride_types t ON t.id = o.ride_type_id
+             LEFT JOIN rider_packages rp ON rp.id = b.rider_package_id
+             LEFT JOIN accounts own ON own.id = r.account_id
+             LEFT JOIN LATERAL (SELECT p.full_name, p.phone FROM guardian_riders g JOIN accounts p ON p.id = g.guardian_account_id WHERE g.rider_id = r.id ORDER BY g.is_primary DESC, p.full_name LIMIT 1) parent ON true
+            WHERE b.branch_id = $1 AND (b.status <> $2 OR b.hold_expires_at > now())
+              AND ($3::timestamptz IS NULL OR lower(o.during) >= $3) AND ($4::timestamptz IS NULL OR lower(o.during) < $4)
+              AND ($5::text IS NULL OR unaccent(r.full_name) ILIKE unaccent($5) ESCAPE '\\' OR unaccent(coalesce(parent.full_name, '')) ILIKE unaccent($5) ESCAPE '\\'
+                   OR b.number ILIKE $5 ESCAPE '\\' OR coalesce(rp.number, '') ILIKE $5 ESCAPE '\\'
+                   OR ($6::text IS NOT NULL AND (regexp_replace(coalesce(r.phone, own.phone, ''), '\\D', '', 'g') LIKE $6 OR regexp_replace(coalesce(parent.phone, ''), '\\D', '', 'g') LIKE $6)))
+            ORDER BY lower(o.during) ${q.order === 'desc' ? 'DESC' : 'ASC'}, b.number
+            LIMIT $7 OFFSET $8`,
+          [branchId, BOOKING_STATUS.PENDING_OFFICE_PAYMENT, q.from ?? null, q.to ?? null, like, /^\d{3,}$/.test(digits) ? `%${digits}%` : null, q.limit, q.offset],
+        )
+      ).rows;
+      return { total: (rows[0]?.total ?? 0) as number, bookings: rows.map(({ total: _total, ...row }) => row) };
     });
   }
 

@@ -1,57 +1,107 @@
-import { DateField } from '../ui/DateField';
 import { useState } from 'react';
-import { addDays, dayEndIso, dayStartIso, fmtDate, fmtTime, label, money, todayLocal } from '../lib/format';
-import { useBranch } from '../lib/branch';
-import { qs, useQuery } from '../lib/useApi';
-import type { Occurrence } from '../lib/types';
-import { Badge, Btn, Card, Load, PageHead, Table } from '../ui/kit';
-import { ClassDialog } from './ClassDialog';
-import { NewBooking, useOpenSessions } from './NewBooking';
-import { Link } from 'react-router-dom';
-import { useAuth } from '../auth/AuthContext';
-import { PATH } from '../constants';
-import { Reviews } from './Reviews';
+import { BOOKING_STATUS } from '../constants';
 import { tr } from '../i18n';
+import { attendanceOf } from '../lib/attendance';
+import { useBranch } from '../lib/branch';
+import { addDays, dayEndIso, dayStartIso, fmtDate, fmtTime, label, todayLocal } from '../lib/format';
+import type { Occurrence } from '../lib/types';
+import { qs, useQuery } from '../lib/useApi';
+import { DateField } from '../ui/DateField';
+import { Badge, Btn, Card, Load, Modal, Pager, PageHead, Table, Tabs } from '../ui/kit';
+import { ClassDialog } from './ClassDialog';
+import { RiderDialog } from './people/RiderDialog';
 
-/** The day sheet: pick a day, open a ride, and handle its riders, payments and check-in. */
+interface Row {
+  id: string; number: string; status: string; attendance: string | null; payWith: string; inReview: boolean; riderId: string; riderName: string; mobile: string | null;
+  parentName: string | null; packageNumber: string | null; occurrenceId: string; startsAt: string; endsAt: string; rideType: string; arenaName: string | null;
+}
+type Period = 'upcoming' | 'today' | 'past' | 'all' | 'day';
+const PAGE = 25;
+
+const state = (b: Row) => (
+  <Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />
+);
+const came = (b: Row) => { const a = attendanceOf(b); return a ? label(a) : '—'; };
+
+/** One booking: what the club records about it, and everything that can be done with it. */
+function BookingDetail({ booking, onClose, onChanged }: { booking: Row; onClose: () => void; onChanged: () => void }) {
+  const { branchId } = useBranch();
+  const [rider, setRider] = useState(false);
+  const from = new Date(booking.startsAt).toISOString();
+  const rides = useQuery<Occurrence[]>(`/schedule${qs({ branchId, from, to: new Date(booking.endsAt).toISOString() })}`);
+  const occ = rides.data?.find((o) => o.id === booking.occurrenceId);
+  const facts: [string, string | null][] = [
+    ['Booking ID', booking.number], ['Rider PackageID', booking.packageNumber ?? label(booking.payWith)], ['Date', fmtDate(booking.startsAt)],
+    ['Time', `${fmtTime(booking.startsAt)}–${fmtTime(booking.endsAt)}`], ['Ride Type', booking.rideType], ['Arena', booking.arenaName],
+    ['Attendance Status', came(booking)], ['Parent', booking.parentName], ['Mobile Number', booking.mobile],
+  ];
+  return (
+    <Modal title={`${booking.riderName} · ${booking.number}`} onClose={onClose} wide>
+      <div className="actions" style={{ paddingBottom: 12 }}>{state(booking)}<span style={{ flex: 1 }} /><Btn small onClick={() => setRider(true)}>Open rider</Btn></div>
+      <dl className="facts">
+        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{tr(k)}</dt><dd>{v}</dd></div>)}
+      </dl>
+      {booking.status === BOOKING_STATUS.CANCELLED
+        ? <p className="note">{tr('This booking was cancelled.')}</p>
+        : <Load q={rides}>{() => (occ ? <ClassDialog key={occ.id} inSlot only={booking.id} occ={occ} onClose={() => undefined} onChanged={() => { rides.reload(); onChanged(); }} /> : null)}</Load>}
+      {rider && <RiderDialog riderId={booking.riderId} onClose={() => setRider(false)} onChanged={onChanged} />}
+    </Modal>
+  );
+}
+
+/** Every booking, one row each. New bookings are made on Slots. */
 export function Bookings() {
   const { branchId, branch } = useBranch();
+  const [period, setPeriod] = useState<Period>('upcoming');
   const [day, setDay] = useState(todayLocal());
-  const [open, setOpen] = useState<Occurrence | null>(null);
-  const [adding, setAdding] = useState(false);
-  const { can } = useAuth();
-  const sessions = useOpenSessions(branchId);
-  const canBook = can('POST /bookings') && sessions.list.length > 0;
-  const q = useQuery<Occurrence[]>(branchId ? `/schedule${qs({ branchId, from: dayStartIso(day), to: dayEndIso(day), kind: 'ride' })}` : null);
+  const [text, setText] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [openedAt] = useState(() => new Date().toISOString());
+  const [open, setOpen] = useState<Row | null>(null);
+  const today = todayLocal();
+  const range = {
+    upcoming: { from: openedAt, to: undefined, order: 'asc' },
+    today: { from: dayStartIso(today), to: dayStartIso(addDays(today, 1)), order: 'asc' },
+    day: { from: dayStartIso(day), to: dayEndIso(day), order: 'asc' },
+    past: { from: undefined, to: openedAt, order: 'desc' },
+    all: { from: undefined, to: undefined, order: 'desc' },
+  }[period];
+  const q = useQuery<{ total: number; bookings: Row[] }>(branchId ? `/bookings/register${qs({ branchId, ...range, q: text.trim(), limit: PAGE, offset })}` : null);
+  const pick = (p: Period) => { setPeriod(p); setOffset(0); };
+  // The row behind the open window is read again after each change, so its status stays true.
+  const shown = open && (q.data?.bookings.find((b) => b.id === open.id) ?? open);
   return (
     <>
-      <PageHead title="Bookings" sub={`${branch?.name ?? ''} · ${fmtDate(dayStartIso(day))}`} actions={
+      <PageHead title="Bookings" sub={branch?.name ?? ''} actions={
         <>
-          <Btn onClick={() => setDay(addDays(day, -1))}>‹ Day</Btn>
-          <DateField className="chip" type="date" aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
-          <Btn onClick={() => setDay(todayLocal())}>Today</Btn>
-          <Btn onClick={() => setDay(addDays(day, 1))}>Day ›</Btn>
-          {canBook && <Btn kind="primary" onClick={() => setAdding(true)}>New booking</Btn>}
+          <Tabs tabs={[{ id: 'upcoming', label: 'Upcoming' }, { id: 'today', label: 'Today' }, { id: 'past', label: 'Past' }, { id: 'all', label: 'All' }]} value={period} onChange={pick} />
+          <DateField className="chip" type="date" aria-label="Day" value={period === 'day' ? day : ''} onChange={(e) => { if (e.target.value) { setDay(e.target.value); pick('day'); } }} />
         </>
       } />
       <div className="page">
-        <Reviews branchId={branchId} onChanged={q.reload} />
-        {can('POST /schedule') && sessions.ready && !sessions.list.length && (
-          <div className="note">{tr('There is nothing to book yet. First use “Create rides” on the Calendar.')} <Link to={PATH.CALENDAR}>{tr('Open the Calendar')}</Link></div>
-        )}
-        <Card title="Rides on this day" flex>
-          <p className="sub" style={{ marginTop: -8 }}>Click one to see its riders.</p>
-          <Load q={q}>{(list) => (
-            <Table rowKey={(o) => o.id} rows={[...list].sort((a, b) => a.startsAt.localeCompare(b.startsAt))} empty="Nothing is scheduled this day." onRow={setOpen} cols={[
-              { head: 'Time', cell: (o) => `${fmtTime(o.startsAt)}–${fmtTime(o.endsAt)}`, width: '0.9fr' }, { head: 'Ride', cell: (o) => <b>{o.title}</b>, width: '1.6fr' },
-              { head: 'Where', cell: (o) => o.arenaName }, { head: 'Coach', cell: (o) => o.coachName }, { head: 'Horses', cell: (o) => o.horses || <span className="sub">{o.status === 'cancelled' ? '—' : tr('Not assigned')}</span> }, { head: 'Price', cell: (o) => money(o.priceMinor), width: '0.8fr' },
-              { head: 'Places left', cell: (o) => `${Math.max(0, (o.places ?? o.capacity) - o.booked)} of ${o.places ?? o.capacity}`, width: '0.6fr' }, { head: 'Level', cell: (o) => label(o.minLevel), width: '0.8fr' }, { head: 'Status', cell: (o) => <Badge value={o.status} />, width: '0.9fr' },
-            ]} />
+        <Card flex>
+          <div className="filters">
+            <input aria-label="Search bookings" placeholder="Name, mobile or ID" value={text} onChange={(e) => { setText(e.target.value); setOffset(0); }} />
+          </div>
+          <Load q={q}>{(d) => (
+            <>
+              <Table rowKey={(b) => b.id} rows={d.bookings} empty="No bookings found." onRow={setOpen} cols={[
+                { head: 'Booking ID', cell: (b) => <b>{b.number}</b>, width: '0.9fr' },
+                { head: 'Rider', cell: (b) => <b>{b.riderName}</b>, width: '1.3fr' },
+                { head: 'Rider PackageID', cell: (b) => b.packageNumber ?? <span className="sub">{label(b.payWith)}</span>, width: '0.9fr' },
+                { head: 'Date', cell: (b) => <span className="nowrap">{fmtDate(b.startsAt)}</span>, width: '1.1fr' },
+                { head: 'Time', cell: (b) => <span className="nowrap">{fmtTime(b.startsAt)}</span>, width: '0.6fr' },
+                { head: 'Ride Type', cell: (b) => b.rideType, width: '1.1fr' },
+                { head: 'Arena', cell: (b) => b.arenaName ?? '—' },
+                { head: 'Attendance Status', cell: came, width: '0.9fr' },
+                { head: 'Status', cell: state, width: '1.1fr' },
+              ]} />
+              <Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} />
+            </>
           )}</Load>
         </Card>
       </div>
-      {adding && <NewBooking sessions={sessions.list} onClose={() => setAdding(false)} onDone={() => { setAdding(false); q.reload(); sessions.reload(); }} />}
-      {open && <ClassDialog occ={open} onClose={() => setOpen(null)} onChanged={q.reload} />}
+      {shown && <BookingDetail booking={shown} onClose={() => setOpen(null)} onChanged={q.reload} />}
     </>
   );
 }

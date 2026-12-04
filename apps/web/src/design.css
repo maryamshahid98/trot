@@ -194,6 +194,8 @@ a, .link-btn { color: var(--link) }
 .dash { color: var(--muted); opacity: 0.6 }
 .tr > span.end { gap: 8px; flex-wrap: nowrap }
 .tr > span .actions { flex-wrap: nowrap; justify-content: flex-end }
+/* A rider has many actions: they wrap, so none is left off the side of the window. */
+.tr > span .actions.roster { flex-wrap: wrap }
 
 /* In dark mode the quiet buttons keep a thin outline, so they still read as buttons. */
 [data-theme='dark'] .btn2:not(.primary):not(.danger), [data-theme='dark'] button.chip { box-shadow: 0 0 0 1px var(--line) inset }
@@ -327,3 +329,68 @@ a, .link-btn { color: var(--link) }
 .multi[open] > summary { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent }
 .multi[open] > summary svg { transform: rotate(180deg) }
 .multi-list { display: grid; gap: 6px; margin-top: 6px; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; max-height: 240px; overflow-y: auto }
+
+/* A rider's packages: one card each. The rides left lead, then what they can be used on, then the money. */
+.packs { display: grid; gap: 16px }
+.pack { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 22px }
+.pack-head { display: flex; justify-content: space-between; align-items: center; gap: 16px }
+.pack-name { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 2px }
+.pack-name h3 { margin: 0 }
+.pack-balance { display: grid; justify-items: center; min-width: 112px; padding: 10px 16px; border-radius: 16px; background: var(--field) }
+.pack-balance b { font-family: var(--display); font-size: 32px; line-height: 1.1 }
+.pack-use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.pack-use > .sub:first-child { margin-inline-end: 4px }
+.pack-ride { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--field); font-size: 13px }
+.pack-ride b { font-size: 12px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--accent-fg) }
+.pack-line { flex-basis: 100% }
+.pack-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 0; padding: 14px 0; border-block: 1px solid var(--line) }
+.pack-facts dt { font-size: 12px; color: var(--muted); margin-bottom: 2px }
+.pack-facts dd { margin: 0; font-weight: 600; white-space: nowrap }
+.pack-due { color: var(--danger) }
+.pack-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.pack-actions .btn2:not(.primary) { border: 1px solid var(--line) }
+.pack-more { margin-inline-start: auto }
+
+/* In a dialog the page numbers follow the table: stuck to the bottom they covered the last row. */
+.modal .pager { position: static }
+
+/* New rider: a choice at the top decides which fields follow. */
+.new-rider .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border: 0; margin: 0; padding: 0 }
+.new-rider .choices legend { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px }
+.new-rider .choice { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; cursor: pointer }
+.new-rider .choice.on { border-color: var(--accent); background: var(--field) }
+.new-rider .choice > span { display: grid; gap: 2px }
+.new-rider .grid-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-items: start }
+.new-rider .grid-fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.new-rider .wide-field { grid-column: 1 / -1 }
+.new-rider .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-top: 6px; border-top: 1px solid var(--line) }
+.new-rider .inline-radios { display: flex; gap: 16px }
+.new-rider .child { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px }
+.new-rider .child-name { display: flex; gap: 12px; align-items: flex-end }
+.new-rider .child-name .field { flex: 1 }
+.new-rider .picked { display: flex; justify-content: space-between; align-items: center; gap: 12px }
+.new-rider .found { display: grid; gap: 6px }
+.new-rider .found button { display: grid; gap: 2px; text-align: start; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink) }
+@media (max-width: 640px) { .new-rider .choices, .new-rider .grid-fields, .new-rider .grid-fields.three { grid-template-columns: 1fr } }
+
+/* Riders under their parent: set in from the parent's heading. */
+.who.under { padding-inline-start: 44px }
+.who.under b { font-weight: 600 }
+
+/* Wide enough for its own wording. */
+.filters input[aria-label="Search riders"] { min-width: min(300px, 100%) }
+
+.parent-line { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; margin: 0 0 16px }
+.facts dt { font-size: 12px; opacity: .65 }
+.facts dd { margin: 2px 0 0; font-weight: 600 }
+
+.nowrap { white-space: nowrap }
+/* The scrollbar stops short of the dialog's rounded corners. */
+.modal .modal-body { margin: 0 6px 14px 0; padding-bottom: 10px }
+/* Wide dialogs hold tables of seven columns. */
+@media (min-width: 1040px) { .modal.wide { width: 960px } }
+/* A long form keeps its total and its buttons in view. */
+.modal .sticky-foot { position: sticky; bottom: -10px; z-index: 2; display: grid; gap: 10px; padding: 12px 0 10px; background: var(--card); border-top: 1px solid var(--line) }
+.modal .sticky-foot .form-actions { margin: 0 }

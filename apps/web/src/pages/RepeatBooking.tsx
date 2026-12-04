@@ -13,7 +13,7 @@ interface Day { date: string; occurrenceId: string | null; startsAt: string | nu
 interface Result { occurrenceId: string; status: string; message?: string; problems?: { message: string }[] }
 
 const WEEKS = [1, 2, 3, 4, 6, 8, 12];
-const STATE_LABEL = { available: 'Available', full: 'Full: join the waitlist', blocked: 'Cannot book', no_session: 'Not scheduled' } as const;
+const STATE_LABEL = { available: 'Available', full: 'Full', blocked: 'Cannot book', no_session: 'Not scheduled' } as const;
 const RESULT_LABEL: Record<string, string> = { confirmed: 'Booked', pending_office_payment: 'Held: pay at the office', waitlisted: 'On the waitlist', in_review: 'In review: held while the club checks', failed: 'Not booked' };
 
 /** Books one rider into a session, on its own or on the same day and time for several weeks. Used by families and by the front desk. */

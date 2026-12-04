@@ -7,16 +7,19 @@ import { qs, useQuery } from '../lib/useApi';
 import { Badge, Btn, Card, Load, Table, Paged } from '../ui/kit';
 import { FormDialog } from '../ui/FormDialog';
 import { PaidReceipt, TakePayment } from './ClassDialog';
+import { PayPackage } from './PayPackage';
 
 interface Owed { bookingId: string; riderName: string; title: string; startsAt: string; priceMinor: number; status: string; payAtSession: boolean; holdExpiresAt: string | null; seriesId: string | null }
 interface Refund { bookingId: string; riderName: string; title: string; startsAt: string; cause: string | null; late: boolean; paidMinor: number; returnedMinor: number; dueMinor: number; receiptId: string; receiptNumber: string }
-interface Due { unpaid: Owed[]; unpaidMinor: number; refunds: Refund[]; refundMinor: number }
+interface PackOwed { packageId: string; riderName: string; name: string; totalMinor: number; paidMinor: number; dueMinor: number }
+interface Due { packages: PackOwed[]; packagesMinor: number; unpaid: Owed[]; unpaidMinor: number; refunds: Refund[]; refundMinor: number }
 
 /** The desk's two money lists: what to collect, and what may have to be given back. */
 export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refunds'; branchId: string | null; currency: string }) {
   const { can } = useAuth();
   const q = useQuery<Due>(branchId ? `/bookings/money-due${qs({ branchId })}` : null);
   const [pay, setPay] = useState<Owed | null>(null);
+  const [payPkg, setPayPkg] = useState<PackOwed | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [refund, setRefund] = useState<Refund | null>(null);
   const [keep, setKeep] = useState<Refund | null>(null);
@@ -34,6 +37,14 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
             { head: 'Amount', cell: (x) => money(x.priceMinor, currency) }, { head: 'Status', cell: (x) => <Badge value={x.status} /> }, { head: 'Pay', cell: when, width: '1.3fr' },
             { head: '', right: true, cell: (x) => (can('POST /bookings/:/payment') ? <Btn small kind="primary" onClick={() => setPay(x)}>Take payment</Btn> : null) },
           ]} />}</Paged>
+          {d.packages.length > 0 && <>
+            <p>{tr('Package installments due')}: <b>{money(d.packagesMinor, currency)}</b></p>
+            <Paged rows={d.packages}>{(shown) => <Table rowKey={(x) => x.packageId} rows={shown} empty="No installments are due." cols={[
+              { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Package', cell: (x) => x.name, width: '1.4fr' },
+              { head: 'Total', cell: (x) => money(x.totalMinor, currency) }, { head: 'Paid', cell: (x) => money(x.paidMinor, currency) }, { head: 'Balance due', cell: (x) => <b>{money(x.dueMinor, currency)}</b> },
+              { head: '', right: true, cell: (x) => (can('POST /packages/:/payment') ? <Btn small kind="primary" onClick={() => setPayPkg(x)}>Take payment</Btn> : null) },
+            ]} />}</Paged>
+          </>}
         </>
       ) : (
         <>
@@ -47,6 +58,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
         </>
       )}</Load>
       {pay && <TakePayment b={{ id: pay.bookingId, riderName: pay.riderName, seriesId: pay.seriesId }} amountMinor={pay.priceMinor} onClose={() => setPay(null)} onPaid={(id) => { setPay(null); setReceipt(id); q.reload(); }} />}
+      {payPkg && <PayPackage pkg={{ id: payPkg.packageId, name: `${payPkg.riderName} · ${payPkg.name}`, dueMinor: payPkg.dueMinor }} currency={currency} onClose={() => setPayPkg(null)} onDone={() => { setPayPkg(null); q.reload(); }} />}
       {receipt && <PaidReceipt id={receipt} onClose={() => setReceipt(null)} />}
       {refund && (
         <FormDialog title={`Refund: ${refund.riderName}`} submit="Record it" onClose={() => setRefund(null)} onDone={done} initial={{ kind: 'refund', amount: fromMinor(refund.dueMinor), reason: 'Booking cancelled' }}

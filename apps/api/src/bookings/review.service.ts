@@ -5,13 +5,13 @@ import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import { loadPolicy } from '../common/policy.ts';
 import { parse } from '../common/validate.ts';
-import { AUDIT, BOOKING_STATUS, CANCEL_CAUSE, ENTITY, LEDGER_REASON, LIMITS, OCCURRENCE_STATUS, PAY_WITH, PG_ERROR } from '../config/constants.ts';
+import { AUDIT, BOOKING_STATUS, CANCEL_CAUSE, ENTITY, LIMITS, OCCURRENCE_STATUS, PAY_WITH, PG_ERROR } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { ensureBookingInvoice } from '../payments/invoices.ts';
 import { pgErrorCode } from '../common/errors.ts';
 import { IdParam, ReviewDecision, ReviewQuery } from './bookings.schemas.ts';
-import { checkPackage, evaluate, lockOccurrence, promoteWaitlist, toOccurrence } from './core.ts';
+import { checkPackage, evaluate, lockOccurrence, promoteWaitlist, spendPackage, toOccurrence } from './core.ts';
 import { reviewDeadline } from './review.ts';
 import { cannotBook } from './bookings.service.ts';
 
@@ -78,7 +78,7 @@ export class ReviewService {
           await c.query(`SELECT 1 FROM rider_packages WHERE id = $1 FOR UPDATE`, [b.packageId]);
           const pk = await checkPackage(c, b.packageId, b.riderId, occ);
           if (pk.problems.length) throw cannotBook(pk.problems);
-          await c.query(`INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, by_account) VALUES ($1,-1,$2,$3,$4,$5)`, [b.packageId, LEDGER_REASON.USE, `use:${id}`, id, user.id]);
+          await spendPackage(c, b.packageId, occ.id, id, user.id);
         }
         const settled = withPackage || isFreeTrial(occ); // nothing left to pay
         const status = settled ? BOOKING_STATUS.CONFIRMED : BOOKING_STATUS.PENDING_OFFICE_PAYMENT;

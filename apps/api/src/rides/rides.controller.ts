@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser, Roles } from '../auth/decorators.ts';
 import type { AuthUser } from '../auth/decorators.ts';
 import { ROLE } from '../config/constants.ts';
 import { RidesService } from './rides.service.ts';
 import { GenerateService } from './generate.service.ts';
+import { SlotsService } from './slots.service.ts';
 
 const MANAGERS = [ROLE.MANAGER, ROLE.OWNER] as const;
 const SCHEDULERS = [ROLE.RECEPTION, ROLE.MANAGER, ROLE.OWNER] as const;
@@ -12,7 +13,41 @@ const READERS = [ROLE.CUSTOMER, ROLE.COACH, ROLE.STABLE_HAND, ROLE.RECEPTION, RO
 
 @Controller()
 export class RidesController {
-  constructor(@Inject(GenerateService) private readonly generator: GenerateService, @Inject(RidesService) private readonly svc: RidesService) {}
+  constructor(
+    @Inject(GenerateService) private readonly generator: GenerateService,
+    @Inject(RidesService) private readonly svc: RidesService,
+    @Inject(SlotsService) private readonly slots: SlotsService,
+  ) {}
+
+  // ----- open slots: the club opens times, and the ride type is chosen when booking -----
+  @Get('slots') @Roles(...READERS)
+  listSlots(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.list(q, u); }
+
+  @Post('slots') @Roles(...SCHEDULERS)
+  openSlots(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.open(b, u); }
+
+  @Post('slots/bookings') @Roles(...SCHEDULERS)
+  bookSlots(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.bookMany(b, u); }
+
+  @Post('slots/:id/bookings') @Roles(...SCHEDULERS)
+  bookSlot(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.book(id, b, u); }
+
+  // An arena's timings, and the slots made from them.
+  @Post('arenas/:id/slot-schedule') @Roles(ROLE.MANAGER, ROLE.OWNER)
+  slotSchedule(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.schedule(id, b, u); }
+
+  @Patch('slots/:id') @Roles(...SCHEDULERS)
+  changeSlot(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.change(id, b, u); }
+
+  // Cancelling riders' bookings is for managers, as for cancelling a ride.
+  @Post('slots/:id/cancel') @Roles(ROLE.MANAGER, ROLE.OWNER)
+  cancelSlot(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.cancel(id, b, u); }
+
+  @Post('slots/:id/moves') @Roles(ROLE.CUSTOMER, ...SCHEDULERS)
+  moveIntoSlot(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.moveIn(id, b, u); }
+
+  @Delete('slots/:id') @Roles(...SCHEDULERS)
+  closeSlot(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.slots.close(id, u); }
 
   // ----- the ride catalogue -----
   @Get('ride-types') @Roles(...READERS)
