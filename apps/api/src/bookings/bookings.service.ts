@@ -1,4 +1,5 @@
 import type { Tx } from './core.ts';
+import { receiptOfSql, singleRideSql } from '../payments/installments.ts';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { decideCancellation, place, spotsLeft } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
@@ -178,11 +179,12 @@ export class BookingsService {
         await c.query(
           `SELECT r.id AS "receiptId", r.number, r.amount_minor AS "paidMinor",
                   coalesce((SELECT sum(f.amount_minor) FROM financial_adjustments f WHERE f.receipt_id = r.id AND f.kind IN ('refund','credit')), 0)::int AS "returnedMinor"
-             FROM receipts r WHERE r.for_booking_id = $1 ORDER BY r.issued_at DESC LIMIT 1`,
+             FROM bookings b JOIN receipts r ON ${receiptOfSql('r', 'b')} WHERE b.id = $1 ORDER BY r.issued_at DESC LIMIT 1`,
           [id],
         )
       ).rows[0];
-      return { cause, ...decision, payment: paid ?? null };
+      const singleRide = !!row.packageId && (await c.query(`SELECT ${singleRideSql('$1')} AS yes`, [row.packageId])).rows[0].yes === true;
+      return { cause, ...decision, singleRide, payment: paid ?? null };
     });
   }
 

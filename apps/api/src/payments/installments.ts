@@ -7,6 +7,18 @@ import { LEDGER_REASON } from '../config/constants.ts';
 export const paidSql = (id: string) => `(coalesce((SELECT sum(x.amount_minor) FROM receipts x WHERE x.for_rider_package_id = ${id}), 0)
   - coalesce((SELECT sum(f.amount_minor) FROM financial_adjustments f JOIN receipts x ON x.id = f.receipt_id WHERE x.for_rider_package_id = ${id} AND f.kind = 'refund'), 0))::int`;
 
+/** SQL: is the rider package whose id is `id` a single ride rather than a package from the price list? */
+export const singleRideSql = (id: string) => `EXISTS (SELECT 1 FROM rider_packages sp JOIN package_types st ON st.id = sp.package_type_id WHERE sp.id = ${id} AND st.single_ride_type_id IS NOT NULL)`;
+
+/**
+ * SQL: does the receipt called `x` hold the money for the booking called `b`? Either it was taken for the booking itself, or the
+ * booking uses a single ride and the money was taken when that ride was sold. A ride cancelled and booked again carries its
+ * money with it, so only the booking now holding it (or the last to hold it) counts.
+ */
+export const receiptOfSql = (x: string, b: string) => `(${x}.for_booking_id = ${b}.id OR (${x}.for_rider_package_id = ${b}.rider_package_id AND ${singleRideSql(`${b}.rider_package_id`)}
+  AND NOT EXISTS (SELECT 1 FROM bookings nx WHERE nx.rider_package_id = ${b}.rider_package_id AND nx.id <> ${b}.id
+                    AND (${b}.status = 'cancelled' AND (nx.status <> 'cancelled' OR nx.created_at > ${b}.created_at)))))`;
+
 /** SQL for what is still to be paid on the rider_packages row called `rp`. */
 export const dueSql = (rp: string) => `CASE WHEN EXISTS (SELECT 1 FROM invoices i WHERE i.rider_package_id = ${rp}.id AND i.status = 'issued')
   THEN greatest(${rp}.total_minor - ${paidSql(`${rp}.id`)}, 0) ELSE 0 END`;

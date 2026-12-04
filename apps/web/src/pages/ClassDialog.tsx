@@ -21,7 +21,7 @@ import { EditSessionDialog, PublishDialog } from './ScheduleForms';
 interface Roster { occurrence: { id: string; title: string; capacity: number }; bookings: RosterBooking[]; waitlist: WaitEntry[] }
 interface Assignment { id: string; horseId: string; horseName: string; horseStatus: string; riderId: string | null; riderName: string | null }
 interface Pkg { id: string; status: string; name: string; balance: number; validUntil: string | null }
-interface Preview { allowed: boolean; consumesClass: boolean; returnsPackageClass: boolean; reason: string; payment: { receiptId: string; number: string; paidMinor: number; returnedMinor: number } | null }
+interface Preview { allowed: boolean; consumesClass: boolean; returnsPackageClass: boolean; singleRide: boolean; reason: string; payment: { receiptId: string; number: string; paidMinor: number; returnedMinor: number } | null }
 interface Customer { id: string; fullName: string; phone: string | null; riders: { id: string; fullName: string; level: string }[] }
 
 type Dialog =
@@ -196,7 +196,7 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
         <FormDialog title={`Cancel this ${noun}`} submit={`Cancel ${noun}`} onClose={() => setDlg(null)} onDone={replaced}
           fields={[{ name: 'cause', label: 'Why', type: 'select', required: true, options: opts(CANCEL_CAUSES_CLASS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'All bookings are cancelled and the horses are freed. Money already paid must be refunded or credited on each receipt.' }]}
           initial={{ cause: 'club' }} onSubmit={async (v) => {
-            const paid = (roster.data?.bookings ?? []).filter((b) => b.payWith === PAY_WITH.OFFICE && b.owedMinor === null && (b.status === BOOKING_STATUS.CONFIRMED || b.status === BOOKING_STATUS.CHECKED_IN));
+            const paid = (roster.data?.bookings ?? []).filter((b) => (b.payWith === PAY_WITH.OFFICE || b.packageNumber?.startsWith('RR-')) && b.owedMinor === null && (b.status === BOOKING_STATUS.CONFIRMED || b.status === BOOKING_STATUS.CHECKED_IN));
             await post(`/schedule/${occ.id}/cancel`, { cause: v.cause, reason: v.reason });
             toast(paid.length ? `Cancelled. Check refunds for: ${paid.map((b) => b.riderName).join(', ')}` : 'Cancelled', paid.length > 0);
           }} />
@@ -301,7 +301,8 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
         <Load q={preview}>{(x) => (
           <div className="note" role="status">
             <b>{x.reason}</b><br />
-            {b.payWith === PAY_WITH.PACKAGE && (x.returnsPackageClass ? 'One ride goes back to the package.' : x.consumesClass ? 'The package ride is used up.' : 'No package ride changes.')}
+            {x.singleRide ? (x.returnsPackageClass ? 'Refund the money, or choose no refund to keep the paid ride for another time.' : x.consumesClass ? 'The paid ride is used up.' : '')
+              : b.payWith === PAY_WITH.PACKAGE && (x.returnsPackageClass ? 'One ride goes back to the package.' : x.consumesClass ? 'The package ride is used up.' : 'No package ride changes.')}
             {x.payment ? ` Paid ${money(x.payment.paidMinor)} (receipt ${x.payment.number})${x.payment.returnedMinor ? `, ${money(x.payment.returnedMinor)} already returned` : ''}.` : b.payWith === PAY_WITH.OFFICE ? ' Nothing has been paid, so nothing is returned.' : ''}
             {x.payment && x.consumesClass ? ' Under the club rules a late cancellation is normally not refunded.' : ''}
           </div>

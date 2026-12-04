@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { singleRideSql, voidPackageInvoice } from './installments.ts';
 import { canConfirmUnpaid } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { lockOccurrence } from '../bookings/core.ts';
@@ -184,7 +185,7 @@ export class PaymentsService {
     const { id } = parse(IdParam, { id: rawId });
     const b = parse(CreateAdjustment, body);
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
-      const r = (await c.query(`SELECT id, branch_id AS "branchId", rider_id AS "riderId", amount_minor AS "amountMinor" FROM receipts WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+      const r = (await c.query(`SELECT id, branch_id AS "branchId", rider_id AS "riderId", amount_minor AS "amountMinor", for_rider_package_id AS "packageId" FROM receipts WHERE id = $1 FOR UPDATE`, [id])).rows[0];
       if (!r) throw new NotFoundException('Receipt not found.');
       // A correction can go either way; everything else is an amount of money and must be positive.
       if (b.kind !== ADJUSTMENT_KIND.CORRECTION && b.amountMinor < 0) {
@@ -210,6 +211,18 @@ export class PaymentsService {
       if (b.kind === ADJUSTMENT_KIND.REFUND) await queueForRider(c, r.riderId, { event: 'payment.refunded', branchId: r.branchId, dedupeKey: `adjustment:${adj.id}:refund`, data: { amountMinor: b.amountMinor, reason: b.reason } });
       // A refund or a credit is also a credit note against the invoice that receipt paid.
       if (b.kind === ADJUSTMENT_KIND.REFUND || b.kind === ADJUSTMENT_KIND.CREDIT) await issueCreditNote(c, { receiptId: id, adjustmentId: adj.id, amountMinor: b.amountMinor, reason: b.reason, userId: user.id });
+      // A single ride whose money has all gone back (as a refund or as credit) was not bought after all: it cannot be booked again.
+      if (r.packageId && (b.kind === ADJUSTMENT_KIND.REFUND || b.kind === ADJUSTMENT_KIND.CREDIT)) {
+        const closed = await c.query(
+          `UPDATE rider_packages SET status = 'cancelled' WHERE id = $1 AND status IN ('active', 'frozen') AND ${singleRideSql('$1')}
+             AND (SELECT coalesce(sum(f.amount_minor), 0) FROM financial_adjustments f WHERE f.receipt_id = $2 AND f.kind IN ('refund', 'credit')) >= $3`,
+          [r.packageId, id, r.amountMinor],
+        );
+        if (closed.rowCount) {
+          await voidPackageInvoice(c, r.packageId);
+          await writeAudit(c, user, r.branchId, AUDIT.PACKAGE_STATUS, ENTITY.PACKAGE, r.packageId, { to: 'cancelled', reason: 'Single ride money returned in full' });
+        }
+      }
       await writeAudit(c, user, r.branchId, AUDIT.ADJUSTMENT_CREATE, ENTITY.ADJUSTMENT, adj.id, { receiptId: id, kind: b.kind, amountMinor: b.amountMinor, reason: b.reason });
       return { id: adj.id as string, approved: isManager };
     });
