@@ -9,6 +9,7 @@
     "test": "npm --workspace @trot/domain test",
     "test:api": "npm --workspace @trot/api test",
     "test:all": "npm run test && npm run test:api",
+    "test:e2e": "playwright test --config e2e/playwright.config.mjs",
     "typecheck": "npm --workspace @trot/domain run typecheck && npm --workspace @trot/api run typecheck && npm --workspace @trot/web run typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
