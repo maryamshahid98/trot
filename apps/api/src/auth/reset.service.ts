@@ -4,12 +4,17 @@ import { emailProblem, NOT_REGISTERED } from './unknown-email.ts';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { ACCOUNT_STATUS, AUDIT, ENTITY, ROLE } from '../config/constants.ts';
+import { RateLimiter } from '../common/rate-limiter.ts';
 import { DbService } from '../db/db.service.ts';
 import { queueForAccounts } from '../notifications/outbox.ts';
 import { hashPassword } from './password.ts';
 
 const MINUTES = 10;
 const MAX_GUESSES = 5;
+// A new code starts its own count of guesses, so one account also has a ceiling for the whole day, whatever the code.
+const MAX_GUESSES_A_DAY = 15;
+const MAX_CODES_A_DAY = 10;
+const DAY_MS = 86_400_000;
 const fingerprint = (accountId: string, code: string) => createHash('sha256').update(`${accountId}:${code}`).digest('hex');
 const refused = () => new BadRequestException({ message: 'That code is not valid. Ask for a new one.', problems: [{ field: 'code', message: 'is not valid' }] });
 
@@ -19,6 +24,7 @@ export class ResetService {
   constructor(
     @Inject(DbService) private readonly db: DbService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter,
   ) {}
 
   private async account(identifier: string) {
@@ -51,7 +57,9 @@ export class ResetService {
     if (a?.branchId) {
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       await this.db.scoped({ branchIds: [a.branchId], role: 'manager' }, async (c) => {
-        // At most one code a minute for one account.
+        // At most one code a minute, and a few a day, for one account. The answer is the same either way.
+        const recent = await c.query(`SELECT 1 FROM password_resets WHERE account_id = $1 AND created_at >= now() - interval '1 minute'`, [a.id]);
+        if (recent.rowCount || !(await this.limiter.allow(`reset-code|${a.id}`, MAX_CODES_A_DAY, DAY_MS, c))) return;
         const made = await c.query(
           `INSERT INTO password_resets (account_id, code_hash, expires_at) VALUES ($1,$2, now() + make_interval(mins => $3))
            ON CONFLICT (account_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, created_at = now()
@@ -71,8 +79,11 @@ export class ResetService {
     const ok = await this.db.tx(async (c) => {
       const r = (await c.query(`SELECT code_hash AS "codeHash", attempts, expires_at > now() AS live FROM password_resets WHERE account_id = $1 FOR UPDATE`, [a.id])).rows[0];
       if (!r || !r.live || r.attempts >= MAX_GUESSES) return false;
-      if (!timingSafeEqual(Buffer.from(r.codeHash), Buffer.from(fingerprint(a.id, code)))) {
+      // Counted before the code is compared, so the day's ceiling holds whatever code is current.
+      const within = await this.limiter.allow(`reset-guess|${a.id}`, MAX_GUESSES_A_DAY, DAY_MS, c);
+      if (!within || !timingSafeEqual(Buffer.from(r.codeHash), Buffer.from(fingerprint(a.id, code)))) {
         await c.query(`UPDATE password_resets SET attempts = attempts + 1 WHERE account_id = $1`, [a.id]);
+        await c.query(`INSERT INTO audit_log (actor_account_id, action, entity, entity_id, detail) VALUES ($1,$2,$3,$4,$5)`, [a.id, AUDIT.RESET_CODE_REFUSED, ENTITY.ACCOUNT, a.id, JSON.stringify({ dayLimit: !within })]);
         return false; // committed, so the guess is counted
       }
       await c.query(`UPDATE accounts SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [a.id, hash]);

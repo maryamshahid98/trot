@@ -65,7 +65,7 @@ describe('a time must say which time zone it means', () => {
 describe('easy passwords are refused', () => {
   test('the rule itself', () => {
     for (const p of ['password1234', 'Password1234', '1234567890', '0987654321', 'aaaaaaaaaaaa', 'abababababab', 'abcdefghijkl', 'qwertyuiop', 'Welcome-2026!', 'iloveyou123', 'letmein12345', 'trot123456']) assert.equal(tooEasy(p), true, p);
-    for (const p of ['Correct-horse-9', 'Trot-dev-1234', 'Qa-Staff-Pass-1!', 'blue-Kettle-77-river', 'x9#Lm2$Qa8vT']) assert.equal(tooEasy(p), false, p);
+    for (const p of ['Correct-horse-9', 'Quiet-Meadow-4821', 'Qa-Staff-Pass-1!', 'blue-Kettle-77-river', 'x9#Lm2$Qa8vT']) assert.equal(tooEasy(p), false, p);
   });
   test('an account cannot be created, reset or changed to one', async () => {
     const manager = await staff('manager');

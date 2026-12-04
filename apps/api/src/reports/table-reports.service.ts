@@ -12,7 +12,8 @@ import { isoTime } from '../common/schemas.ts';
 const Query = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime });
 /** money: minor units, shown as an amount. when: an instant, shown on the branch's clock. */
 type Kind = 'text' | 'money' | 'when';
-interface Report { title: string; columns: [string, Kind?][]; sql: string; managersOnly: boolean }
+/** scope: further values ($4 on) that narrow what this person is shown. */
+interface Report { title: string; columns: [string, Kind?][]; sql: string; managersOnly: boolean; scope?: (user: AuthUser) => unknown[] }
 
 // Every query takes $1 = branch, $2 = from, $3 = to and selects its columns in the order listed.
 const WINDOW = (col: string) => `${col} >= $2::timestamptz AND ${col} < $3::timestamptz`;
@@ -22,10 +23,12 @@ const REPORTS: Record<string, Report> = {
     columns: [['Start', 'when'], ['Session'], ['Arena'], ['Instructor'], ['Horses'], ['Riders'], ['Booked'], ['Checked in'], ['Status']],
     sql: `SELECT lower(o.during), o.title, a.name, c.full_name,
         coalesce(${sessionHorses('o.id')}, 'Not assigned'),
-        coalesce((SELECT string_agg(r.full_name, ', ' ORDER BY r.full_name) FROM bookings b JOIN riders r ON r.id = b.rider_id WHERE b.occurrence_id = o.id AND b.status <> 'cancelled'), ''),
+        CASE WHEN $5::boolean THEN '' ELSE coalesce((SELECT string_agg(r.full_name, ', ' ORDER BY r.full_name) FROM bookings b JOIN riders r ON r.id = b.rider_id WHERE b.occurrence_id = o.id AND b.status <> 'cancelled'), '') END,
         (SELECT count(*) FROM bookings b WHERE b.occurrence_id = o.id AND b.status <> 'cancelled')::text || ' of ' || o.capacity,
         (SELECT count(*) FROM bookings b WHERE b.occurrence_id = o.id AND b.status IN ('checked_in', 'completed'))::int, o.status::text
-      FROM occurrences o JOIN arenas a ON a.id = o.arena_id JOIN accounts c ON c.id = o.coach_id WHERE o.branch_id = $1 AND ${WINDOW('lower(o.during)')} ORDER BY 1`,
+      FROM occurrences o JOIN arenas a ON a.id = o.arena_id JOIN accounts c ON c.id = o.coach_id WHERE o.branch_id = $1 AND ${WINDOW('lower(o.during)')} AND ($4::uuid IS NULL OR o.coach_id = $4) ORDER BY 1`,
+    // A coach gets their own sessions. A stable hand gets every session, for the horses, without the riders' names.
+    scope: (user) => [user.role === ROLE.COACH ? user.id : null, user.role === ROLE.STABLE_HAND],
   },
   'class-occupancy': {
     title: 'Class occupancy', managersOnly: true,
@@ -111,7 +114,7 @@ export class TableReportsService {
     if (Date.parse(q.to) <= Date.parse(q.from) || Date.parse(q.to) - Date.parse(q.from) > 367 * 86_400_000) throw new BadRequestException('Choose a period of up to one year.');
     const branchId = branchFor(q.branchId, user);
     return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
-      const r = await c.query({ text: `SELECT * FROM (${report.sql}) AS x LIMIT 2000`, values: [branchId, q.from, q.to], rowMode: 'array' });
+      const r = await c.query({ text: `SELECT * FROM (${report.sql}) AS x LIMIT 2000`, values: [branchId, q.from, q.to, ...(report.scope?.(user) ?? [])], rowMode: 'array' });
       return { title: report.title, columns: report.columns.map(([head, kind]) => ({ head, kind: kind ?? 'text' })), rows: r.rows };
     });
   }

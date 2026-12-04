@@ -36,6 +36,7 @@ separation does not apply. Its address is the same one with the user `trot_app` 
 | `JOBS_INTERVAL_SECONDS` | `0` |
 | `COOKIE_SECURE` | `true` |
 | `TRUST_PROXY` | `1` |
+| `MFA_REQUIRED_ROLES` | `owner,manager` (they set up two-step sign-in at their next sign-in) |
 | `UPLOAD_MAX_BYTES` | `4400000` |
 | `NOTIFY_EMAIL` | `log` |
 | `NODEJS_HELPERS` | `0` (the API reads request bodies itself) |
