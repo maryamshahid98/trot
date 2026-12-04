@@ -74,7 +74,8 @@ export const NAV = [
 export type NavKey = (typeof NAV)[number]['key'];
 
 // ---------- values the API accepts (kept in step with apps/api/src/config/constants.ts) ----------
-export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
+/** The three usual levels. Levels the club adds are put after them once loaded (lib/levelNames). */
+export const LEVELS: [string, string, string, ...string[]] = ['beginner', 'intermediate', 'advanced'];
 export const CLASS_FORMATS = ['private', 'semi_private', 'group', 'trial', 'camp', 'assessment', 'open_riding'] as const;
 export const PAY_WITH = { PACKAGE: 'package', OFFICE: 'office' } as const;
 export const PAYMENT_METHODS = ['cash', 'card_at_desk', 'bank_transfer'] as const;

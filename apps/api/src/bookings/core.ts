@@ -20,6 +20,7 @@ export const LIVE = [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFI
 export const OCC_COLS = `o.id, o.branch_id AS "branchId", o.title, o.format, o.min_level AS "minLevel", o.status, o.capacity,
   o.min_age_years AS "minAgeYears", o.max_age_years AS "maxAgeYears", o.max_rider_weight_kg AS "maxRiderWeightKg", o.book_until_hours AS "bookUntilHours",
   o.cancel_hours AS "cancelHours", o.horse_required AS "horseRequired", o.single_visit AS "singleVisit", o.ride_type_id AS "rideTypeId", coalesce((SELECT t.trial FROM ride_types t WHERE t.id = o.ride_type_id), false) AS "isTrial", o.price_minor AS "priceMinor", o.package_adjust AS "packageAdjust", o.arena_id AS "arenaId", o.coach_id AS "coachId",
+  (SELECT ar.supported_levels::text[] FROM arenas ar WHERE ar.id = o.arena_id AND NOT ar.off_site) AS "arenaLevels",
   ${epochMs('lower(o.during)')} AS "startsAt", ${epochMs('upper(o.during)')} AS "endsAt"`;
 
 export const toOccurrence = (o: Row): Occurrence => ({ ...(o as Omit<Occurrence, 'startsAt' | 'endsAt'>), startsAt: Number(o.startsAt), endsAt: Number(o.endsAt) });
@@ -140,7 +141,7 @@ export async function checkPackage(c: Tx, packageId: string, riderId: string, oc
   const problems: Reason[] = [];
   const p = (
     await c.query(
-      `SELECT rp.id, rp.status, ${epochMs('rp.valid_until')} AS "validUntil", pt.levels::text[] AS levels, pt.default_ride_type_id AS "defaultRideTypeId",
+      `SELECT rp.id, rp.status, ${epochMs('rp.valid_until')} AS "validUntil", pt.levels::text[] AS levels, pt.covers_ride_type_ids::text[] AS covers,
               coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance
          FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
         WHERE rp.id = $1 AND rp.rider_id = $2`,
@@ -152,15 +153,17 @@ export async function checkPackage(c: Tx, packageId: string, riderId: string, oc
   // No expiry date means the rides do not run out.
   if (p.validUntil !== null && Number(p.validUntil) < occ.startsAt) problems.push({ code: PROBLEM.PACKAGE_EXPIRED, message: 'This package will have expired by this class.' });
   if (p.levels.length && !p.levels.includes(occ.minLevel)) problems.push({ code: 'PACKAGE_LEVEL_MISMATCH', message: 'This package cannot be used for this level.' });
-  // A ride type that needs its own package is paid only by that package, and that package pays for nothing else.
+  // A package that lists rides pays only for those. One that lists none pays for any ride that does not need its own package.
   const rideTypeId = (occ as { rideTypeId?: string | null }).rideTypeId ?? null;
-  const own = (
-    await c.query(`SELECT id, name, own_package_only AS own FROM ride_types WHERE id = ANY($1::uuid[])`, [[p.defaultRideTypeId, rideTypeId].filter(Boolean)])
-  ).rows as { id: string; name: string; own: boolean }[];
-  const blocked = p.defaultRideTypeId !== rideTypeId ? own.find((t) => t.own) : undefined;
-  if (blocked) {
-    const message = blocked.id === rideTypeId ? `${blocked.name} needs its own package.` : `This package is only for ${blocked.name}.`;
-    problems.push({ code: 'PACKAGE_RIDE_TYPE_MISMATCH', message });
+  const covers = p.covers as string[];
+  if (covers.length) {
+    if (!rideTypeId || !covers.includes(rideTypeId)) {
+      const names = (await c.query(`SELECT name FROM ride_types WHERE id = ANY($1::uuid[]) ORDER BY lower(name)`, [covers])).rows.map((r) => r.name as string);
+      problems.push({ code: 'PACKAGE_RIDE_TYPE_MISMATCH', message: `This package is only for ${names.join(', ')}.` });
+    }
+  } else if (rideTypeId) {
+    const own = (await c.query(`SELECT name FROM ride_types WHERE id = $1 AND own_package_only`, [rideTypeId])).rows[0] as { name: string } | undefined;
+    if (own) problems.push({ code: 'PACKAGE_RIDE_TYPE_MISMATCH', message: `${own.name} needs its own package.` });
   }
   return { problems, balance: p.balance as number, found: true };
 }

@@ -6,5 +6,5 @@ import { PackagesService } from './packages.service.ts';
 import { PaymentsController } from './payments.controller.ts';
 import { PaymentsService } from './payments.service.ts';
 
-@Module({ controllers: [PaymentsController, InvoicesController, RiderAccountController], providers: [MoneyDueService, PackagesService, PaymentsService, InvoicesService] })
+@Module({ controllers: [PaymentsController, InvoicesController, RiderAccountController], providers: [MoneyDueService, PackagesService, PaymentsService, InvoicesService], exports: [PackagesService] })
 export class PaymentsModule {}

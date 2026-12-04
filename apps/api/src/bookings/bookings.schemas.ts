@@ -31,6 +31,7 @@ export const RosterQuery = z.object({ occurrenceId: uuid });
 /** The Bookings screen's list. Without "from" and "to" it covers every date. */
 export const RegisterQuery = z.object({
   branchId: uuid.optional(),
+  riderId: uuid.optional(),
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
   q: z.string().trim().max(LIMITS.searchMax).optional(),

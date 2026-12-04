@@ -1,4 +1,4 @@
-import { paysFor } from '../lib/packageRides';
+
 import { tr } from '../i18n';
 import { useLevelLine } from '../lib/levelLimits';
 import type { FieldDef } from '../ui/FormDialog';
@@ -12,7 +12,7 @@ import { fmtDateTime, label, money, toMinor, fromMinor } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
 import type { PackageType, Receipt, RideType } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
-import { Badge, Btn, Card, Load, Pager, Modal, PageHead, Table, Tabs, useAct, More } from '../ui/kit';
+import { Badge, Btn, Card, Load, Pager, Modal, PageHead, Table, Tabs, useAct } from '../ui/kit';
 import { PaidReceipt } from './ClassDialog';
 import { MoneyDue } from './MoneyDue';
 import { ReceiptSheet } from './ReceiptSheet';
@@ -44,8 +44,7 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
   const levelLine = useLevelLine(branchId);
   const [level, setLevel] = useState<string>(LEVELS[0]);
   const watch = (v: Values) => setLevel(String(v.minLevel));
-  const pkgLimits = (v: Values) => ({ levels: v.levels ?? [], defaultRideTypeId: textOrNull(v.defaultRideTypeId), validDays: numberOrNull(v.validDays), discountMinor: toMinor(String(v.discount || 0)) });
-  const rideName = (id: string | null) => rides.data?.rideTypes.find((t) => t.id === id)?.name ?? '—';
+  const pkgLimits = (v: Values) => ({ levels: v.levels ?? [], coversRideTypeIds: v.coversRideTypeIds ?? [], validDays: numberOrNull(v.validDays), discountMinor: toMinor(String(v.discount || 0)) });
   /** A ride that runs in any arena takes the arena's level, so it has no route or level of its own. */
   const rideBody = (v: Values) => {
     // Outdoors there is no arena to take a level from, so the ride has its own.
@@ -64,9 +63,10 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
   const pkgFields = [
     { name: 'name', label: 'Name', type: 'text', required: true }, { name: 'classes', label: 'No of Rides', type: 'number', required: true, min: 1 }, { name: 'price', label: 'Prices (AED, VAT included)', type: 'money', required: true },
     { name: 'discount', label: 'Discount (AED)', type: 'money', hint: 'Taken off the price when the package is sold.' },
-    { name: 'validDays', label: 'Valid for (days)', type: 'number', min: 1, hint: 'Empty means the rides do not expire.' },
-    { name: 'defaultRideTypeId', label: 'Default Ride Type', type: 'select', options: (rides.data?.rideTypes ?? []).filter((t) => t.active).map((t) => ({ value: t.id, label: t.name })), blank: 'None' },
-    { name: 'levels', label: 'Only for these levels (none ticked means any)', type: 'checks', options: opts(LEVELS) },
+    { name: 'coversRideTypeIds', label: 'Ride Types', type: 'multiselect', options: (rides.data?.rideTypes ?? []).filter((t) => t.active).map((t) => ({ value: t.id, label: t.name })), blank: 'Any ride', hint: 'Choose one or more. Leave as Any ride to use the package on every ride.' },
+    { name: 'more', label: 'More options', type: 'checkbox' },
+    { name: 'validDays', label: 'Valid for (days)', type: 'number', min: 1, hint: 'Empty means the rides do not expire.', showIf: (v: Values) => v.more === true },
+    { name: 'levels', label: 'Only for these levels (none ticked means any)', type: 'checks', options: opts(LEVELS), showIf: (v: Values) => v.more === true },
   ] as const;
   const inArena = (v: Values) => v.inArena === true;
   const outdoors = (v: Values) => v.inArena !== true;
@@ -81,16 +81,16 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
     { name: 'arenaIds', label: 'Arena ID(s)', type: 'multiselect', options: arenas.options, blank: 'Any arena', showIf: inArena },
     { name: 'location', label: 'Location (optional)', type: 'text', showIf: outdoors, hint: 'If given, this ride is booked only into slots at that place.' },
     { name: 'outdoorCapacity', label: 'Capacity (optional)', type: 'number', min: 1, showIf: outdoors },
-    { name: 'anyArena', label: 'Takes the level of the arena it is booked in', type: 'checkbox', showIf: inArena },
     { name: 'minLevel', label: 'Skill Level', type: 'select', options: opts(LEVELS), required: true, showIf: specific, hint: levelLine(level) },
     { name: 'packageAdjust', label: 'Package Adjust', type: 'number', min: 1, hint: 'Rides taken from a package for each booking of this ride. Empty means 1.' },
-    { name: 'ownPackageOnly', label: 'Needs its own package', type: 'checkbox', hint: 'Only a package whose Default Ride Type is this one can pay for it.' },
-    { name: 'trial', label: 'One per rider', type: 'checkbox', hint: 'A rider can take it once. If it is free, the place is confirmed at once.' },
   ];
   const rideExtra: FieldDef[] = [
     { name: 'more', label: 'More options', type: 'checkbox' },
     { name: 'bookUntilHours', label: 'Booking closes (hours before)', type: 'number', min: 0, showIf: more },
     { name: 'cancelHours', label: 'Free cancellation (hours before)', type: 'number', min: 0, showIf: more, hint: 'Empty uses the club rule. Weather cancellations never cost the rider.' },
+    { name: 'anyArena', label: 'Takes the level of the arena it is booked in', type: 'checkbox', showIf: (v) => more(v) && inArena(v), hint: 'Untick to give this ride its own Skill Level.' },
+    { name: 'trial', label: 'One per rider', type: 'checkbox', showIf: more, hint: 'A rider can take it once. If it is free, the place is confirmed at once.' },
+    { name: 'ownPackageOnly', label: 'Needs its own package', type: 'checkbox', showIf: more, hint: 'A package for Any ride cannot pay for it.' },
   ];
 
   return (
@@ -104,38 +104,35 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
             <Pager offset={offset} page={25} total={d.total} onChange={setOffset} />
           </>}</Load></Card>}
         {tab === 'invoices' && <InvoicesTab />}
-        {tab === 'packages' && <Load q={pkgs}>{(d) => {
-          // What riders can buy, as price tiles; the cheapest class gets the tag.
-          const on = d.packageTypes.filter((p) => p.active && p.classes > 0);
-          const best = on.length > 1 ? on.reduce((m, p) => (p.priceMinor / p.classes < m.priceMinor / m.classes ? p : m)).id : null;
-          return (
-            <>
-              <div className="plans">
-                {on.map((p) => (
-                  <button key={p.id} type="button" className={`plan${p.id === best ? ' best' : ''}`} onClick={can('PATCH /package-types/:') ? () => setF({ editPkg: p }) : undefined}>
-                    <b className="plan-n">{p.name}</b>
-                    <span className="plan-s">{p.validDays ? <>{p.validDays} {tr('days')}</> : tr('No expiry')} · {p.classes} {tr('rides')}{p.id === best ? ` · ${tr('best value')}` : ''}</span>
-                    <span className="plan-p">{money(p.priceMinor - p.discountMinor, currency)}</span>
-                  </button>
-                ))}
-              </div>
-              <Card flex><Table rowKey={(p) => p.id} rows={d.packageTypes} onRow={can('PATCH /package-types/:') ? (p) => setF({ editPkg: p }) : undefined} empty="No packages yet. Add one per level, for example 10 beach rides." cols={[
-                { head: 'Name', width: '1.4fr', cell: (p) => <b>{p.name}</b> }, { head: 'No of Rides', cell: (p) => p.classes }, { head: 'Prices', cell: (p) => <span style={{ whiteSpace: 'nowrap' }}>{money(p.priceMinor, currency)}</span> }, { head: 'Discount', cell: (p) => (p.discountMinor ? money(p.discountMinor, currency) : tr('None')) }, { head: 'Valid days', cell: (p) => p.validDays ?? tr('No expiry') }, { head: 'Default Ride Type', cell: (p) => rideName(p.defaultRideTypeId) }, { head: 'Pays for', width: '2fr', cell: (p) => { const use = paysFor(rides.data?.rideTypes ?? [], p); return <span>{use.yes}{use.no && <><br /><span className="sub">{tr('Not for')}: {use.no}</span></>}</span>; } },
-                { head: 'Level', width: '1.2fr', cell: (p) => (p.levels.length ? p.levels.map(label).join(', ') : tr('Any level')) },
-                { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> },
-                { head: '', right: true, cell: (p) => <More dots items={[can('PATCH /package-types/:') && { label: 'Edit', onClick: () => setF({ editPkg: p }) }]} /> },
-              ]} /></Card>
-            </>
-          );
-        }}</Load>}
-        {tab === 'rides' && <Card flex><Load q={rides}>{(d) => <Table rowKey={(p) => p.id} rows={d.rideTypes} empty="No ride types yet. Add a trial ride first." cols={[{ head: 'Ride', cell: (p) => <b>{p.name}</b> }, { head: 'Ride Rates', cell: (p) => money(p.priceMinor, currency) }, { head: 'Ride Duration', cell: (p) => p.durationMinutes }, { head: 'Discount', cell: (p) => (p.discountPercent ? `${p.discountPercent}% · ${money(p.finalPriceMinor, currency)}` : tr('None')) }, { head: 'IsArena Ride', cell: (p) => (p.inArena ? tr('Yes') : tr('No')) }, { head: 'Arena ID(s)', width: '1.4fr', cell: (p) => (p.inArena ? p.arenaIds.map((id) => arenas.data?.arenas.find((a) => a.id === id)?.name ?? '').join(', ') || tr('Any arena') : p.location ?? '—') }, { head: 'Package Adjust', cell: (p) => p.packageAdjust }, { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> }, { head: '', right: true, width: '0.8fr', cell: (p) => <span className="actions">{can('PATCH /ride-types/:') ? <Btn small onClick={() => { setLevel(p.minLevel); setF({ editRide: p }); }}>Edit</Btn> : null}</span> }]} />}</Load></Card>}
+        {tab === 'packages' && <Card flex><div className="grid-table"><Load q={pkgs}>{(d) => <Table rowKey={(p) => p.id} rows={d.packageTypes} empty="No packages yet. Add one per level, for example 10 beach rides." cols={[
+          { head: 'Name', width: '1.4fr', cell: (p) => <b>{p.name}</b> },
+          { head: 'No of Rides', cell: (p) => p.classes },
+          { head: 'Prices', cell: (p) => <span className="nowrap">{money(p.priceMinor, currency)}</span> },
+          { head: 'Discount', cell: (p) => (p.discountMinor ? money(p.discountMinor, currency) : tr('None')) },
+          { head: 'Valid days', cell: (p) => p.validDays ?? tr('No expiry') },
+          { head: 'Pays for', width: '1.6fr', cell: (p) => (p.coversRideTypeIds.length ? (rides.data?.rideTypes ?? []).filter((t) => p.coversRideTypeIds.includes(t.id)).map((t) => t.name).join(', ') : tr('Any ride')) },
+          { head: 'Level', cell: (p) => (p.levels.length ? p.levels.map(label).join(', ') : tr('Any level')) },
+          { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> },
+          { head: '', right: true, width: '0.8fr', cell: (p) => (can('PATCH /package-types/:') ? <Btn small onClick={() => setF({ editPkg: p })}>Edit</Btn> : null) },
+        ]} />}</Load></div></Card>}
+        {tab === 'rides' && <Card flex><div className="grid-table"><Load q={rides}>{(d) => <Table rowKey={(p) => p.id} rows={d.rideTypes} empty="No ride types yet. Add a trial ride first." cols={[
+          { head: 'Ride', width: '1.3fr', cell: (p) => <b>{p.name}</b> },
+          { head: 'Ride Rates', cell: (p) => <span className="nowrap">{money(p.priceMinor, currency)}</span> },
+          { head: 'Ride Duration', cell: (p) => p.durationMinutes },
+          { head: 'Discount', cell: (p) => (p.discountPercent ? `${p.discountPercent}% · ${money(p.finalPriceMinor, currency)}` : tr('None')) },
+          { head: 'IsArena Ride', cell: (p) => (p.inArena ? tr('Yes') : tr('No')) },
+          { head: 'Arena ID(s)', width: '1.6fr', cell: (p) => (p.inArena ? p.arenaIds.map((id) => arenas.data?.arenas.find((a) => a.id === id)?.name ?? '').join(', ') || tr('Any arena') : p.location ?? '—') },
+          { head: 'Package Adjust', cell: (p) => p.packageAdjust },
+          { head: 'Status', cell: (p) => <Badge value={p.active ? 'active' : 'inactive'} /> },
+          { head: '', right: true, width: '0.8fr', cell: (p) => (can('PATCH /ride-types/:') ? <Btn small onClick={() => { setLevel(p.minLevel); setF({ editRide: p }); }}>Edit</Btn> : null) },
+        ]} />}</Load></div></Card>}
         {(tab === 'unpaid' || tab === 'refunds') && <MoneyDue view={tab} branchId={branchId} currency={currency} />}
       </div>
 
-      {f === 'newPkg' && <FormDialog title="New package" onClose={() => setF(null)} onDone={reload} initial={{ levels: [] }} fields={[...pkgFields]} onSubmit={(v) => post('/package-types', { branchId, name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), ...pkgLimits(v) })} />}
-      {typeof f === 'object' && f && 'editPkg' in f && <FormDialog title={`Edit ${f.editPkg.name}`} onClose={() => setF(null)} onDone={reload} initial={{ ...asValues(f.editPkg, ['levels']), name: f.editPkg.name, classes: String(f.editPkg.classes), price: fromMinor(f.editPkg.priceMinor), discount: fromMinor(f.editPkg.discountMinor), validDays: f.editPkg.validDays ? String(f.editPkg.validDays) : '', defaultRideTypeId: f.editPkg.defaultRideTypeId ?? '', active: f.editPkg.active }} fields={[...pkgFields, { name: 'active', label: 'On sale', type: 'checkbox' } as const]} onSubmit={(v) => api('PATCH', `/package-types/${f.editPkg.id}`, { name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), active: v.active === true, ...pkgLimits(v) })} />}
+      {f === 'newPkg' && <FormDialog title="New package" onClose={() => setF(null)} onDone={reload} initial={{ levels: [], coversRideTypeIds: [] }} fields={[...pkgFields]} onSubmit={(v) => post('/package-types', { branchId, name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), ...pkgLimits(v) })} />}
+      {typeof f === 'object' && f && 'editPkg' in f && <FormDialog title={`Edit ${f.editPkg.name}`} onClose={() => setF(null)} onDone={reload} initial={{ ...asValues(f.editPkg, ['levels']), name: f.editPkg.name, classes: String(f.editPkg.classes), price: fromMinor(f.editPkg.priceMinor), discount: fromMinor(f.editPkg.discountMinor), validDays: f.editPkg.validDays ? String(f.editPkg.validDays) : '', coversRideTypeIds: f.editPkg.coversRideTypeIds, more: !!f.editPkg.validDays || f.editPkg.levels.length > 0, active: f.editPkg.active }} fields={[...pkgFields, { name: 'active', label: 'On sale', type: 'checkbox' } as const]} onSubmit={(v) => api('PATCH', `/package-types/${f.editPkg.id}`, { name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), active: v.active === true, ...pkgLimits(v) })} />}
       {f === 'newRide' && <FormDialog title="New ride type" onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ minLevel: LEVELS[0], inArena: true, anyArena: true, arenaIds: [] }} fields={[...rideFields, ...rideExtra]} onSubmit={(v) => post('/ride-types', { branchId, ...given(rideBody(v)) })} />}
-      {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ ...asValues(f.editRide, ['bookUntilHours', 'cancelHours']), inArena: f.editRide.inArena, arenaIds: f.editRide.arenaIds, location: f.editRide.location ?? '', outdoorCapacity: f.editRide.outdoorCapacity ? String(f.editRide.outdoorCapacity) : '', name: f.editRide.name, anyArena: f.editRide.anyArena, trial: f.editRide.trial, price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), discountPercent: f.editRide.discountPercent ? String(f.editRide.discountPercent) : '', packageAdjust: String(f.editRide.packageAdjust), ownPackageOnly: f.editRide.ownPackageOnly, minLevel: f.editRide.minLevel, active: f.editRide.active, more: f.editRide.bookUntilHours !== null || f.editRide.cancelHours !== null }} fields={[...rideFields, { name: 'active', label: 'Status: active', type: 'checkbox' }, ...rideExtra]} onSubmit={(v) => api('PATCH', `/ride-types/${f.editRide.id}`, { ...rideBody(v), active: v.active === true })} />}
+      {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ ...asValues(f.editRide, ['bookUntilHours', 'cancelHours']), inArena: f.editRide.inArena, arenaIds: f.editRide.arenaIds, location: f.editRide.location ?? '', outdoorCapacity: f.editRide.outdoorCapacity ? String(f.editRide.outdoorCapacity) : '', name: f.editRide.name, anyArena: f.editRide.anyArena, trial: f.editRide.trial, price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), discountPercent: f.editRide.discountPercent ? String(f.editRide.discountPercent) : '', packageAdjust: String(f.editRide.packageAdjust), ownPackageOnly: f.editRide.ownPackageOnly, minLevel: f.editRide.minLevel, active: f.editRide.active, more: f.editRide.bookUntilHours !== null || f.editRide.cancelHours !== null || f.editRide.trial || f.editRide.ownPackageOnly || !f.editRide.anyArena }} fields={[...rideFields, { name: 'active', label: 'Status: active', type: 'checkbox' }, ...rideExtra]} onSubmit={(v) => api('PATCH', `/ride-types/${f.editRide.id}`, { ...rideBody(v), active: v.active === true })} />}
       {typeof f === 'object' && f && 'receipt' in f && <ReceiptDialog r={f.receipt} manager={manager || approves} onClose={() => setF(null)} />}
       {typeof f === 'object' && f && 'paid' in f && <PaidReceipt id={f.paid} onClose={() => setF(null)} />}
     </>

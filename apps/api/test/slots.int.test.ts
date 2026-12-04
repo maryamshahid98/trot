@@ -19,7 +19,14 @@ after(stopApp);
 
 let n = 0;
 const uniq = (s: string) => `${s} ${Date.now()}-${n++}`;
-const dayText = () => new Date(randomDay()).toISOString().slice(0, 10);
+// The arenas here share one coach, who cannot be in two places: no day is handed out twice.
+const usedDays = new Set<string>();
+const dayText = (): string => {
+  const day = new Date(randomDay()).toISOString().slice(0, 10);
+  if (usedDays.has(day)) return dayText();
+  usedDays.add(day);
+  return day;
+};
 async function arena(capacity = 2): Promise<string> {
   const id: string = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,$2,$3) RETURNING id`, [BRANCH, uniq('Slot arena'), capacity])).rows[0].id;
   await ctx.admin.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,'08:00','11:00')`, [id]);
@@ -40,7 +47,9 @@ async function openedArena(capacity = 2) {
   const day = dayText();
   const made = await open({ arenaId, from: day, to: day });
   assert.equal(made.status, 201, made.text);
-  return { arenaId, day, made, slots: (await list(day)).filter((s) => s.arenaId === arenaId) };
+  const slots = (await list(day)).filter((s) => s.arenaId === arenaId);
+  assert.equal(slots.length, 3, `expected three slots on ${day}: ${made.text}`);
+  return { arenaId, day, made, slots };
 }
 
 describe('open slots', () => {
@@ -95,6 +104,30 @@ describe('open slots', () => {
     assert.deepEqual(codes(refused), ['NO_HORSE_FREE'], refused.text);
     // No empty ride is left behind.
     assert.equal((await ctx.admin.query(`SELECT count(*)::int AS n FROM occurrences WHERE slot_id = $1 AND status <> 'cancelled'`, [slot.id])).rows[0].n, 0);
+  });
+
+  test('a beginner is refused in an advanced arena, and taken in one for all levels', async () => {
+    const type = await rideType({ anyArena: true, minLevel: 'beginner' });
+    const slotFor = async (levels: string) => {
+      const { arenaId, day } = await openedArena(6);
+      await ctx.admin.query(`UPDATE arenas SET supported_levels = $2::level[] WHERE id = $1`, [arenaId, levels]);
+      return (await list(day)).find((s) => s.arenaId === arenaId)!.id as string;
+    };
+    const advanced = await slotFor('{advanced}');
+    const beginner = await readyRider({ level: 'beginner' });
+    // The ride takes the arena's level, so a beginner is turned away.
+    assert.deepEqual(codes(await book(advanced, beginner, type)), ['LEVEL_TOO_LOW']);
+    const mixed = await slotFor('{beginner,intermediate,advanced}');
+    for (const level of ['beginner', 'intermediate', 'advanced']) {
+      const made = await book(mixed, level === 'beginner' ? beginner : await readyRider({ level }), type);
+      assert.equal(made.status, 201, made.text);
+    }
+    assert.equal((await book(advanced, await readyRider({ level: 'advanced' }), type)).status, 201);
+    // The arena is made advanced only after a beginner ride was already booked in it: still no more beginners.
+    await ctx.admin.query(`UPDATE arenas SET supported_levels = '{advanced}' WHERE id = (SELECT arena_id FROM slots WHERE id = $1)`, [mixed]);
+    await ctx.admin.query(`UPDATE slots SET capacity = 6 WHERE id = $1`, [mixed]);
+    await ctx.admin.query(`UPDATE occurrences SET capacity = 6 WHERE slot_id = $1`, [mixed]);
+    assert.deepEqual(codes(await book(mixed, await readyRider({ level: 'beginner' }), type)), ['ARENA_LEVEL_TOO_LOW']);
   });
 
   test('a ride type is offered only where it is ridden', async () => {
@@ -192,6 +225,31 @@ describe('open slots', () => {
     assert.equal(cancelled.body.bookingsCancelled, 1);
     assert.equal((await rideOf(second)).status, 'cancelled');
     assert.equal((await ctx.admin.query(`SELECT open FROM slots WHERE id = $1`, [slots[0]!.id])).rows[0].open, false);
+  });
+
+  test('a ride paid at the slot is sold and booked together, and a refused booking takes no money', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(9);
+    const riderId = await readyRider();
+    const bought = async () => (await ctx.admin.query(`SELECT count(*)::int AS n FROM rider_packages WHERE rider_id = $1`, [riderId])).rows[0].n as number;
+    const paid = { riderId, rideTypeId: type, payWith: 'single', method: 'cash' };
+    const made = await post('/slots/bookings', R.token, { slotIds: [slots[0]!.id], ...paid });
+    assert.equal(made.body.results[0].status, 'confirmed', made.text);
+    assert.ok(made.body.results[0].receipt, made.text);
+    assert.equal(await bought(), 1);
+    // The same rider at the same time is refused: nothing more is sold.
+    const again = await post('/slots/bookings', R.token, { slotIds: [slots[0]!.id], ...paid });
+    assert.equal(again.body.results[0].status, 'failed', again.text);
+    assert.equal(await bought(), 1);
+    assert.equal((await post('/slots/bookings', R.token, { slotIds: [slots[1]!.id], riderId, rideTypeId: type, payWith: 'single' })).status, 400);
+  });
+
+  test('an unpaid desk booking can keep its place until the class ends', async () => {
+    const type = await rideType();
+    const { slots } = await openedArena(10);
+    const made = await post('/slots/bookings', R.token, { slotIds: [slots[0]!.id], riderId: await readyRider(), rideTypeId: type, payWith: 'office', payAtSession: true });
+    assert.equal(made.body.results[0].status, 'pending_office_payment', made.text);
+    assert.ok(Date.parse(made.body.results[0].holdExpiresAt) >= Date.parse(slots[0]!.endsAt), made.text);
   });
 
   test('booking several slots to pay at the desk says how long each place is held', async () => {

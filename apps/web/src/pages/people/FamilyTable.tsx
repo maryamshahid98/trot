@@ -37,14 +37,13 @@ function lines(families: Family[], flat: boolean): Line[] {
 export function FamilyTable({ families, flat, onOpen, onParent }: { families: Family[]; flat: boolean; onOpen: (riderId: string) => void; onParent: (riderId: string, familyKey: string) => void }) {
   return (
     <Table rowKey={(l) => l.key} rows={lines(families, flat)} empty="No riders found." onRow={(l) => (l.parentKey ? onParent(l.open, l.parentKey) : onOpen(l.open))} cols={[
-      { head: 'Name', width: '1.7fr', cell: (l) => <span className={`who${l.child ? ' under' : ''}`}>{!l.child && <Avatar name={l.name} />}<b>{l.name}</b></span> },
-      { head: 'Type', width: '1.3fr', cell: (l) => l.type },
+      { head: 'Name', width: '2.2fr', cell: (l) => <span className={`who${l.child ? ' under' : ''}`}><Avatar name={l.name} /><b>{l.name}</b></span> },
+      { head: 'Type', width: '1.3fr', cell: (l) => <span>{l.type}{l.rider?.isWalkIn && <><br /><span className="sub">{tr('Walk-in')}</span></>}</span> },
       { head: 'Contact', width: '1.6fr', cell: (l) => (l.child ? <span className="sub">{tr('Parent’s')}</span> : <span>{l.contact[0] ?? '—'}{l.contact[1] && <><br /><span className="sub">{l.contact[1]}</span></>}</span>) },
       { head: 'Login', width: '0.6fr', cell: (l) => (l.login === null ? '' : tr(l.login ? 'Yes' : 'No')) },
-      { head: 'DOB', cell: (l) => l.rider?.dateOfBirth ?? '' },
-      { head: 'Skill Level', cell: (l) => (l.rider ? label(l.rider.level) : '') },
+      { head: 'DOB', width: '1.1fr', cell: (l) => (l.rider ? <span className="nowrap">{l.rider.dateOfBirth}</span> : '') },
+      { head: 'Skill Level', width: '1.1fr', cell: (l) => (l.rider ? label(l.rider.level) : '') },
       { head: 'Status', cell: (l) => (l.rider ? <Badge value={l.rider.status} /> : '') },
-      { head: 'Walk-in', width: '0.6fr', cell: (l) => (l.rider?.isWalkIn ? tr('Yes') : '') },
     ]} />
   );
 }

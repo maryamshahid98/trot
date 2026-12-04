@@ -393,7 +393,8 @@ export class RidersService {
                   (SELECT h.name FROM horses h WHERE h.id = b.actual_horse_id) AS "actualHorse",
                   (SELECT string_agg(k.name, ', ' ORDER BY k.name) FROM skills k WHERE k.id = ANY(b.skills_practised)) AS skills,
                   b.pay_with AS "payWith", b.source, b.cancel_cause AS "cancelCause", b.consumed_class AS "consumedClass", o.title, o.format, lower(o.during) AS "startsAt",
-                  (SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id) AS "packageNumber",
+                  coalesce((SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id), b.ride_number) AS "packageNumber",
+                  EXISTS (SELECT 1 FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id WHERE rp.id = b.rider_package_id AND pt.single_ride_type_id IS NOT NULL) AS "singleRide",
                   (SELECT a.name FROM arenas a WHERE a.id = o.arena_id) AS arena,
                   coalesce((SELECT t.name FROM ride_types t WHERE t.id = o.ride_type_id), o.title) AS "rideType",
                   (SELECT string_agg(h.name, ', ' ORDER BY h.name) FROM horse_assignments a JOIN horses h ON h.id = a.horse_id WHERE a.occurrence_id = o.id AND a.rider_id = b.rider_id) AS horse

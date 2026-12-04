@@ -1,39 +1,38 @@
 import { useState } from 'react';
 import { post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { BOOKING_STATUS, PAY_WITH } from '../constants';
+import { LEVELS, PAY_WITH } from '../constants';
 import { tr } from '../i18n';
 import { useBranch } from '../lib/branch';
-import { addDays, dayEndIso, dayStartIso, fmtDate, fmtDateTime, fmtDay, fmtTime, money, todayLocal } from '../lib/format';
-import { ridesCovered, ridesFor } from '../lib/packageRides';
+import { addDays, dayEndIso, dayStartIso, fmtDay, fmtTime, label, money, todayLocal } from '../lib/format';
+import { ridesCovered, ridesFor, takesRide } from '../lib/packageRides';
 import type { SessionPackage } from '../lib/packageRides';
 import type { RideType, Slot } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
-import { Btn, Load, Modal, Table } from '../ui/kit';
-import { Select } from '../ui/Select';
+import { Btn, Load, Modal, Table, Tabs } from '../ui/kit';
+import { useArenas } from '../ui/pickers';
 import { RiderSearch } from './ClassDialog';
+import { RiderDialog } from './people/RiderDialog';
+import { RiderBookings } from './RiderBookings';
 
-const DAYS = 14;
-interface Pack { id: string; name: string; balance: number; status: string; defaultRideTypeId: string | null }
-export interface Booked { results: { slotId: string; status: string; message: string | null; holdExpiresAt?: string | null; bookingId?: string; priceMinor?: number }[] }
+const DAYS = 7;
+const UNPAID = 'unpaid';
+interface Pack { id: string; name: string; balance: number; status: string; coversRideTypeIds: string[]; singleRide: boolean }
+export interface Booked { results: { slotId: string; status: string; message: string | null; holdExpiresAt?: string | null; bookingId?: string; priceMinor?: number; receipt?: string | null }[] }
 
-/** Money taken at the desk while booking: the choice in the Payment list, and the method it records. */
-const PAID_NOW: Record<string, { method: string; label: string }> = {
-  'paid:cash': { method: 'cash', label: 'Payment done · Cash' },
-  'paid:card': { method: 'card_at_desk', label: 'Payment done · Card' },
+/** Money taken at the desk while booking: the payment choice, and the method it records. */
+const PAID_NOW: Record<string, { method: string; label: string; name: string }> = {
+  'paid:cash': { method: 'cash', label: 'Cash', name: 'Cash' },
+  'paid:card': { method: 'card_at_desk', label: 'Card', name: 'Card' },
 };
+const rank = (level: string): number => LEVELS.indexOf(level);
 
-/** What to say about a booking that went through. An unpaid place is only kept for a while, so the time is named. */
-function booked(r: Booked['results'][number]): string {
-  if (r.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT || !r.holdExpiresAt) return 'Booked';
-  const today = fmtDate(r.holdExpiresAt) === fmtDate(new Date().toISOString());
-  return `Held until ${today ? fmtTime(r.holdExpiresAt) : fmtDateTime(r.holdExpiresAt)}. Take the payment now to keep it.`;
-}
 interface Line { slot: Slot; ok: boolean; text: string }
 
 /**
- * Book a rider: the ride type first, then one or more open slots, then how it is paid. Opened from a rider's package ("Book sessions")
- * it pays from that package and takes no more slots than the package covers.
+ * One booking window, from the top down: rider, ride, time, payment, then confirm. Only rides and arenas at the rider's level or
+ * below are offered. Opened from Slots ("New booking", or a slot's "Book rider") and from a rider's package ("Book sessions"),
+ * where it pays from that package and takes no more times than the package covers.
  */
 export function BookSlots({ rider: given, pkg, slot, day, onClose, onDone }: { rider?: { id: string; fullName: string }; pkg?: SessionPackage; slot?: Slot; day?: string; onClose: () => void; onDone: () => void }) {
   const { branchId, currency } = useBranch();
@@ -41,60 +40,74 @@ export function BookSlots({ rider: given, pkg, slot, day, onClose, onDone }: { r
   const [rider, setRider] = useState(given ?? null);
   const [openedAt] = useState(() => Date.now());
   const [from, setFrom] = useState(day ?? todayLocal());
+  const [chosenDay, setDay] = useState<string | null>(day ?? null);
   const [chosenType, setType] = useState('');
   const [picked, setPicked] = useState<Slot[]>(slot ? [slot] : []);
-  const [pay, setPay] = useState<string>(pkg?.id ?? PAY_WITH.OFFICE);
+  const [pay, setPay] = useState<string>('');
   const [terminalRef, setTerminalRef] = useState('');
+  const [review, setReview] = useState(false);
+  const [tab, setTab] = useState<'new' | 'mine'>('new');
+  // A change to a booking is told to the screen behind when this window closes.
+  const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Line[] | null>(null);
+  const arenas = useArenas();
   const types = useQuery<{ rideTypes: RideType[] }>(branchId ? `/ride-types${qs({ branchId })}` : null);
+  const detail = useQuery<{ level: string; dateOfBirth: string; emergencyContact: unknown }>(rider ? `/riders/${rider.id}` : null);
+  const [fixing, setFixing] = useState(false);
   const packs = useQuery<{ packages: Pack[] }>(rider && !pkg ? `/riders/${rider.id}/packages` : null);
+  const level = detail.data?.level;
+  // The booking rules ask this of a child. Said here, before the desk fills the rest in and is refused at the end.
+  const born = detail.data?.dateOfBirth;
+  const noContact = !!born && !detail.data!.emergencyContact && new Date(openedAt) < new Date(new Date(born).setFullYear(new Date(born).getFullYear() + 18));
+  const within = (l: string) => !!level && rank(l) <= rank(level);
 
-  // A slot opened from the list already says which rides it takes.
-  const rideOptions = ridesFor(types.data?.rideTypes ?? [], pkg).filter((t) => !slot || slot.rideTypes.some((x) => x.id === t.id));
-  const rideTypeId = chosenType || (pkg && rideOptions.some((t) => t.id === pkg.defaultRideTypeId) ? pkg.defaultRideTypeId! : '');
+  // A slot opened from the grid already says which rides it takes.
+  const rideOptions = ridesFor(types.data?.rideTypes ?? [], pkg).filter((t) => within(t.minLevel) && (!slot || slot.rideTypes.some((x) => x.id === t.id)));
+  // One possible ride leaves nothing to choose.
+  const rideTypeId = rideOptions.length === 1 ? rideOptions[0]!.id : chosenType;
   const slots = useQuery<{ slots: Slot[] }>(branchId && rideTypeId && !slot ? `/slots${qs({ branchId, from: dayStartIso(from), to: dayEndIso(addDays(from, DAYS - 1)) })}` : null);
 
   if (!rider) return <RiderSearch onPick={setRider} onClose={onClose} />;
 
   const type = rideOptions.find((t) => t.id === rideTypeId);
-  const most = pkg ? ridesCovered(pkg, type) : Number.POSITIVE_INFINITY;
-  const offered = (s: Slot) => !s.blocked && s.booked < s.capacity && Date.parse(s.startsAt) > openedAt && s.rideTypes.some((t) => t.id === rideTypeId);
+  const arenaOf = (s: Slot) => arenas.data?.arenas.find((a) => a.id === s.arenaId);
+  const suits = (s: Slot) => { const a = arenaOf(s); return s.outdoor || !a || a.supportedLevels.some(within); };
+  const offered = (s: Slot) => !s.blocked && s.booked < s.capacity && Date.parse(s.startsAt) > openedAt && s.rideTypes.some((t) => t.id === rideTypeId) && suits(s);
   const chosen = rideTypeId ? picked : [];
   const has = (s: Slot) => picked.some((x) => x.id === s.id);
-  const toggle = (s: Slot) => setPicked((p) => (p.some((x) => x.id === s.id) ? p.filter((x) => x.id !== s.id) : p.length < most ? [...p, s] : p));
 
-  const now = PAID_NOW[pay];
-  const atDesk = pay === PAY_WITH.OFFICE || !!now;
-
-  /** Records the money for one booking. If that fails the place is still held, and the reason is said. */
-  async function take(x: Booked['results'][number]): Promise<{ ok: boolean; text: string }> {
-    try {
-      const paid = await post<{ receipt: { number: string } | null }>(`/bookings/${x.bookingId}/payment`, { method: now!.method, amountMinor: x.priceMinor, ...(now!.method === 'card_at_desk' && terminalRef.trim() ? { terminalRef: terminalRef.trim() } : {}) });
-      return { ok: true, text: paid.receipt ? `Paid. Receipt ${paid.receipt.number}` : 'Booked' };
-    } catch (e) { return { ok: false, text: `Payment not recorded: ${errorText(e)} ${booked(x)}` }; }
-  }
+  // What the rider already bought and can use for this ride is chosen for the desk. Money or "unpaid" is always picked by hand.
+  const usable = (packs.data?.packages ?? []).filter((p) => p.status === 'active' && p.balance >= (type?.packageAdjust ?? 1) && takesRide(p, rideTypeId));
+  const canSell = can('POST /riders/:/packages');
+  const method = canSell ? PAID_NOW[pay]?.method : undefined;
+  const unpaid = !pkg && pay === UNPAID;
+  const held = method || unpaid ? undefined : usable.find((p) => p.id === pay) ?? usable[0];
+  const using = pkg ?? held;
+  const most = using ? ridesCovered(using, type) : Number.POSITIVE_INFINITY;
+  const ready = !!(pkg || method || unpaid || held) && chosen.length > 0 && chosen.length <= most;
+  const toggle = (s: Slot) => setPicked((p) => (p.some((x) => x.id === s.id) ? p.filter((x) => x.id !== s.id) : p.length < most ? [...p, s] : most === 1 ? [s] : p));
+  const total = type ? money(type.finalPriceMinor * chosen.length, currency) : '';
+  const ordered = [...chosen].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
   async function book() {
     setBusy(true);
     setError(null);
-    const list = [...chosen].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    const paying = method ? { payWith: 'single', method, ...(method === 'card_at_desk' && terminalRef.trim() ? { terminalRef: terminalRef.trim() } : {}) }
+      : unpaid ? { payWith: PAY_WITH.OFFICE, payAtSession: true }
+        : { payWith: PAY_WITH.PACKAGE, packageId: pkg?.id ?? held!.id };
     try {
-      const r = await post<Booked>('/slots/bookings', { slotIds: list.map((s) => s.id), riderId: rider!.id, rideTypeId, ...(atDesk ? { payWith: PAY_WITH.OFFICE } : { payWith: PAY_WITH.PACKAGE, packageId: pay }) });
-      const lines: Line[] = [];
-      for (const x of r.results) {
-        const line = x.status === 'failed' ? { ok: false, text: x.message ?? 'Not booked' }
-          : now && x.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? await take(x)
-            : { ok: true, text: booked(x) };
-        lines.push({ slot: list.find((s) => s.id === x.slotId)!, ...line });
-      }
-      setOutcome(lines);
-    } catch (e) { setError(errorText(e)); }
+      const r = await post<Booked>('/slots/bookings', { slotIds: ordered.map((s) => s.id), riderId: rider!.id, rideTypeId, ...paying });
+      setOutcome(r.results.map((x) => ({ slot: ordered.find((s) => s.id === x.slotId)!, ok: x.status !== 'failed',
+        text: x.status === 'failed' ? x.message ?? 'Not booked' : x.receipt ? `Booked and paid. Receipt ${x.receipt}` : unpaid ? 'Booked. Unpaid: collect on arrival' : 'Booked' })));
+    } catch (e) { setError(errorText(e)); setReview(false); }
     setBusy(false);
   }
 
-  const title = `${tr(pkg ? 'Book sessions' : 'Book')}: ${rider.fullName}`;
+  const single = !!(pkg as { singleRide?: boolean } | undefined)?.singleRide;
+  const title = `${tr(pkg ? (single ? 'Book ride' : 'Book sessions') : 'New booking')}: ${rider.fullName}`;
+  const when = (s: Slot) => `${fmtDay(s.startsAt)}, ${fmtTime(s.startsAt)} · ${s.arenaName}`;
   if (outcome) {
     return (
       <Modal title={title} onClose={onDone} wide>
@@ -107,60 +120,117 @@ export function BookSlots({ rider: given, pkg, slot, day, onClose, onDone }: { r
     );
   }
 
-  return (
-    <Modal title={title} onClose={onClose} wide>
-      <div className="form">
-        {pkg && <p className="sub">{pkg.name} · {pkg.balance} {tr('rides left')}{type ? <> · {tr('Chosen')}: <b>{picked.length}</b> {tr('of')} {most}</> : null}</p>}
-        <div className="field">
-          <label htmlFor="bs-ride">{tr('Ride Type')} *</label>
-          <Select id="bs-ride" value={rideTypeId} onChange={(e) => { setType(e.target.value); if (!slot) setPicked([]); }}>
-            <option value="">{tr('Choose…')}</option>
-            {rideOptions.map((t) => <option key={t.id} value={t.id}>{pkg ? `${t.name}${t.packageAdjust > 1 ? ` · ${t.packageAdjust} ${tr('rides each')}` : ''}` : `${t.name} · ${money(t.finalPriceMinor, currency)}`}</option>)}
-          </Select>
-        </div>
-        {!pkg && (
-          <div className="field">
-            <label htmlFor="bs-pay">{tr('Payment')}</label>
-            <Select id="bs-pay" value={pay} onChange={(e) => setPay(e.target.value)}>
-              <option value={PAY_WITH.OFFICE}>{type ? `${tr('Pay at the office')} · ${money(type.finalPriceMinor, currency)}` : tr('Pay at the office')}</option>
-              {can('POST /bookings/:/payment') && Object.entries(PAID_NOW).map(([value, p]) => <option key={value} value={value}>{tr(p.label)}</option>)}
-              {(packs.data?.packages ?? []).filter((p) => p.status === 'active').map((p) => <option key={p.id} value={p.id}>{`${p.name} (${p.balance} ${tr('rides left')})`}</option>)}
-            </Select>
+  if (review && type && ready) {
+    const paidBy = method ? `${tr(PAID_NOW[pay]!.name)} · ${total}` : unpaid ? `${tr('Unpaid, pay on arrival')} · ${total}` : held?.singleRide || single ? tr('Paid single ride') : `${tr('Package')}: ${using!.name}`;
+    return (
+      <Modal title="Confirm booking" onClose={() => setReview(false)}>
+        <div className="form">
+          <dl className="facts">
+            <div><dt>{tr('Rider')}</dt><dd>{rider.fullName}</dd></div>
+            <div><dt>{tr('Ride')}</dt><dd>{type.name}</dd></div>
+            <div><dt>{tr('When')}</dt><dd>{ordered.map((s) => <div key={s.id}>{when(s)}</div>)}</dd></div>
+            <div><dt>{tr('Payment')}</dt><dd>{paidBy}</dd></div>
+          </dl>
+          {method && <p className="note"><b>{tr('Have you received the money?')}</b> {total}</p>}
+          {error && <div className="error" role="alert">{error}</div>}
+          <div className="form-actions">
+            <Btn onClick={() => setReview(false)}>Back</Btn>
+            <Btn kind="primary" disabled={busy} onClick={() => void book()}>{busy ? 'Booking…' : method ? 'Yes, paid. Book' : 'Confirm booking'}</Btn>
           </div>
+        </div>
+      </Modal>
+    );
+  }
+
+  const days = Array.from({ length: DAYS }, (_, i) => addDays(from, i));
+  const open = (slots.data?.slots ?? []).filter(offered);
+  const onDay = (d: string) => open.filter((s) => fmtDay(s.startsAt) === fmtDay(dayStartIso(d)));
+  // The first day with a free time is shown until the desk picks another.
+  const shownDay = chosenDay && days.includes(chosenDay) ? chosenDay : days.find((d) => onDay(d).length) ?? days[0]!;
+  const byArena = [...new Set(onDay(shownDay).map((s) => s.arenaName))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const move = (to: string) => { setFrom(to < todayLocal() ? todayLocal() : to); setDay(null); };
+  const choice = (value: string, text: string, checked: boolean) => (
+    <label key={value} className={`choice${checked ? ' on' : ''}`}><input type="radio" name="bs-pay" checked={checked} onChange={() => setPay(value)} /> {text}</label>
+  );
+
+  const close = changed ? onDone : onClose;
+  const tabbed = !pkg && !slot && can('GET /bookings/register');
+  return (
+    <Modal title={title} onClose={close} wide>
+      <div className="form">
+        <div className="book-rider">
+          <span className="avatar">{rider.fullName.slice(0, 1).toUpperCase()}</span>
+          <div><b>{rider.fullName}</b><span className="sub">{level ? label(level) : tr('Loading…')}</span></div>
+          {!given && <Btn small onClick={() => { setRider(null); setType(''); setPicked(slot ? [slot] : []); setPay(''); setTab('new'); }}>Change rider</Btn>}
+        </div>
+        {noContact && <div className="note warn-note">{tr('This rider is under 18 and has no emergency contact, so booking will be refused.')} <Btn small onClick={() => setFixing(true)}>Add it now</Btn></div>}
+        {fixing && <RiderDialog riderId={rider.id} onClose={() => { setFixing(false); detail.reload(); }} onChanged={detail.reload} />}
+        {tabbed && <Tabs tabs={[{ id: 'new', label: 'New booking' }, { id: 'mine', label: 'Bookings' }]} value={tab} onChange={setTab} />}
+        {tab === 'mine' ? <RiderBookings riderId={rider.id} onChanged={() => { setChanged(true); packs.reload(); }} /> : <>
+        {single && <p className="sub">{tr('Single ride')}. {tr('Choose one slot.')}</p>}
+        {pkg && !single && <p className="sub">{pkg.name} · {pkg.balance} {tr('rides left')}{type ? <> · {tr('Chosen')}: <b>{picked.length}</b> {tr('of')} {most}</> : null}</p>}
+        {slot && !suits(slot) && <p className="note">{tr('This arena is above the rider’s level. Choose another slot.')}</p>}
+
+        <section className="step">
+          <h3><i>1</i>{tr('Choose a ride')}</h3>
+          {rideOptions.length ? <div className="ride-cards">{rideOptions.map((t) => (
+            <button type="button" key={t.id} aria-label={t.name} aria-pressed={t.id === rideTypeId} className={`ride-card${t.id === rideTypeId ? ' on' : ''}`} onClick={() => { setType(t.id); if (!slot) setPicked([]); setPay(''); }}>
+              <b>{t.name}</b><span>{money(t.finalPriceMinor, currency)} · {t.durationMinutes} {tr('min')}</span>
+            </button>
+          ))}</div> : level && types.data ? <p className="note">{tr('No ride here suits this rider’s level.')}</p> : null}
+        </section>
+
+        {slot && <section className="step"><h3><i>2</i>{tr('Time')}</h3><p><b>{when(slot)}</b></p></section>}
+        {!slot && type && (
+          <section className="step">
+            <h3><i>2</i>{tr('Pick a day and time')}</h3>
+            <div className="actions slot-days">
+              <Btn small disabled={from <= todayLocal()} onClick={() => move(addDays(from, -DAYS))}>‹</Btn>
+              <Tabs tabs={days.map((d) => ({ id: d, label: fmtDay(dayStartIso(d)) }))} value={shownDay} onChange={setDay} />
+              <Btn small onClick={() => move(addDays(from, DAYS))}>›</Btn>
+            </div>
+            <Load q={slots}>{() => (byArena.length ? <>{byArena.map((name) => {
+              const here = onDay(shownDay).filter((s) => s.arenaName === name);
+              const levels = arenaOf(here[0]!)?.supportedLevels.map(label).join(', ');
+              return (
+                <div key={name} className="arena-times">
+                  <p><b>{name}</b> <span className="sub">{[levels, here[0]!.coachName].filter(Boolean).join(' · ')}</span></p>
+                  <div className="choices">{here.map((s) => (
+                    <Btn key={s.id} small kind={has(s) ? 'primary' : 'plain'} onClick={() => toggle(s)}>{`${fmtTime(s.startsAt)} · ${s.capacity - s.booked} ${tr('free')}`}</Btn>
+                  ))}</div>
+                </div>
+              );
+            })}</> : <div className="empty">{tr('No free time for this ride on this day.')}</div>)}</Load>
+          </section>
         )}
-        {now?.method === 'card_at_desk' && (
+
+        {type && (pkg ? null : packs.data && (
+          <section className="step">
+            <h3><i>3</i>{tr('Payment')}</h3>
+            <div className="choices pay" role="radiogroup" aria-label={tr('Payment')}>
+              {usable.map((p) => choice(p.id, p.singleRide ? `${tr('Paid single ride')}: ${p.name}` : `${tr('Package')}: ${p.name} (${p.balance} ${tr('left')})`, held?.id === p.id))}
+              {canSell && Object.entries(PAID_NOW).map(([value, p]) => choice(value, `${tr(p.label)} · ${money(type.finalPriceMinor, currency)}`, pay === value))}
+              {choice(UNPAID, `${tr('Unpaid')} · ${money(type.finalPriceMinor, currency)}`, unpaid)}
+            </div>
+          </section>
+        ))}
+        {method === 'card_at_desk' && (
           <div className="field">
             <label htmlFor="bs-ref">{tr('Card terminal reference (optional)')}</label>
             <input id="bs-ref" value={terminalRef} onChange={(e) => setTerminalRef(e.target.value)} />
           </div>
         )}
-        {!slot && rideTypeId && (
-          <>
-            <div className="actions">
-              <Btn small disabled={from <= todayLocal()} onClick={() => setFrom(addDays(from, -DAYS) < todayLocal() ? todayLocal() : addDays(from, -DAYS))}>‹ Earlier</Btn>
-              <span className="sub">{fmtDate(dayStartIso(from))} – {fmtDate(dayStartIso(addDays(from, DAYS - 1)))}</span>
-              <Btn small onClick={() => setFrom(addDays(from, DAYS))}>Later ›</Btn>
-            </div>
-            <Load q={slots}>{(d) => (
-              <Table rowKey={(s) => s.id} rows={d.slots.filter(offered)} empty="No open slot takes this ride in these dates. Add slots first, or look later." onRow={toggle} cols={[
-                { head: '', width: '0.3fr', cell: (s) => <input type="checkbox" onChange={() => toggle(s)} checked={has(s)} disabled={!has(s) && picked.length >= most} aria-label={`${fmtDay(s.startsAt)} ${fmtTime(s.startsAt)}`} /> },
-                { head: 'Date', cell: (s) => fmtDay(s.startsAt) }, { head: 'Time', cell: (s) => `${fmtTime(s.startsAt)}–${fmtTime(s.endsAt)}` },
-                { head: 'Arena', cell: (s) => s.arenaName }, { head: 'Coach', cell: (s) => s.coachName }, { head: 'Places left', cell: (s) => s.capacity - s.booked, width: '0.6fr' },
-              ]} />
-            )}</Load>
-          </>
-        )}
-        <p className="sub">{tr('A suitable horse is set aside for each booking.')}</p>
+
         <div className="sticky-foot">
-          {now && type && chosen.length > 0 && <div className="note">{tr('Take now')}: <b>{money(type.finalPriceMinor * chosen.length, currency)}</b>. {tr('A receipt is issued for each ride.')}</div>}
+          <p className="book-summary">{type && ordered.length ? <><b>{type.name}</b> · {ordered.length === 1 ? when(ordered[0]!) : `${ordered.length} ${tr('times chosen')}`}</> : <span className="sub">{tr(type ? 'Pick a time to continue.' : 'Choose a ride to continue.')}</span>}</p>
           {error && <div className="error" role="alert">{error}</div>}
           <div className="form-actions">
-            <Btn onClick={onClose}>Cancel</Btn>
-            <Btn kind="primary" disabled={busy || !chosen.length || chosen.length > most} onClick={() => void book()}>{busy ? 'Booking…' : chosen.length > 1 ? `Book ${chosen.length} sessions` : 'Book'}</Btn>
+            <Btn onClick={close}>Cancel</Btn>
+            <Btn kind="primary" disabled={!ready || !type} onClick={() => { setError(null); setReview(true); }}>Review</Btn>
           </div>
         </div>
+        </>}
       </div>
     </Modal>
-    );
-  }
-  
+  );
+}

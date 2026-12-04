@@ -12,7 +12,7 @@ test.beforeAll(async () => {
 
 const bookingRow = (page) => page.getByRole('row').filter({ hasText: data.riderName });
 
-test('book a ride for a child, to be paid at the office', async ({ page }) => {
+test('book a ride for a child, paid at the desk', async ({ page }) => {
   await signIn(page, STAFF.reception);
   await menu(page, 'Riders').click();
   await page.getByRole('button', { name: data.riderName }).click();
@@ -20,45 +20,27 @@ test('book a ride for a child, to be paid at the office', async ({ page }) => {
   await page.getByRole('button', { name: 'Book sessions' }).click();
 
   const dialog = page.getByRole('dialog').last();
-  await expect(dialog.getByRole('button', { name: 'Book', exact: true })).toBeDisabled();
-  await dialog.getByRole('combobox', { name: 'Ride Type *' }).click();
-  await page.getByRole('option', { name: `${data.rideName} · AED 100.00` }).click();
-  await dialog.getByRole('row').filter({ hasText: data.arenaName }).first().getByRole('checkbox').check();
-  await dialog.getByRole('button', { name: 'Book', exact: true }).click();
+  // The only ride at this child's level may already be chosen.
+  await dialog.getByRole('button', { name: data.rideName, exact: true }).click();
+  await dialog.locator('.arena-times').filter({ hasText: data.arenaName }).getByRole('button').first().click();
+  // Nothing bought yet, so it cannot go on until a payment is chosen.
+  await expect(dialog.getByRole('button', { name: 'Review' })).toBeDisabled();
+  await dialog.getByRole('radio', { name: 'Cash · AED 100.00' }).check();
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog).toContainText('Have you received the money?');
+  await dialog.getByRole('button', { name: 'Yes, paid. Book' }).click();
 
-  await expect(dialog).toContainText('Take the payment now to keep it.');
+  await expect(dialog).toContainText('Booked and paid. Receipt');
 });
 
-test('take the payment and issue a receipt', async ({ page }) => {
-  await signIn(page, STAFF.reception);
-  await menu(page, 'Payments').click();
-  await page.getByRole('tab', { name: 'Outstanding payments' }).click();
-  await expect(page.getByRole('main')).toContainText('Still to collect: AED 100.00');
-  await bookingRow(page).getByRole('button', { name: 'Take payment' }).click();
-  await page.getByRole('button', { name: 'Record payment' }).click();
-
-  const receipt = page.getByRole('dialog', { name: 'Receipt' });
-  await expect(receipt).toContainText(data.riderName);
-  await expect(receipt).toContainText('AED 100.00 (including VAT AED 4.76)');
-  await expect(page.getByRole('main')).toContainText('Nothing is waiting to be paid.');
-
-  await receipt.getByRole('button', { name: 'Close' }).click();
-  await menu(page, 'Bookings').click();
-  await expect(bookingRow(page)).toContainText('Confirmed');
-});
-
-test('cancel the booking and refund the money', async ({ page }) => {
+test('cancel the booking', async ({ page }) => {
   await signIn(page, STAFF.reception);
   await menu(page, 'Bookings').click();
+  await expect(bookingRow(page)).toContainText('RR-');
   await bookingRow(page).getByRole('button').first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-
-  const cancel = page.getByRole('dialog').last();
-  await cancel.getByRole('combobox', { name: /Money already paid/ }).click();
-  await page.getByRole('option', { name: 'Refund it' }).click();
-  await cancel.getByRole('button', { name: 'Cancel booking' }).click();
-
-  await expect(page.getByRole('status').filter({ hasText: 'refund of AED 100.00 recorded' })).toBeVisible();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Booking cancelled' })).toBeVisible();
 
   // The booking's window stays open and has a table of its own, so close it before looking at the list.
   const booking = page.getByRole('dialog');

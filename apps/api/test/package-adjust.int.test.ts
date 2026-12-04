@@ -29,7 +29,7 @@ const rideOf = async (rideTypeId: string, cost: number) => {
 };
 const book = (occurrenceId: string, riderId: string, packageId: string) => post('/bookings', R.token, { occurrenceId, riderId, payWith: 'package', packageId });
 const setDefault = (packageId: string, rideTypeId: string) =>
-  ctx.admin.query(`UPDATE package_types SET default_ride_type_id = $2 WHERE id = (SELECT package_type_id FROM rider_packages WHERE id = $1)`, [packageId, rideTypeId]);
+  ctx.admin.query(`UPDATE package_types SET covers_ride_type_ids = ARRAY[$2::uuid] WHERE id = (SELECT package_type_id FROM rider_packages WHERE id = $1)`, [packageId, rideTypeId]);
 
 describe('Package Adjust', () => {
   test('a ride takes its Package Adjust, and cancelling gives the same back', async () => {
@@ -63,16 +63,28 @@ describe('Package Adjust', () => {
     assert.deepEqual(codes(await book(await rideOf(jumping, 1), riderId, normalPack)), ['PACKAGE_RIDE_TYPE_MISMATCH']);
     assert.deepEqual(codes(await book(await rideOf(normal, 1), riderId, jumpPack)), ['PACKAGE_RIDE_TYPE_MISMATCH']);
     assert.equal((await book(await rideOf(jumping, 1), riderId, jumpPack)).status, 201);
-    // A normal package is not tied to its default ride type.
-    assert.equal((await book(await rideOf(await rideType(), 1), riderId, normalPack)).status, 201);
   });
 
-  test('a package type can have a default ride type and no expiry', async () => {
+  test('a package pays only for the rides it lists, and one that lists none pays for any normal ride', async () => {
+    const riderId = await readyRider();
+    const own = await rideType();
+    const other = await rideType();
+    const pack = await makePackage(riderId, { balance: 5 });
+    await setDefault(pack, own);
+    assert.deepEqual(codes(await book(await rideOf(other, 1), riderId, pack)), ['PACKAGE_RIDE_TYPE_MISMATCH']);
+    assert.equal(await balanceOf(pack), 5);
+    assert.equal((await book(await rideOf(own, 1), riderId, pack)).status, 201);
+
+    const any = await makePackage(riderId, { balance: 5 });
+    assert.equal((await book(await rideOf(other, 1), riderId, any)).status, 201);
+  });
+
+  test('a package type can list ride types and have no expiry', async () => {
     const rideTypeId = await rideType();
-    const made = await post('/package-types', M.token, { name: `Forever ${Date.now()}`, classes: 5, priceMinor: 50000, validDays: null, defaultRideTypeId: rideTypeId });
+    const made = await post('/package-types', M.token, { name: `Forever ${Date.now()}`, classes: 5, priceMinor: 50000, validDays: null, coversRideTypeIds: [rideTypeId] });
     assert.equal(made.status, 201, made.text);
     const listed = (await api('GET', '/package-types', { token: M.token })).body.packageTypes.find((t: Json) => t.id === made.body.id);
-    assert.deepEqual([listed.validDays, listed.defaultRideTypeId], [null, rideTypeId]);
+    assert.deepEqual([listed.validDays, listed.coversRideTypeIds], [null, [rideTypeId]]);
 
     const riderId = await readyRider();
     const sold = await post(`/riders/${riderId}/packages`, R.token, { packageTypeId: made.body.id, method: 'cash' });

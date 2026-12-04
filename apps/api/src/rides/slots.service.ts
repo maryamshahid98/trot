@@ -23,6 +23,8 @@ import { queueForRider } from '../notifications/outbox.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 import { RidesService } from './rides.service.ts';
 
+import { PackagesService } from '../payments/packages.service.ts';
+import { OFFICE_METHODS } from '../config/constants.ts';
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must look like 2026-12-31');
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time such as 08:00');
 const places = z.number().int().min(1).max(100);
@@ -45,9 +47,12 @@ const Open = z.object({
   coachIds: z.array(uuid).max(LIMITS.arenaCoachesMax).optional(),
 });
 const List = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime });
-const Book = z.object({ riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional() })
-  .refine((v) => v.payWith !== 'package' || !!v.packageId, { message: 'choose the package', path: ['packageId'] });
-const BookMany = z.object({ slotIds: z.array(uuid).min(1).max(60).refine((a) => new Set(a).size === a.length, 'must not repeat a slot'), riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional() });
+/** 'single' is a ride paid for now at the desk: it is sold to the rider and booked in one step. */
+const paying = { riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office', 'single']), packageId: uuid.optional(), method: z.enum(OFFICE_METHODS).optional(), payAtSession: z.boolean().optional(), terminalRef: z.string().trim().max(80).optional() };
+const complete = (v: { payWith: string; packageId?: string; method?: string }) => (v.payWith !== 'package' || !!v.packageId) && (v.payWith !== 'single' || !!v.method);
+const INCOMPLETE = { message: 'choose the package, or how the ride is paid', path: ['payWith'] };
+const Book = z.object(paying).refine(complete, INCOMPLETE);
+const BookMany = z.object({ slotIds: z.array(uuid).min(1).max(60).refine((a) => new Set(a).size === a.length, 'must not repeat a slot'), ...paying }).refine(complete, INCOMPLETE);
 const Id = z.object({ id: uuid });
 const Change = z.object({ startsAt: isoTime.optional(), arenaId: uuid.optional(), coachId: uuid.optional(), capacity: places.optional() });
 const Cancel = z.object({ cause: z.enum(CLASS_CANCEL_CAUSES).default(CANCEL_CAUSE.CLUB), reason: z.string().trim().min(1, 'a reason is required').max(LIMITS.reasonMax) });
@@ -102,6 +107,7 @@ export class SlotsService {
     @Inject(ChangesService) private readonly changes: ChangesService,
     @Inject(AttendanceService) private readonly attendance: AttendanceService,
     @Inject(AssignmentsService) private readonly horses: AssignmentsService,
+    @Inject(PackagesService) private readonly packages: PackagesService,
   ) {}
 
   /** Opens slots for a range of dates: in an arena, one after the other inside its opening hours; outdoors, between the two times given. */
@@ -435,8 +441,17 @@ export class SlotsService {
     const scoped = { branchIds: user.branchIds, role: user.role };
     const ride = await this.db.scoped(scoped, (c) => this.prepare(c, id, b));
     try {
-      const made = await this.bookings.create({ occurrenceId: ride.id, riderId: b.riderId, payWith: b.payWith, ...(b.packageId ? { packageId: b.packageId } : {}) }, user, seriesId);
-      return { ...made, occurrenceId: ride.id };
+      let receipt: string | null = null;
+      const single = b.payWith === 'single';
+      // The package id of a single ride is only known once it is sold, inside the booking's transaction.
+      const packageId = single ? randomUUID() : b.packageId;
+      const buy = single ? async (c: Tx) => {
+        const sale = await this.packages.sellIn(c, b.riderId, { rideTypeId: b.rideTypeId, method: b.method!, terminalRef: b.terminalRef }, user);
+        receipt = sale.receipt?.number ?? null;
+        return sale.id;
+      } : undefined;
+      const made = await this.bookings.create({ occurrenceId: ride.id, riderId: b.riderId, payWith: single ? 'package' : b.payWith, ...(packageId ? { packageId } : {}), ...(b.payAtSession && b.payWith === 'office' ? { payAtSession: true } : {}) }, user, seriesId, buy);
+      return { ...made, occurrenceId: ride.id, receipt: receipt as string | null };
     } catch (e: unknown) {
       // A ride made for this booking alone is taken away again, so no empty ride is left on the calendar.
       if (ride.made) {
@@ -456,13 +471,13 @@ export class SlotsService {
     const { slotIds, ...b } = parse(BookMany, body);
     const seriesId = slotIds.length > 1 ? randomUUID() : undefined;
     // holdExpiresAt: how long an unpaid place is kept, so the desk can say so.
-    const results: { slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number }[] = [];
+    const results: { slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number; receipt?: string | null }[] = [];
     for (const slotId of slotIds) {
       try {
         const made = await this.book(slotId, b, user, seriesId);
         // The booking and its price, so the desk can record the money for it at once.
         const priceMinor = (await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => (await c.query(`SELECT price_minor AS p FROM occurrences WHERE id = $1`, [made.occurrenceId])).rows[0]?.p)) as number;
-        results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor });
+        results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor, receipt: made.receipt });
       } catch (e: unknown) {
         if (!(e instanceof HttpException)) throw e;
         const r = e.getResponse() as { message?: string; problems?: { message?: string }[] } | string;

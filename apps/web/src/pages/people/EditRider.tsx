@@ -49,11 +49,11 @@ export function EditRider({ rider, onClose, onDone, onEditParent }: { rider: Rid
   const initial: Values = {
     fullName: rider.fullName, dateOfBirth: rider.dateOfBirth, weightKg: rider.weightKg ? String(rider.weightKg) : '',
     phone: rider.phone ?? '', email: rider.loginEmail ?? rider.email ?? '', allowLogin: rider.accountId && rider.loginAllowed ? 'yes' : 'no',
-    ecName: rider.emergencyContact?.name ?? '', ecPhone: rider.emergencyContact?.phone ?? '', medicalNotes: rider.medicalNotes ?? '', allergies: rider.allergies ?? '',
+    // A child with none yet starts with the parent's, in view, to keep or change before saving.
+    ecName: rider.emergencyContact?.name ?? parent?.fullName ?? '', ecPhone: rider.emergencyContact?.phone ?? parent?.phone ?? '', medicalNotes: rider.medicalNotes ?? '', allergies: rider.allergies ?? '',
     heightCm: rider.heightCm ? String(rider.heightCm) : '', ridingExperience: rider.ridingExperience ?? '', preferences: rider.preferences ?? '', restrictions: rider.restrictions ?? '',
   };
   const details: FieldDef[] = [
-    { name: 'ecName', label: 'Emergency contact name', type: 'text' }, { name: 'ecPhone', label: 'Emergency contact phone', type: 'tel' },
     { name: 'medicalNotes', label: 'Medical notes', type: 'textarea' }, { name: 'allergies', label: 'Allergies', type: 'textarea' },
     { name: 'heightCm', label: 'Height (cm)', type: 'number', min: 50 }, { name: 'ridingExperience', label: 'Riding experience', type: 'textarea' },
     { name: 'preferences', label: 'Preferences', type: 'textarea' }, { name: 'restrictions', label: 'Restrictions', type: 'textarea' },
@@ -63,11 +63,13 @@ export function EditRider({ rider, onClose, onDone, onEditParent }: { rider: Rid
     { name: 'dateOfBirth', label: 'Date of birth', type: 'date', required: true },
     { name: 'weightKg', label: 'Weight (kg)', type: 'number', min: 10, hint: 'Needed to choose a suitable horse.' },
     ...(account ? loginFields : []),
+    { name: 'ecName', label: 'Emergency contact name', type: 'text', hint: adult ? undefined : 'Needed before a child can be booked.' }, { name: 'ecPhone', label: 'Emergency contact phone', type: 'tel' },
     { name: 'more', label: 'More details', type: 'checkbox' },
     ...details.map((f) => ({ ...f, showIf: more })),
   ];
   return (
-    <FormDialog title="Edit rider" onClose={onClose} onDone={onDone} initial={initial} fields={fields}
+    // Drawn again once the parent is read, so their details can fill the empty emergency contact.
+    <FormDialog key={parent?.accountId ?? 'own'} title="Edit rider" onClose={onClose} onDone={onDone} initial={initial} fields={fields}
       intro={!adult && parent ? (
         <div className="note parent-line">
           <span><span className="sub">{tr('Parent')}</span><br /><b>{parent.fullName}</b> · {[parent.phone, parent.email].filter(Boolean).join(' · ')}</span>

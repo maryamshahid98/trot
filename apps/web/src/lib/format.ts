@@ -85,3 +85,6 @@ export function weekStart(day: string): string {
   const wd = (d.getUTCDay() + 6) % 7;
   return addDays(day, -wd);
 }
+
+/** What paid for a booking, by number: RP- is a package, RR- a single ride, whether sold ahead or paid at the office. */
+export const bookedWith = (b: { packageNumber: string | null; payWith: string }): string => b.packageNumber ?? label(b.payWith);
