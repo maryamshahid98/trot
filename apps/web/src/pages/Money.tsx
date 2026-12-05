@@ -3,7 +3,8 @@ import { tr } from '../i18n';
 import { useLevelLine } from '../lib/levelLimits';
 import type { FieldDef, Slot } from '../ui/FormDialog';
 import { useState } from 'react';
-import { api, post } from '../api/client';
+import { api, ApiError, post } from '../api/client';
+import type { Problem } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { ADJUSTMENT_KINDS, LEVELS, MANAGER_ROLES, SHOW } from '../constants';
 import type { Role } from '../constants';
@@ -66,22 +67,28 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
       minAgeYears: null, maxRiderWeightKg: null, activeFrom: null, activeTo: null,
     };
   };
-  /** What would stop the slots being made, said before anything is saved. */
-  const slotProblem = (v: Values) => {
-    if (!timed(v)) return null;
-    const hours = v.hours as Slot[];
+  /**
+   * An outdoor ride on sale has to be bookable: places, a time slot, an open day and a coach. An inactive one may be saved unfinished,
+   * but whatever times it has must still work. Everything missing is said at once, each under its own box.
+   */
+  const slotProblems = (v: Values, onSale: boolean): Problem[] => {
+    if (!can('POST /ride-types/:/slot-schedule') || v.place === 'indoor' || (!onSale && !timed(v))) return [];
+    const hours = (v.hours as Slot[] | undefined) ?? [];
     const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-    if (!numberOrNull(v.outdoorCapacity)) return 'Give the capacity: the calendar needs to know how many riders fit.';
-    if (hours.some((h) => !h.from || !h.to || h.from >= h.to)) return 'Each time slot must end after it starts.';
-    if (!hours.some((h) => mins(h.to) - mins(h.from) >= Number(v.durationMinutes))) return 'The ride is longer than the time slots.';
-    if (!(v.weekdays as string[]).length) return 'Choose at least one open day.';
-    if (!(v.coachIds as string[]).length) return 'Choose a coach: every ride needs one.';
-    return null;
+    const found: Problem[] = [];
+    const say = (field: string, message: string) => found.push({ field, message });
+    if (!numberOrNull(v.outdoorCapacity)) say('outdoorCapacity', 'Give the capacity: how many riders fit.');
+    if (!hours.length) say('hours', 'Add at least one time slot.');
+    else if (hours.some((h) => !h.from || !h.to || h.from >= h.to)) say('hours', 'Each time slot must end after it starts.');
+    else if (!hours.some((h) => mins(h.to) - mins(h.from) >= Number(v.durationMinutes))) say('hours', 'The ride is longer than the time slots.');
+    if (!(v.weekdays as string[]).length) say('weekdays', 'Choose at least one open day.');
+    if (!(v.coachIds as string[]).length) say('coachIds', 'Choose a coach: every ride needs one.');
+    return found;
   };
   /** Saves the ride, then its time slots if it has (or had) any. */
-  const saveRide = async (v: Values, save: () => Promise<{ id: string }>, had: boolean, saved: string) => {
-    const problem = slotProblem(v);
-    if (problem) throw new Error(problem);
+  const saveRide = async (v: Values, save: () => Promise<{ id: string }>, had: boolean, saved: string, onSale: boolean) => {
+    const problems = slotProblems(v, onSale);
+    if (problems.length) throw new ApiError(400, 'The request is not valid.', problems);
     const { id } = await save();
     if (!can('POST /ride-types/:/slot-schedule') || v.place === 'indoor' || (!timed(v) && !had)) { toast(tr(saved)); return; }
     try {
@@ -112,11 +119,11 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
     { name: 'place', label: 'Location', type: 'radio', options: [{ value: 'indoor', label: 'Arena' }, { value: 'outdoor', label: 'Outdoor' }] },
     { name: 'arenaIds', label: 'Arena ID(s)', type: 'multiselect', options: arenas.options, blank: 'Any arena', showIf: inArena },
     { name: 'location', label: 'Place name (optional)', type: 'text', showIf: outdoors, hint: 'If given, this ride is booked only into slots at that place.' },
-    { name: 'outdoorCapacity', label: 'Capacity (riders)', type: 'number', min: 1, showIf: outdoors, hint: 'Needed with time slots.' },
+    { name: 'outdoorCapacity', label: 'Capacity (riders)', type: 'number', min: 1, showIf: outdoors, required: can('POST /ride-types/:/slot-schedule') },
     ...(can('POST /ride-types/:/slot-schedule') ? [
-      { name: 'hours', label: 'Time slots', type: 'slots', showIf: outdoors, none: 'No time slots: this ride cannot be booked.', first: 'Add time slot', hint: 'The booking calendar offers times as long as the ride within these. Rides with the same place name share them.' },
-      { name: 'weekdays', label: 'Open days', type: 'checks', options: WEEKDAYS.map((d, i) => ({ value: String(i), label: d })), showIf: timed },
-      { name: 'coachIds', label: 'Coach', type: 'multiselect', options: coaches.nameOptions, blank: 'Choose…', showIf: timed, hint: 'Several coaches take turns.' },
+      { name: 'hours', label: 'Time slots', type: 'slots', required: true, showIf: outdoors, none: 'No time slots: this ride cannot be booked.', first: 'Add time slot', hint: 'The booking calendar offers times as long as the ride within these. Rides with the same place name share them.' },
+      { name: 'weekdays', label: 'Open days', type: 'checks', options: WEEKDAYS.map((d, i) => ({ value: String(i), label: d })), required: true, showIf: outdoors },
+      { name: 'coachIds', label: 'Coach', type: 'multiselect', options: coaches.nameOptions, blank: 'Choose…', required: true, showIf: outdoors, hint: 'Several coaches take turns.' },
     ] satisfies FieldDef[] : []),
     ...(SHOW.rideLevels ? [
       { name: 'anyArena', label: 'Takes the level of the arena it is booked in', type: 'checkbox', showIf: inArena },
@@ -173,8 +180,8 @@ export function Money({ scope = 'finance' }: { scope?: 'finance' | 'offers' }) {
 
       {f === 'newPkg' && <FormDialog done="Package added" title="New package" onClose={() => setF(null)} onDone={reload} initial={{ levels: [] }} fields={[...pkgFields]} onSubmit={(v) => post('/package-types', { branchId, name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), ...pkgLimits(v) })} />}
       {typeof f === 'object' && f && 'editPkg' in f && <FormDialog done="Package updated" title={`Edit ${f.editPkg.name}`} onClose={() => setF(null)} onDone={reload} initial={{ ...asValues(f.editPkg, ['levels']), name: f.editPkg.name, classes: String(f.editPkg.classes), price: fromMinor(f.editPkg.priceMinor), discount: fromMinor(f.editPkg.discountMinor), validDays: f.editPkg.validDays ? String(f.editPkg.validDays) : '', defaultRideTypeId: f.editPkg.defaultRideTypeId ?? '', active: f.editPkg.active }} fields={[...pkgFields, { name: 'active', label: 'Status: active', type: 'checkbox' } as const]} onSubmit={(v) => api('PATCH', `/package-types/${f.editPkg.id}`, { name: v.name, classes: Number(v.classes), priceMinor: toMinor(String(v.price)), active: v.active === true, ...pkgLimits(v) })} />}
-      {f === 'newRide' && <FormDialog title="New ride type" onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ minLevel: LEVELS[0], place: 'indoor', anyArena: true, arenaIds: [], ...slotValues(null) }} fields={[...rideFields, ...rideExtra]} onSubmit={(v) => saveRide(v, () => post<{ id: string }>('/ride-types', { branchId, ...given(rideBody(v)) }), false, 'Ride type added')} />}
-      {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ ...asValues(f.editRide, ['bookUntilHours', 'cancelHours']), ...slotValues(f.editRide.slotPlan), place: f.editRide.inArena ? 'indoor' : 'outdoor', arenaIds: f.editRide.arenaIds, location: f.editRide.location ?? '', outdoorCapacity: f.editRide.outdoorCapacity ? String(f.editRide.outdoorCapacity) : '', name: f.editRide.name, anyArena: f.editRide.anyArena, trial: f.editRide.trial, price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), discountPercent: f.editRide.discountPercent ? String(f.editRide.discountPercent) : '', packageAdjust: String(f.editRide.packageAdjust), ownPackageOnly: f.editRide.ownPackageOnly, minLevel: f.editRide.minLevel, active: f.editRide.active, more: f.editRide.bookUntilHours !== null || f.editRide.cancelHours !== null }} fields={[...rideFields, { name: 'active', label: 'Status: active', type: 'checkbox' }, ...rideExtra]} onSubmit={(v) => saveRide(v, () => api('PATCH', `/ride-types/${f.editRide.id}`, { ...rideBody(v), active: v.active === true }) as Promise<{ id: string }>, !!f.editRide.slotPlan, 'Ride type updated')} />}
+      {f === 'newRide' && <FormDialog title="New ride type" onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ minLevel: LEVELS[0], place: 'indoor', anyArena: true, arenaIds: [], ...slotValues(null) }} fields={[...rideFields, ...rideExtra]} onSubmit={(v) => saveRide(v, () => post<{ id: string }>('/ride-types', { branchId, ...given(rideBody(v)) }), false, 'Ride type added', true)} />}
+      {typeof f === 'object' && f && 'editRide' in f && <FormDialog title={`Edit ${f.editRide.name}`} onClose={() => setF(null)} onDone={reload} onValues={watch} initial={{ ...asValues(f.editRide, ['bookUntilHours', 'cancelHours']), ...slotValues(f.editRide.slotPlan), place: f.editRide.inArena ? 'indoor' : 'outdoor', arenaIds: f.editRide.arenaIds, location: f.editRide.location ?? '', outdoorCapacity: f.editRide.outdoorCapacity ? String(f.editRide.outdoorCapacity) : '', name: f.editRide.name, anyArena: f.editRide.anyArena, trial: f.editRide.trial, price: fromMinor(f.editRide.priceMinor), durationMinutes: String(f.editRide.durationMinutes), discountPercent: f.editRide.discountPercent ? String(f.editRide.discountPercent) : '', packageAdjust: String(f.editRide.packageAdjust), ownPackageOnly: f.editRide.ownPackageOnly, minLevel: f.editRide.minLevel, active: f.editRide.active, more: f.editRide.bookUntilHours !== null || f.editRide.cancelHours !== null }} fields={[...rideFields, { name: 'active', label: 'Status: active', type: 'checkbox' }, ...rideExtra]} onSubmit={(v) => saveRide(v, () => api('PATCH', `/ride-types/${f.editRide.id}`, { ...rideBody(v), active: v.active === true }) as Promise<{ id: string }>, !!f.editRide.slotPlan, 'Ride type updated', v.active === true)} />}
       {typeof f === 'object' && f && 'receipt' in f && <ReceiptDialog r={f.receipt} manager={manager || approves} onClose={() => setF(null)} />}
       {typeof f === 'object' && f && 'paid' in f && <PaidReceipt id={f.paid} onClose={() => setF(null)} />}
     </>
