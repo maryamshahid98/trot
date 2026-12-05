@@ -17,7 +17,7 @@ type FieldShape =
   | { name: string; label: string; type: 'radio'; options: { value: string; label: string }[]; hint?: string }
   | { name: string; label: string; type: 'select'; options: { value: string; label: string }[]; required?: boolean; hint?: string; blank?: string }
   | { name: string; label: string; type: 'checks'; options: { value: string; label: string }[]; hint?: string; required?: boolean }
-  | { name: string; label: string; type: 'slots'; hint?: string; none?: string; first?: string }
+  | { name: string; label: string; type: 'slots'; required?: boolean; hint?: string; none?: string; first?: string }
   | { name: string; label: string; type: 'multiselect'; options: { value: string; label: string }[]; required?: boolean; hint?: string; blank?: string };
 
 /** A part of the day, as 24-hour clock times: { from: '08:00', to: '11:00' }. */
