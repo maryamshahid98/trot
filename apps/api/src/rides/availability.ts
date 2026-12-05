@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { checkHorse, MS } from '@trot/domain';
+import { checkHorse, LEVEL_ORDER, MS } from '@trot/domain';
 import type { Horse, Level, Occurrence } from '@trot/domain';
 import { loadPolicy } from '../common/policy.ts';
 import { dayKeyFor } from '../common/sql.ts';
@@ -46,6 +46,31 @@ const ageOn = (dob: string, at: number) => {
   return on.getUTCFullYear() - born.getUTCFullYear() - (before ? 1 : 0);
 };
 
+/** An arena for harder levels only is not for this rider. One with no levels set takes anybody. */
+const arenaTakes = (levels: Level[] | null, rider: Level) => !levels?.length || levels.some((l) => LEVEL_ORDER[l] <= LEVEL_ORDER[rider]);
+
+const said = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0] ?? '');
+const titled = (level: Level) => level.charAt(0).toUpperCase() + level.slice(1);
+
+/**
+ * Why a rider is offered no time at all for an arena ride, when it is their level: none of the arenas it is held in takes them.
+ * Null when level is not the reason (then it is opening times, coach or horses).
+ */
+export async function whyNoArena(c: Tx, q: { branchId: string; rideTypeId: string; riderId: string }, family: boolean): Promise<string | null> {
+  const rider = (await c.query(`SELECT full_name AS name, level FROM riders WHERE id = $1 AND branch_id = $2`, [q.riderId, q.branchId])).rows[0] as { name: string; level: Level } | undefined;
+  const places = (await c.query(
+    `SELECT t.name AS ride, a.name, a.supported_levels::text[] AS levels
+       FROM ride_types t JOIN arenas a ON a.branch_id = t.branch_id AND a.active AND a.removed_at IS NULL AND NOT a.off_site
+      WHERE t.id = $2 AND t.branch_id = $1 AND t.active AND t.in_arena
+        AND (NOT EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id) OR EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id AND x.arena_id = a.id))
+      ORDER BY a.name`, [q.branchId, q.rideTypeId],
+  )).rows as { ride: string; name: string; levels: Level[] | null }[];
+  if (!rider || !places.length || places.some((p) => arenaTakes(p.levels, rider.level))) return null;
+  const levels = [...new Set(places.flatMap((p) => p.levels ?? []))].sort((a, b) => LEVEL_ORDER[a] - LEVEL_ORDER[b]);
+  const why = `${places[0]!.ride} is held in ${said(places.map((p) => p.name))}, which ${places.length > 1 ? 'are' : 'is'} for ${said(levels.map(titled))} riders. ${rider.name} is ${titled(rider.level)}.`;
+  return `${why} ${family ? 'Please choose another ride or ask the club.' : `Choose another ride, or add ${titled(rider.level)} to the arena's levels.`}`;
+}
+
 /** The free times for one ride type from day `from` to day `to` (branch dates), for a particular rider when one is named. */
 export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string; riderId?: string; from: string; to: string; ignoreRiderClash?: boolean }): Promise<FreeTime[]> {
   const t = (await c.query(
@@ -61,7 +86,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
             ARRAY(SELECT x.coach_id::text FROM arena_coaches x JOIN accounts k ON k.id = x.coach_id AND k.status = 'active' WHERE x.arena_id = a.id ORDER BY x.coach_id) AS coaches
        FROM arenas a JOIN ride_types t ON t.id = $2 AND t.branch_id = a.branch_id
       WHERE a.branch_id = $1 AND a.active AND a.removed_at IS NULL AND t.in_arena = NOT a.off_site
-        AND (NOT t.in_arena OR t.any_arena OR NOT EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id) OR EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id AND x.arena_id = a.id))
+        AND (NOT t.in_arena OR NOT EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id) OR EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id AND x.arena_id = a.id))
         AND (NOT t.in_arena OR t.any_arena OR t.min_level = ANY (a.supported_levels))
         AND (t.in_arena OR lower(btrim(t.location)) = lower(a.name))
       ORDER BY a.name`, [q.branchId, q.rideTypeId],
@@ -122,7 +147,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
 
   const horses = (await c.query(
     `SELECT h.id, h.status, h.suitable_levels::text[] AS "suitableLevels", h.levels::text[] AS levels, ARRAY(SELECT r.ride_type_id::text FROM horse_ride_types r WHERE r.horse_id = h.id) AS "rideTypeIds",
-            h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.formats::text[] AS formats, h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek"
+            h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.formats::text[] AS formats, h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek", h.min_rest_minutes AS "minRestMinutes"
        FROM horses h WHERE h.branch_id = $1 AND h.status = $2`, [q.branchId, HORSE_STATUS.AVAILABLE],
   )).rows.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null)) as unknown as Horse);
   const work = new Map<string, { horseId: string; occurrenceId: string; startsAt: number; endsAt: number }[]>();
@@ -150,6 +175,8 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
   const out: FreeTime[] = [];
   for (const [i, w] of wanted.entries()) {
     const place = places.find((p) => p.id === w.place)!;
+    // A rider is offered an arena of their own level or a lower one. An arena for harder levels only is left out.
+    if (rider && !arenaTakes(place.levels, rider.level)) continue;
     const at = span(w);
     if (closures.some((k) => k.arenaId === place.id && overlaps(span(k), at))) continue;
     // A class or ride put on the calendar by hand has the place to itself.

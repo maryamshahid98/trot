@@ -53,9 +53,10 @@ export function checkHorse(i: HorseCheckInput): { allowed: boolean; reasons: Rea
   const others = i.assignments.filter((a) => a.occurrenceId !== occ.id);
   if (others.some((a) => a.startsAt < occ.endsAt && occ.startsAt < a.endsAt)) add("HORSE_OVERLAP", "The horse is already working at this time.");
 
-  const gap = policy.horseMinRestBetweenMinutes * MS.minute;
+  const rest = horse.minRestMinutes ?? policy.horseMinRestBetweenMinutes;
+  const gap = rest * MS.minute;
   const tooClose = others.some((a) => !(a.startsAt < occ.endsAt && occ.startsAt < a.endsAt) && (a.endsAt <= occ.startsAt ? occ.startsAt - a.endsAt < gap : a.startsAt - occ.endsAt < gap));
-  if (tooClose) add("HORSE_REST_GAP", `The horse needs ${policy.horseMinRestBetweenMinutes} minutes of rest between sessions.`);
+  if (tooClose) add("HORSE_REST_GAP", `The horse needs ${rest} minutes of rest between sessions.`);
 
   const day = others.filter((a) => dayKeyOf(a.startsAt) === dayKeyOf(occ.startsAt)).length;
   const perDay = horse.maxSessionsPerDay ?? policy.horseMaxSessionsPerDay;

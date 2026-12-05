@@ -290,7 +290,7 @@ function CancelBooking({ b, onClose, onDone }: { b: RosterBooking; onClose: () =
             {CANCEL_CAUSES.map((c) => <option key={c} value={c}>{c === 'customer' ? 'The rider or family' : c === 'club' ? 'The club' : 'Weather'}</option>)}
           </Select>
         </div>
-        {b.seriesId && <ScopeChoice value={scope} onChange={setScope} />}
+        {b.seriesId && <ScopeChoice seriesId={b.seriesId} value={scope} onChange={setScope} />}
         <Load q={preview}>{(x) => (
           <div className="note" role="status">
             <b>{x.reason}</b><br />

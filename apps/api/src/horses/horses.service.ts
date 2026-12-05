@@ -18,16 +18,16 @@ const finalHorse = (status: string, verb: 'edited' | 'changed') =>
   status === HORSE_STATUS.DECEASED ? problem(`A horse that has died cannot be ${verb}.`, HORSE_PROBLEM.HORSE_DECEASED) : problem(`A retired horse cannot be ${verb}.`, HORSE_PROBLEM.HORSE_RETIRED);
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 /** Request field -> column for the profile details. Only these names ever reach the SQL. */
-const PROFILE: Record<string, string> = { owner: 'owner', stable: 'stable', stall: 'stall', maxRiderWeightKg: 'max_rider_weight_kg', minRiderAge: 'min_rider_age', maxSessionsPerDay: 'max_sessions_per_day', maxSessionsPerWeek: 'max_sessions_per_week', formats: 'formats' };
+const PROFILE: Record<string, string> = { owner: 'owner', stable: 'stable', stall: 'stall', maxRiderWeightKg: 'max_rider_weight_kg', minRiderAge: 'min_rider_age', maxSessionsPerDay: 'max_sessions_per_day', maxSessionsPerWeek: 'max_sessions_per_week', minRestMinutes: 'min_rest_minutes', formats: 'formats' };
 const HORSE_COLS = `h.id, h.name, h.status, h.suitable_levels::text[] AS "suitableLevels", h.notes, h.owner, h.stable, h.stall,
-  h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek", h.formats::text[] AS formats,
+  h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek", h.min_rest_minutes AS "minRestMinutes", h.formats::text[] AS formats,
   (SELECT to_char(min(due_on), 'YYYY-MM-DD') FROM (SELECT DISTINCT ON (kind) kind, due_on FROM horse_care_events e WHERE e.horse_id = h.id ORDER BY kind, happened_on DESC, recorded_at DESC) x) AS "nextCareDue",
   h.levels::text[] AS levels, h.own_limits AS "ownLimits",
   (SELECT coalesce(json_agg(json_build_object('id', t.id, 'name', t.name) ORDER BY lower(t.name)), '[]'::json) FROM horse_ride_types hr JOIN ride_types t ON t.id = hr.ride_type_id WHERE hr.horse_id = h.id) AS "rideTypes"`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** The limits a single horse may have different from its level's. */
-const OWN_LIMITS = ['maxRiderWeightKg', 'minRiderAge', 'maxSessionsPerDay', 'maxSessionsPerWeek'] as const;
+const OWN_LIMITS = ['maxRiderWeightKg', 'minRiderAge', 'maxSessionsPerDay', 'maxSessionsPerWeek', 'minRestMinutes'] as const;
 
 @Injectable()
 export class HorsesService {

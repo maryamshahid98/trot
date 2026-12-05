@@ -5,7 +5,7 @@ import { BOOKING_STATUS, PAY_WITH } from '../constants';
 import { tr } from '../i18n';
 import { useBranch } from '../lib/branch';
 import { fmtDate, fmtDateTime, fmtDay, fmtTime, money } from '../lib/format';
-import { ridesCovered, ridesFor } from '../lib/packageRides';
+import { ridesCovered, ridesFor, tooFewRides } from '../lib/packageRides';
 import type { SessionPackage } from '../lib/packageRides';
 import type { RideType, Slot } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
@@ -156,7 +156,8 @@ export function BookSlots({ rider: given, pkg, slot, onClose, onDone }: { rider?
             <input id="bs-ref" value={terminalRef} onChange={(e) => setTerminalRef(e.target.value)} />
           </div>
         )}
-        {!slot && rideTypeId && branchId && <DateSlots key={rideTypeId} branchId={branchId} rideTypeId={rideTypeId} riderId={rider.id} picked={chosen} full={chosen.length >= most} onToggle={toggle} />}
+        {pkg && type && most === 0 && <div className="note" role="alert">{tooFewRides(types.data?.rideTypes ?? [], pkg, type, family)}</div>}
+        {!slot && rideTypeId && most > 0 && branchId && <DateSlots key={rideTypeId} branchId={branchId} rideTypeId={rideTypeId} riderId={rider.id} picked={chosen} full={chosen.length >= most} onToggle={toggle} />}
         {!slot && chosen.length > 0 && (
           <div className="bcal-chosen" role="group" aria-label={tr('Chosen')}>
             <span className="sub">{tr('Chosen')}:</span>
@@ -173,7 +174,8 @@ export function BookSlots({ rider: given, pkg, slot, onClose, onDone }: { rider?
               {toPay > 0 && <>{toPay} {tr(toPay === 1 ? 'booking to pay' : 'bookings to pay')}: <b>{money(type.finalPriceMinor * toPay, currency)}</b>.{fromPack === 0 ? ` ${tr('The package does not have enough rides.')}` : ''}</>}
             </div>
           )}
-          {short && type && <div className="note" role="status">{short.name}: {short.balance} {tr('left')}. {tr('This ride takes')} {type.packageAdjust}, {tr('so it has to be paid.')}</div>}
+          {short && type && !family && <div className="note" role="status">{short.name}: {short.balance} {tr('left')}. {tr('This ride takes')} {type.packageAdjust}, {tr('so it has to be paid.')}</div>}
+          {short && type && family && <div className="note" role="alert">{type.name} takes {type.packageAdjust} rides from your package for each session, but {short.balance === 1 ? 'only 1 is' : `only ${short.balance} are`} left in {short.name}. You can still book and pay at the office when you come, choose a ride that takes fewer, or ask the club for a new package.</div>}
           {now && type && (pack ? toPay : chosen.length) > 0 && <div className="note">{tr('Take now')}: <b>{money(type.finalPriceMinor * (pack ? toPay : chosen.length), currency)}</b>. {tr('A receipt is issued for each ride.')}</div>}
           {error && <div className="error" role="alert">{error}</div>}
           <div className="form-actions">

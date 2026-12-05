@@ -313,7 +313,7 @@ function LedgerDialog({ pkg, onClose }: { pkg: Pkg; onClose: () => void }) {
   );
 }
 
-interface HistoryRow { packageNumber: string | null; arena: string | null; rideType: string; number: string; attendance: string | null; outcome: string | null; notes: string | null; actualHorse: string | null; skills: string | null; id: string; status: string; payWith: string; title: string; startsAt: string; horse: string | null; cancelCause: string | null; consumedClass: boolean | null }
+interface HistoryRow { weekly: boolean; packageNumber: string | null; arena: string | null; rideType: string; number: string; attendance: string | null; outcome: string | null; notes: string | null; actualHorse: string | null; skills: string | null; id: string; status: string; payWith: string; title: string; startsAt: string; horse: string | null; cancelCause: string | null; consumedClass: boolean | null }
 
 function History({ riderId }: { riderId: string }) {
   const q = useQuery<{ bookings: HistoryRow[] }>(`/riders/${riderId}/history`);
@@ -325,7 +325,7 @@ function History({ riderId }: { riderId: string }) {
         { head: 'Ride Type', width: '1.3fr', cell: (b) => <span className="nowrap">{b.rideType}{(b.actualHorse ?? b.horse) ? <><br /><span className="sub">{tr('Horse')}: {b.actualHorse ?? b.horse}</span></> : null}</span> },
         { head: 'Arena', cell: (b) => <span className="nowrap">{b.arena ?? '—' }</span>},
         { head: 'Attendance Status', width: '1.4fr', cell: (b) => <span>{attendanceOf(b) ? label(attendanceOf(b)!) : '—'}{b.outcome || b.skills ? <><br /><span className="sub">{[b.outcome, b.skills ? `Skills: ${b.skills}` : null].filter(Boolean).join(' · ')}</span></> : null}{b.notes ? <><br /><span className="sub">{b.notes}</span></> : null}</span> },
-        { head: 'Status', cell: (b) => <span><Badge value={b.status} />{b.cancelCause ? <><br /><span className="sub">{tr('Cancelled by')}: {label(b.cancelCause)}</span></> : null}</span> },
+        { head: 'Status', cell: (b) => <span><Badge value={b.status} />{b.weekly && <><br /><span className="sub">{tr('Weekly')}</span></>}{b.cancelCause ? <><br /><span className="sub">{tr('Cancelled by')}: {label(b.cancelCause)}</span></> : null}</span> },
       ]} />}</Paged>}</Load>
     </Card>
   );
