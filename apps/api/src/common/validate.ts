@@ -5,6 +5,7 @@ type Issue = { path: PropertyKey[]; code: string; message: string; origin?: stri
 
 /** The library's own wording ("Too small: expected string to have >=1 characters") means nothing at a front desk. */
 function plain(i: Issue): string {
+  if (i.message === 'Invalid email address') return 'is not a valid email address';
   const generic = /^(Too small|Too big|Invalid input|Invalid option|Invalid string)/.test(i.message);
   if (!generic) return i.message;
   if (i.code === 'invalid_type') return 'is required';
@@ -31,6 +32,10 @@ function findNul(v: unknown, path: string, depth = 0): string | null {
   return null;
 }
 
+/** A box left empty is missing, not badly written. */
+const leftEmpty = (input: unknown, path: PropertyKey[]) =>
+  path.length > 0 && path.reduce<unknown>((v, k) => (v as Record<PropertyKey, unknown> | null | undefined)?.[k], input) === '';
+
 /** Checks input against a zod schema. Unknown fields are dropped. A bad request becomes a 400 listing each field. */
 export function parse<T>(schema: ZodType<T>, input: unknown): T {
   const bad = findNul(input, '');
@@ -41,7 +46,7 @@ export function parse<T>(schema: ZodType<T>, input: unknown): T {
       message: 'The request is not valid.',
       // One message per field: the first thing wrong is the thing to fix.
       problems: (r.error.issues as unknown as Issue[])
-        .map((i) => ({ field: i.path.join('.'), message: plain(i) }))
+        .map((i) => ({ field: i.path.join('.'), message: leftEmpty(input, i.path) ? 'is required' : plain(i) }))
         .filter((p, n, all) => all.findIndex((q) => q.field === p.field) === n),
     });
   }

@@ -7,6 +7,7 @@ import { qs, useQuery } from '../../lib/useApi';
 import type { Family, Rider } from '../../lib/types';
 import { FamilyTable } from './FamilyTable';
 import { useAuth } from '../../auth/AuthContext';
+import { SHOW } from '../../constants';
 import { Badge, Btn, Card, Load, Pager, PageHead, Table, Avatar, Tabs } from '../../ui/kit';
 import { EditParent } from './EditRider';
 import type { ParentAccount } from './EditRider';
@@ -37,7 +38,7 @@ export function People() {
   return (
     <>
       <PageHead title="Riders" sub={`${branch?.name ?? ''} · ${list.data?.total ?? 0} ${tr('riders')}`} actions={<>
-        <Tabs tabs={[{ id: '', label: 'All' }, { id: 'active', label: 'Active' }, { id: 'pending_review', label: 'Pending review' }, { id: 'restricted', label: 'Restricted' }, { id: 'inactive', label: 'Inactive' }]} value={status} onChange={(s) => { setStatus(s); setOffset(0); }} />
+        <Tabs tabs={[{ id: '', label: 'All' }, { id: 'active', label: 'Active' }, ...(SHOW.riderLimits ? [{ id: 'pending_review', label: 'Pending review' }, { id: 'restricted', label: 'Restricted' }] : []), { id: 'inactive', label: 'Inactive' }]} value={status} onChange={(s) => { setStatus(s); setOffset(0); }} />
         {can('POST /riders') ? <Btn kind="primary" onClick={() => setAdding(true)}>New rider</Btn> : null}
       </>} />
       <div className="page">

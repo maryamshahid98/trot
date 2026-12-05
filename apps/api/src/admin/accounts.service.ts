@@ -9,6 +9,7 @@ import { ACCOUNT_STATUS, ADMIN_PROBLEM, AUDIT, ENTITY, OCCURRENCE_STATUS, PG_ERR
 import { DbService } from '../db/db.service.ts';
 import { CreateAccount, CreateCustomer, IdParam, ListAccounts, SearchCustomers, ResetPassword, SetBranches, SetRole, SetStatus, UpdateAccount } from './accounts.schemas.ts';
 import { pgConstraint, pgErrorCode } from '../common/errors.ts';
+import { assertEmailFree } from '../riders/email-in-use.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
 const rank = (role: string): number => (ROLE_RANK as Record<string, number>)[role] ?? 0;
@@ -109,9 +110,15 @@ export class AccountsService {
     }));
   }
 
+  /** A rider's email counts too, and riders are only visible within the caller's branches. */
+  private async emailFree(email: string, user: AuthUser, accountId?: string) {
+    await this.db.scoped({ branchIds: user.branchIds, role: user.role }, (c) => assertEmailFree(c, email, { accountIds: [accountId] }));
+  }
+
   async createCustomer(body: unknown, user: AuthUser) {
     const b = parse(CreateCustomer, body);
     const branchId = branchFor(b.branchId, user);
+    if (b.email) await this.emailFree(b.email, user);
     try {
       return await this.db.tx(async (c) => {
         if (b.email && (await c.query(`SELECT 1 FROM accounts WHERE lower(email) = $1`, [b.email])).rowCount) throw new ConflictException(problem('That email is already used by another account.', ADMIN_PROBLEM.EMAIL_TAKEN));
@@ -129,6 +136,7 @@ export class AccountsService {
     const b = parse(CreateAccount, body);
     if (rank(b.role) >= rank(user.title ?? user.role)) throw new ForbiddenException(problem('You cannot give a role as high as your own.', ADMIN_PROBLEM.ROLE_TOO_HIGH));
     if (!b.branchIds.every((x) => user.branchIds.includes(x))) throw new ForbiddenException('You do not work in one of those branches.');
+    await this.emailFree(b.email, user);
     const hash = await hashPassword(b.password);
     try {
       return await this.db.tx(async (c) => {
@@ -148,6 +156,7 @@ export class AccountsService {
   async update(rawId: string, body: unknown, user: AuthUser) {
     const { id } = parse(IdParam, { id: rawId });
     const b: Record<string, unknown> = parse(UpdateAccount, body);
+    if (typeof b.email === 'string') await this.emailFree(b.email, user, id);
     try {
       await this.db.tx(async (c) => {
         const t = await this.target(c, id, user);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fetchFile, post } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { BOOKING_STATUS, PAY_WITH, SHOW } from '../constants';
 import { tr } from '../i18n';
 import { attendanceOf } from '../lib/attendance';
@@ -8,6 +9,8 @@ import { fmtDate, fmtDateTime, fmtDay, fmtTime, label, money } from '../lib/form
 import { splitRides } from '../lib/packageRides';
 import type { RideType } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
+import { BookSlots } from '../pages/BookSlots';
+import { PlanBooking } from '../pages/PlanBooking';
 import { RescheduleDialog, ScopeChoice } from '../pages/Reschedule';
 import { Badge, Btn, Card, Load, Modal, More, PageHead, Table, Tabs, useAct, useToast } from '../ui/kit';
 
@@ -35,7 +38,7 @@ interface Pack {
 }
 
 /** One rider's active packages, as the cards the club sees: what is left, what it pays for and what is owed. */
-function RiderPackages({ rider, rideTypes }: { rider: Mine; rideTypes: RideType[] }) {
+function RiderPackages({ rider, rideTypes, onPlan }: { rider: Mine; rideTypes: RideType[]; onPlan?: (pkg: Pack) => void }) {
   const { currency } = useBranch();
   const q = useQuery<{ packages: Pack[] }>(`/riders/${rider.id}/packages`);
   return <>{(q.data?.packages ?? []).filter((p) => p.status === 'active').map((k) => (
@@ -54,6 +57,7 @@ function RiderPackages({ rider, rideTypes }: { rider: Mine; rideTypes: RideType[
         </div>
       )}
       <div className="sub">{tr('Total Amt')}: {money(k.totalMinor, currency)} · {k.dueMinor > 0 ? <b className="pack-due">{tr('Balance due')}: {money(k.dueMinor, currency)}</b> : tr('Paid')}</div>
+      {onPlan && k.balance > 0 && <div className="actions"><Btn small kind="primary" onClick={() => onPlan(k)}>Weekly plan</Btn></div>}
     </article>
   ))}</>;
 }
@@ -78,7 +82,7 @@ function CancelDialog({ booking, onClose, onDone }: { booking: Booking; onClose:
       <div className="form">
         <p className="sub">{booking.riderName} · {booking.rideType} · {fmtDateTime(booking.startsAt)}</p>
         {booking.seriesId && <ScopeChoice value={scope} onChange={setScope} />}
-        <div className="note">A late cancellation may still be charged under the club's rules. For money already paid, ask at the office.</div>
+        <div className="note">For money already paid, ask at the office.</div>
         {error && <div className="error" role="alert">{error}</div>}
         <div className="form-actions"><Btn onClick={onClose}>Keep booking</Btn><Btn kind="danger" disabled={busy} onClick={() => void go()}>Cancel booking</Btn></div>
       </div>
@@ -89,6 +93,9 @@ function CancelDialog({ booking, onClose, onDone }: { booking: Booking; onClose:
 export function MyBookings() {
   const { currency, branchId } = useBranch(); // also sets club time for everything on screen
   const act = useAct();
+  const { can } = useAuth();
+  const [booking, setBooking] = useState<Mine | null>(null);
+  const [plan, setPlan] = useState<{ rider: Mine; pkg: Pack } | null>(null);
   const q = useQuery<{ bookings: Booking[]; waitlist: Wait[] }>('/bookings/mine');
   const riders = useQuery<{ riders: Mine[] }>('/riders/mine').data?.riders ?? [];
   const rideTypes = useQuery<{ rideTypes: RideType[] }>(branchId ? `/ride-types${qs({ branchId })}` : null).data?.rideTypes ?? [];
@@ -114,7 +121,12 @@ export function MyBookings() {
 
   return (
     <>
-      <PageHead title="My bookings" actions={<Btn onClick={() => void act(() => addToCalendar())}>Add all to calendar</Btn>} />
+      <PageHead title="My bookings" actions={
+        <>
+          <Btn onClick={() => void act(() => addToCalendar())}>Add all to calendar</Btn>
+          {can('POST /slots/bookings') && riders.map((r) => <Btn key={r.id} kind="primary" onClick={() => setBooking(r)}>{riders.length > 1 ? `${tr('Book a ride')}: ${r.fullName}` : 'Book a ride'}</Btn>)}
+        </>
+      } />
       <div className="page">
         <Load q={q}>{(d) => {
           const own = d.bookings.filter((b) => who === 'all' || b.riderId === who);
@@ -136,7 +148,7 @@ export function MyBookings() {
               {next[0] && <div className="hero"><span className="hero-l">{tr('Next lesson')} · {fmtDay(next[0].startsAt)}</span><span className="hero-t">{fmtTime(next[0].startsAt)}</span><span className="hero-s">{next[0].rideType} · {next[0].riderName}</span></div>}
               {/* read again whenever a booking changes, so the number left is never stale */}
               <div className="packs" key={d.bookings.map((b) => b.id + b.status).join()}>
-                {riders.filter((r) => who === 'all' || r.id === who).map((r) => <RiderPackages key={r.id} rider={r} rideTypes={rideTypes} />)}
+                {riders.filter((r) => who === 'all' || r.id === who).map((r) => <RiderPackages key={r.id} rider={r} rideTypes={rideTypes} onPlan={can('POST /slots/bookings') ? (pkg) => setPlan({ rider: r, pkg }) : undefined} />)}
               </div>
               <Card title="Bookings" actions={<Tabs tabs={[{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }]} value={when} onChange={setWhen} />}>
                 {when === 'upcoming' ? (
@@ -180,6 +192,8 @@ export function MyBookings() {
           );
         }}</Load>
       </div>
+      {plan && <PlanBooking rider={plan.rider} pkg={plan.pkg} onClose={() => setPlan(null)} onDone={() => { setPlan(null); q.reload(); }} />}
+      {booking && <BookSlots rider={booking} onClose={() => setBooking(null)} onDone={() => { setBooking(null); q.reload(); }} />}
       {drop && <CancelDialog booking={drop} onClose={() => setDrop(null)} onDone={() => { setDrop(null); q.reload(); }} />}
       {move && <RescheduleDialog booking={{ ...move, title: move.rideType }} onClose={() => setMove(null)} onDone={() => { setMove(null); q.reload(); }} />}
     </>

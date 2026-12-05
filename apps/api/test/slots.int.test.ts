@@ -2,7 +2,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, BRANCH, ctx, makeBranch, randomDay, startApp, stopApp } from './helpers.ts';
-import { codes, readyRider } from './booking-helpers.ts';
+import { balanceOf, codes, readyRider, makePackage } from './booking-helpers.ts';
 import { customer, post, staff } from './flow-helpers.ts';
 import type { Json } from './helpers.ts';
 
@@ -271,6 +271,22 @@ describe('open slots', () => {
     const before = await count();
     assert.equal((await post('/jobs/expiry', M.token, {})).status, 200);
     assert.ok(await count() > before);
+  });
+
+  test('the package pays while it has enough rides for the ride; the rest is paid for', async () => {
+    const type = await rideType({ packageAdjust: 2 });
+    const { slots } = await openedArena();
+    const riderId = await readyRider();
+    const packageId = await makePackage(riderId, { balance: 3 });
+    const many = (ids: string[], extra: Json) => post('/slots/bookings', R.token, { slotIds: ids, riderId, rideTypeId: type, payWith: 'package', packageId, ...extra });
+
+    const made = await many([slots[0]!.id, slots[1]!.id], { elsePayAtOffice: true });
+    assert.equal(made.status, 201, made.text);
+    assert.deepEqual(made.body.results.map((x: Json) => [x.payWith, x.status]), [['package', 'confirmed'], ['office', 'pending_office_payment']], made.text);
+    assert.equal(await balanceOf(packageId), 1);
+    // Without asking for that, a package that is short still refuses.
+    assert.equal((await many([slots[2]!.id], {})).body.results[0].status, 'failed');
+    assert.equal(await balanceOf(packageId), 1);
   });
 
   test('a slot with riders cannot be closed, an empty one can', async () => {

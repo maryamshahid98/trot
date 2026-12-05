@@ -23,7 +23,7 @@ export function TemplatesTab() {
           { head: 'Message', cell: (t) => <b>{label(t.event.replace(/\./g, '_'))}</b> }, { head: 'Sent', cell: (t) => (t.kind === 'essential' ? 'Always' : 'Only if the person accepts reminders') },
           { head: 'Wording', cell: (t) => t.subject ?? 'Built-in', width: '2fr' }, { head: '', right: true, cell: (t) => (can('PUT /notifications/templates') ? <Btn small onClick={() => setEdit(t)}>Edit</Btn> : null) },
         ]} />
-        {edit && <FormDialog wide title={`Wording: ${label(edit.event.replace(/\./g, '_'))}`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); q.reload(); }} initial={asValues(edit, ['subject', 'body'])}
+        {edit && <FormDialog done="Message wording saved" wide title={`Wording: ${label(edit.event.replace(/\./g, '_'))}`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); q.reload(); }} initial={asValues(edit, ['subject', 'body'])}
           fields={[{ name: 'subject', label: 'Subject', type: 'text', hint: `You can use ${d.placeholders.map((p) => `{${p}}`).join(' ')}` }, { name: 'body', label: 'Message', type: 'textarea', hint: 'Leave both empty to use the built-in wording.' }]}
           onSubmit={(v) => { const subject = textOrNull(v.subject); const body = textOrNull(v.body); if (!subject !== !body) throw new Error('Fill in both the subject and the message, or neither.'); return api('PUT', '/notifications/templates', { branchId, event: edit.event, subject, body }); }} />}
       </>}</Load>
@@ -36,7 +36,7 @@ export function PreferencesDialog({ accountId, name, onClose }: { accountId: str
   const q = useQuery<{ emailEnabled: boolean; smsEnabled: boolean }>(`/notifications/customers/${accountId}/preferences`);
   if (!q.data) return <Modal title={`Messages: ${name}`} onClose={onClose}><Load q={q}>{() => null}</Load></Modal>;
   return (
-    <FormDialog title={`Messages: ${name}`} onClose={onClose} onDone={onClose} initial={asValues(q.data, ['emailEnabled', 'smsEnabled'])}
+    <FormDialog done="Message preferences saved" title={`Messages: ${name}`} onClose={onClose} onDone={onClose} initial={asValues(q.data, ['emailEnabled', 'smsEnabled'])}
       fields={[{ name: 'emailEnabled', label: 'Reminders by email', type: 'checkbox' }, { name: 'smsEnabled', label: 'Reminders by text message', type: 'checkbox', hint: 'Confirmations, receipts and cancellations are always sent.' }]}
       onSubmit={(v) => api('PUT', `/notifications/customers/${accountId}/preferences`, { emailEnabled: v.emailEnabled === true, smsEnabled: v.smsEnabled === true })} />
   );

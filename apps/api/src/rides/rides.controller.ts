@@ -23,18 +23,26 @@ export class RidesController {
   @Get('slots') @Roles(...READERS)
   listSlots(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.list(q, u); }
 
+  /** Free times, worked out as asked. */
+  @Get('availability') @Roles(...READERS)
+  availability(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.availability(q, u); }
+
   @Post('slots') @Roles(...SCHEDULERS)
   openSlots(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.open(b, u); }
 
-  @Post('slots/bookings') @Roles(...SCHEDULERS)
+  @Post('slots/bookings') @Roles(ROLE.CUSTOMER, ...SCHEDULERS)
   bookSlots(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.bookMany(b, u); }
 
-  @Post('slots/:id/bookings') @Roles(...SCHEDULERS)
+  @Post('slots/:id/bookings') @Roles(ROLE.CUSTOMER, ...SCHEDULERS)
   bookSlot(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.book(id, b, u); }
 
   // An arena's timings, and the slots made from them.
   @Post('arenas/:id/slot-schedule') @Roles(ROLE.MANAGER, ROLE.OWNER)
   slotSchedule(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.schedule(id, b, u); }
+
+  // An outdoor ride's opening times.
+  @Post('ride-types/:id/slot-schedule') @Roles(ROLE.MANAGER, ROLE.OWNER)
+  outdoorSchedule(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.outdoorSchedule(id, b, u); }
 
   @Patch('slots/:id') @Roles(...SCHEDULERS)
   changeSlot(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.slots.change(id, b, u); }

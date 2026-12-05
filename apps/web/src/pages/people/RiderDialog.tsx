@@ -114,7 +114,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
         </div>
       )}
       <div className="subtabs" style={{ paddingBottom: 12 }}>
-        <Tabs tabs={[{ id: 'profile', label: 'Profile' }, ...(seesGuardians ? [{ id: 'guardians' as const, label: 'Guardians' }] : []), { id: 'bookings', label: 'Bookings' }, ...(medical && can('GET /riders/:/documents') ? [{ id: 'documents' as const, label: 'Documents' }] : []), ...(can('GET /riders/:/packages') ? [{ id: 'packages' as const, label: 'Packages' }] : []), ...(can('GET /riders/:/account') ? [{ id: 'account' as const, label: 'Account' }] : []), ...(SHOW.progress ? [{ id: 'progress' as const, label: 'Progress' }] : [])]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: 'profile', label: 'Profile' }, ...(seesGuardians ? [{ id: 'guardians' as const, label: 'Guardians' }] : []), { id: 'bookings', label: 'Bookings' }, ...(SHOW.documents && medical && can('GET /riders/:/documents') ? [{ id: 'documents' as const, label: 'Documents' }] : []), ...(can('GET /riders/:/packages') ? [{ id: 'packages' as const, label: 'Packages' }] : []), ...(can('GET /riders/:/account') ? [{ id: 'account' as const, label: 'Account' }] : []), ...(SHOW.progress ? [{ id: 'progress' as const, label: 'Progress' }] : [])]} value={tab} onChange={setTab} />
       </div>
 
       {tab === 'profile' && <Load q={r}>{(x) => {
@@ -122,8 +122,10 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
         const groups: { title: string; rows: [string, ReactNode][] }[] = [
           { title: 'About', rows: [['DOB', born(x.dateOfBirth)], ['Walk-in', x.isWalkIn ? 'Yes' : null], ['Booking limited', x.restrictedFrom || x.restrictedUntil ? `${x.restrictedFrom ? `${tr('from')} ${x.restrictedFrom} ` : ''}${x.restrictedUntil ? `${tr('until')} ${x.restrictedUntil}` : ''}` : null]] },
           { title: 'Contact', rows: [['Emergency contact', x.emergencyContact ? `${x.emergencyContact.name}, ${x.emergencyContact.phone}` : null], ['Mobile Number', x.phone], ['Email', x.email]] },
-          { title: 'Health', rows: [['Medical notes', medical ? x.medicalNotes : hide], ['Allergies', medical ? x.allergies : hide], ['Height', x.heightCm ? `${x.heightCm} cm` : null], ['Restrictions', x.restrictions]] },
-          { title: 'Riding', rows: [['Riding experience', x.ridingExperience], ['Preferences', x.preferences]] },
+          ...(SHOW.riderDetails ? [
+            { title: 'Health', rows: [['Medical notes', medical ? x.medicalNotes : hide], ['Allergies', medical ? x.allergies : hide], ['Height', x.heightCm ? `${x.heightCm} cm` : null], ['Restrictions', x.restrictions]] as [string, ReactNode][] },
+            { title: 'Riding', rows: [['Riding experience', x.ridingExperience], ['Preferences', x.preferences]] as [string, ReactNode][] },
+          ] : []),
         ];
         return (
           <>
@@ -171,7 +173,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
             { head: 'Signed', cell: (k) => (k.signedAt ? fmtDate(k.signedAt) : '') }, { head: 'Expires', cell: (k) => (k.expiresAt ? fmtDate(k.expiresAt) : '') },
             { head: 'File', cell: (k) => (k.hasFile ? (can('GET /documents/:/file') ? <Btn small onClick={() => openFile(k)}>{k.fileType === 'application/pdf' ? 'Download' : 'View'}</Btn> : null) : can('PUT /documents/:/file') ? <Btn small onClick={() => { setPick(null); setDlg({ attach: k }); }}>Attach file</Btn> : null) },
             { head: '', width: '1.6fr', right: true, cell: (k) => can('POST /documents/:/verify') && k.status === 'submitted' ? (
-              <span className="actions"><Btn small kind="primary" onClick={() => void act(() => post(`/documents/${k.id}/verify`), 'Verified').then((ok) => ok && reloadAll())}>Verify</Btn><Btn small kind="danger" onClick={() => setDlg({ reject: k })}>Reject</Btn></span>
+              <span className="actions"><Btn small kind="primary" onClick={() => void act(() => post(`/documents/${k.id}/verify`), 'Document verified').then((ok) => ok && reloadAll())}>Verify</Btn><Btn small kind="danger" onClick={() => setDlg({ reject: k })}>Reject</Btn></span>
             ) : null },
           ]} />}</Load>
         </Card>
@@ -244,16 +246,16 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
 
       {dlg === 'edit' && d && <EditRider rider={d} onClose={() => setDlg(null)} onDone={done} onEditParent={(p) => setDlg({ editParent: p })} />}
       {typeof dlg === 'object' && dlg && 'editParent' in dlg && <EditParent riderId={riderId} parent={dlg.editParent} onClose={() => setDlg(null)} onDone={done} />}
-      {dlg === 'level' && d && <FormDialog title="Correct level" submit="Correct level" onClose={() => setDlg(null)} onDone={done} initial={{ level: d.level }} fields={[{ name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For fixing a mistake. A promotion should go through an assessment.' }]} onSubmit={(v) => post(`/riders/${riderId}/level`, { level: v.level, reason: v.reason })} />}
-      {dlg === 'status' && d && <FormDialog title="Change status" onClose={() => setDlg(null)} onDone={done} initial={{ status: d.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(RIDER_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text' },
+      {dlg === 'level' && d && <FormDialog done="Rider level corrected" title="Correct level" submit="Correct level" onClose={() => setDlg(null)} onDone={done} initial={{ level: d.level }} fields={[{ name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For fixing a mistake. A promotion should go through an assessment.' }]} onSubmit={(v) => post(`/riders/${riderId}/level`, { level: v.level, reason: v.reason })} />}
+      {dlg === 'status' && d && <FormDialog done="Rider status updated" title="Change status" onClose={() => setDlg(null)} onDone={done} initial={{ status: d.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(RIDER_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text' },
         { name: 'from', label: 'Applies from', type: 'date', hint: 'Leave empty for now.', showIf: (v) => v.status === 'restricted' || v.status === 'suspended' }, { name: 'until', label: 'Applies until', type: 'date', hint: 'Leave empty for no end date.', showIf: (v) => v.status === 'restricted' || v.status === 'suspended' }]}
         onSubmit={(v) => { const limited = v.status === 'restricted' || v.status === 'suspended'; return post(`/riders/${riderId}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}), ...(limited && v.from ? { from: v.from } : {}), ...(limited && v.until ? { until: v.until } : {}) }); }} />}
       {typeof dlg === 'object' && dlg && 'prefs' in dlg && <PreferencesDialog accountId={dlg.prefs.accountId} name={dlg.prefs.fullName ?? ''} onClose={() => setDlg(null)} />}
-      {typeof dlg === 'object' && dlg && 'editG' in dlg && <FormDialog title={`Guardian: ${dlg.editG.fullName}`} onClose={() => setDlg(null)} onDone={done} initial={asValues(dlg.editG, ['relationship', 'hasAuthority', 'isPrimary', 'isBilling', 'isEmergency'])}
+      {typeof dlg === 'object' && dlg && 'editG' in dlg && <FormDialog done="Guardian details updated" title={`Guardian: ${dlg.editG.fullName}`} onClose={() => setDlg(null)} onDone={done} initial={asValues(dlg.editG, ['relationship', 'hasAuthority', 'isPrimary', 'isBilling', 'isEmergency'])}
         fields={[{ name: 'relationship', label: 'Relationship', type: 'text', hint: 'For example mother, father, driver.' }, { name: 'hasAuthority', label: 'Has authority to consent and book', type: 'checkbox' }, { name: 'isPrimary', label: 'Primary contact', type: 'checkbox' }, { name: 'isBilling', label: 'Billing contact', type: 'checkbox' }, { name: 'isEmergency', label: 'Emergency contact', type: 'checkbox' }]}
         onSubmit={(v) => api('PATCH', `/riders/${riderId}/guardians/${dlg.editG.accountId}`, { relationship: textOrNull(v.relationship), hasAuthority: v.hasAuthority === true, isPrimary: v.isPrimary === true, isBilling: v.isBilling === true, isEmergency: v.isEmergency === true })} />}
       {dlg === 'doc' && (
-        <FormDialog title="Record a document" onClose={() => setDlg(null)} onDone={done}
+        <FormDialog done="Document recorded" title="Record a document" onClose={() => setDlg(null)} onDone={done}
           fields={[{ name: 'kind', label: 'Document', type: 'select', required: true, options: opts(DOC_KINDS) }, { name: 'signedAt', label: 'Signed on', type: 'date' }, { name: 'expiresAt', label: 'Expires on', type: 'date', hint: 'Medical forms expire. Leave blank if it does not.' }]}
           extra={<FilePick file={pick} onPick={setPick} />}
           onSubmit={async (v) => {
@@ -267,7 +269,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
           }} />
       )}
       {typeof dlg === 'object' && dlg && 'attach' in dlg && (
-        <FormDialog title={`Attach a file: ${label(dlg.attach.kind)}`} submit="Attach" fields={[]} onClose={() => setDlg(null)} onDone={done}
+        <FormDialog done="File attached" title={`Attach a file: ${label(dlg.attach.kind)}`} submit="Attach" fields={[]} onClose={() => setDlg(null)} onDone={done}
           extra={<FilePick file={pick} onPick={setPick} />}
           onSubmit={async () => {
             if (!pick) throw new Error('Choose a file first.');
@@ -281,20 +283,20 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
           {dlg.view.url && <img src={dlg.view.url} alt={dlg.view.name} style={{ maxWidth: '100%', borderRadius: 12 }} />}
         </Modal>
       )}
-      {typeof dlg === 'object' && dlg && 'reject' in dlg && <FormDialog title="Reject document" onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/documents/${dlg.reject.id}/reject`, { reason: v.reason })} />}
+      {typeof dlg === 'object' && dlg && 'reject' in dlg && <FormDialog done="Document rejected" title="Reject document" onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/documents/${dlg.reject.id}/reject`, { reason: v.reason })} />}
       {dlg === 'addGuardian' && <GuardianDialog riderId={riderId} onClose={() => setDlg(null)} onDone={done} />}
-      {typeof dlg === 'object' && dlg && 'removeG' in dlg && <Confirm title="Remove guardian?" text={dlg.removeG.fullName ?? ''} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/riders/${riderId}/guardians/${dlg.removeG.accountId}`)} />}
+      {typeof dlg === 'object' && dlg && 'removeG' in dlg && <Confirm done="Guardian removed" title="Remove guardian?" text={dlg.removeG.fullName ?? ''} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/riders/${riderId}/guardians/${dlg.removeG.accountId}`)} />}
       {typeof dlg === 'object' && dlg && 'book' in dlg && d && <BookSlots rider={{ id: riderId, fullName: d.fullName }} pkg={dlg.book} onClose={() => setDlg(null)} onDone={done} />}
       {typeof dlg === 'object' && dlg && 'plan' in dlg && d && <PlanBooking rider={{ id: riderId, fullName: d.fullName }} pkg={dlg.plan} onClose={() => setDlg(null)} onDone={done} />}
       {typeof dlg === 'object' && dlg && 'payPkg' in dlg && <PayPackage pkg={dlg.payPkg} currency={currency} onClose={() => setDlg(null)} onDone={done} />}
       {dlg === 'sell' && (
-        <FormDialog title="Sell a package" submit="Sell and take payment" onClose={() => setDlg(null)} onDone={done}
+        <FormDialog done="Package sold and payment recorded" title="Sell a package" submit="Sell and take payment" onClose={() => setDlg(null)} onDone={done}
           fields={[{ name: 'packageTypeId', label: 'Package', type: 'select', required: true, options: (types.data?.packageTypes ?? []).filter((t) => t.active).map((t) => ({ value: t.id, label: `${t.name} · ${t.classes} rides · ${money(t.priceMinor - t.discountMinor, currency)}` })) }, { name: 'discount', label: 'Discount (AED, optional)', type: 'money', hint: 'Leave blank for the package’s own discount.' }, { name: 'amount', label: 'Amt Received (AED, optional)', type: 'money', hint: 'Leave blank to take the full total. Less is an installment.' }, { name: 'method', label: 'Mode of Payment', type: 'select', required: true, options: opts(OFFICE_METHODS) }]}
           initial={{ method: 'cash' }} onSubmit={(v) => post(`/riders/${riderId}/packages`, { packageTypeId: v.packageTypeId, method: v.method, ...(v.amount ? { amountMinor: toMinor(String(v.amount)) } : {}), ...(v.discount ? { discountMinor: toMinor(String(v.discount)) } : {}) })} />
       )}
       {typeof dlg === 'object' && dlg && 'ledger' in dlg && <LedgerDialog pkg={dlg.ledger} onClose={() => setDlg(null)} />}
-      {typeof dlg === 'object' && dlg && 'adjust' in dlg && <FormDialog title={`Adjust: ${dlg.adjust.name}`} onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'delta', label: 'Rides to add (negative to remove)', type: 'number', required: true }, { name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/packages/${dlg.adjust.id}/adjust`, { delta: Number(v.delta), reason: v.reason })} />}
-      {typeof dlg === 'object' && dlg && 'pstatus' in dlg && <FormDialog title={`Package status: ${dlg.pstatus.name}`} onClose={() => setDlg(null)} onDone={done} initial={{ status: 'active' }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(PACKAGE_STATUSES_SETTABLE) }, { name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/packages/${dlg.pstatus.id}/status`, { status: v.status, reason: v.reason })} />}
+      {typeof dlg === 'object' && dlg && 'adjust' in dlg && <FormDialog done="Package rides adjusted" title={`Adjust: ${dlg.adjust.name}`} onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'delta', label: 'Rides to add (negative to remove)', type: 'number', required: true }, { name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/packages/${dlg.adjust.id}/adjust`, { delta: Number(v.delta), reason: v.reason })} />}
+      {typeof dlg === 'object' && dlg && 'pstatus' in dlg && <FormDialog done="Package status updated" title={`Package status: ${dlg.pstatus.name}`} onClose={() => setDlg(null)} onDone={done} initial={{ status: 'active' }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(PACKAGE_STATUSES_SETTABLE) }, { name: 'reason', label: 'Reason', type: 'text', required: true }]} onSubmit={(v) => post(`/packages/${dlg.pstatus.id}/status`, { status: v.status, reason: v.reason })} />}
     </Modal>
   );
 }

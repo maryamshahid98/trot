@@ -116,7 +116,7 @@ export function AssessmentDialog({ id, onClose, onChanged }: { id: string; onClo
 
           {editable && (
             <div className="form-actions">
-              <Btn onClick={() => void run(save, 'Saved')}>Save</Btn>
+              <Btn onClick={() => void run(save, 'Assessment saved')}>Save</Btn>
               <Btn kind="primary" onClick={() => void run(async () => { await save(); await post(`/assessments/${id}/submit`); }, 'Sent for approval')}>Save and send for approval</Btn>
             </div>
           )}
@@ -127,8 +127,8 @@ export function AssessmentDialog({ id, onClose, onChanged }: { id: string; onClo
               <div className="field"><textarea aria-label="Decision note" rows={2} placeholder="Note (required to reject or send back)" value={note} onChange={(e) => setNote(e.target.value)} /></div>
               <div className="form-actions">
                 <Btn onClick={() => void run(() => post(`/assessments/${id}/decision`, { decision: 'request_more', note }), 'Sent back to the assessor')}>Send back</Btn>
-                <Btn kind="danger" onClick={() => void run(() => post(`/assessments/${id}/decision`, { decision: 'reject', note }), 'Rejected')}>Reject</Btn>
-                <Btn kind="primary" onClick={() => void run(() => post(`/assessments/${id}/decision`, { decision: 'approve', ...(note.trim() ? { note } : {}) }), 'Approved')}>Approve</Btn>
+                <Btn kind="danger" onClick={() => void run(() => post(`/assessments/${id}/decision`, { decision: 'reject', note }), 'Assessment rejected')}>Reject</Btn>
+                <Btn kind="primary" onClick={() => void run(() => post(`/assessments/${id}/decision`, { decision: 'approve', ...(note.trim() ? { note } : {}) }), 'Assessment approved')}>Approve</Btn>
               </div>
             </Card>
           )}

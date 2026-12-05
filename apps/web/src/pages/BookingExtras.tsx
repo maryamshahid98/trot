@@ -43,7 +43,7 @@ export function LessonRecord({ b, onClose, onDone }: { b: RosterBooking; onClose
   const skills = useQuery<{ skills: { id: string; name: string }[] }>('/skills');
   const choices = final ? ATTENDANCE : (['present', 'late'] as const);
   return (
-    <FormDialog title={`Lesson record: ${b.riderName}`} onClose={onClose} onDone={onDone}
+    <FormDialog done="Lesson record saved" title={`Lesson record: ${b.riderName}`} onClose={onClose} onDone={onDone}
       initial={{ attendance: b.attendance ?? '', horseId: b.horseId ?? '', outcome: b.outcome ?? '', skillIds: b.skillIds ?? [], notes: b.notes ?? '' }}
       fields={[
         ...(canMark ? [{ name: 'attendance', label: 'Attendance', type: 'select', options: opts(choices), blank: 'Not changed', hint: final ? 'This is final: a change needs a reason and is logged.' : undefined } as const] : []),

@@ -23,7 +23,10 @@ test('book a ride for a child, to be paid at the office', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: 'Book', exact: true })).toBeDisabled();
   await dialog.getByRole('combobox', { name: 'Ride Type *' }).click();
   await page.getByRole('option', { name: `${data.rideName} · AED 100.00` }).click();
-  await dialog.getByRole('row').filter({ hasText: data.arenaName }).first().getByRole('checkbox').check();
+  // The date field drops down the calendar: the second date with free times, as today's may be over.
+  await dialog.getByRole('button', { name: /^Date/ }).click();
+  await dialog.getByRole('button', { name: /free times?$/ }).and(dialog.locator(':enabled')).nth(1).click();
+  await dialog.locator('label').filter({ hasText: data.arenaName }).first().getByRole('checkbox').check();
   await dialog.getByRole('button', { name: 'Book', exact: true }).click();
 
   await expect(dialog).toContainText('Take the payment now to keep it.');

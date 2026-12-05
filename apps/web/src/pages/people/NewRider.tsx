@@ -83,6 +83,9 @@ export function NewRider({ onClose, onDone }: { onClose: () => void; onDone: (ri
   const found = useQuery<{ customers: Customer[] }>(kind === 'family' && onFile && !parent && search.trim().length >= 2 ? `/accounts/customers${qs({ branchId, q: search.trim() })}` : null);
   const family = kind === 'family';
 
+  /** A parent who rides may be added with no child: a child box left empty is then not a child. */
+  const kids = () => children.filter((k) => !(rides && !k.fullName.trim() && !k.dateOfBirth && !k.weightKg));
+
   function problem(): string | null {
     const missing = 'Please fill in every field marked with a star.';
     if (!family) {
@@ -91,7 +94,7 @@ export function NewRider({ onClose, onDone }: { onClose: () => void; onDone: (ri
     }
     if (onFile && !parent) return 'Find and choose the parent first.';
     if (!onFile && (!parentName.trim() || !contact.phone.trim() || (contact.login === 'yes' && !contact.email.trim()))) return missing;
-    if (children.some((k) => !complete(k)) || (rides && !complete(own, false))) return missing;
+    if (kids().some((k) => !complete(k)) || (rides && !complete(own, false))) return missing;
     return null;
   }
 
@@ -105,7 +108,7 @@ export function NewRider({ onClose, onDone }: { onClose: () => void; onDone: (ri
       ? {
         branchId,
         parent: onFile ? { accountId: parent!.id } : { name: parentName.trim(), phone: digits(contact.phone), allowLogin: contact.login === 'yes', ...(email ? { email } : {}) },
-        children: children.map((k) => ({ fullName: k.fullName.trim(), ...person(k) })),
+        children: kids().map((k) => ({ fullName: k.fullName.trim(), ...person(k) })),
         ...(rides ? { parentRides: person(own) } : {}),
       }
       : { branchId, fullName: adult.fullName.trim(), ...person(adult), phone: digits(contact.phone), allowLogin: contact.login === 'yes', isWalkIn: !email, ...(email ? { email } : {}) };
@@ -125,8 +128,7 @@ export function NewRider({ onClose, onDone }: { onClose: () => void; onDone: (ri
     } catch (err) {
       const twice = err instanceof ApiError && err.status === 409 && /already exists/.test(err.message);
       if (twice) duplicate.current = same;
-      const field = err instanceof ApiError ? err.problems.filter((p) => p.field).map((p) => p.message).join(' ') : '';
-      setError(twice ? `${errorText(err)} ${tr('Press Save again to add them anyway.')}` : [errorText(err), field].filter(Boolean).join(' '));
+      setError(twice ? `${errorText(err)} ${tr('Press Save again to add them anyway.')}` : errorText(err));
       setBusy(false);
     }
   }
@@ -186,6 +188,7 @@ export function NewRider({ onClose, onDone }: { onClose: () => void; onDone: (ri
             {rides && <div className="grid-fields three"><Riding id="nr-own" person={own} onChange={setOwn} /></div>}
 
             <div className="section-head"><h3 className="card-title">{tr('Children (under 18)')}</h3></div>
+            {rides && <span className="hint">{tr('To add only the parent, leave the child empty.')}</span>}
             {children.map((k, i) => {
               const change = (p: Person) => setChildren(children.map((x) => (x.key === k.key ? { ...p, key: k.key } : x)));
               return (

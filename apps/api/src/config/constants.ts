@@ -157,6 +157,8 @@ export const LIMITS = {
   scheduleListLimit: 1000,
   bookingsListLimit: 200,
   checkInOpensMinutes: 60,
+  /** A coach may mark or correct attendance on the day of the ride and this many days after it. A manager or owner may at any time. */
+  attendanceOpenDays: 1,
   receiptsListDefault: 50,
   receiptsListMax: 200,
   packageTypeNameMax: 120,

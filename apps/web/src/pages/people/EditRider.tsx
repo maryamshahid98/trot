@@ -1,12 +1,13 @@
 import { api, post } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
+import { SHOW } from '../../constants';
 import { tr } from '../../i18n';
 import { numberOrNull, textOrNull } from '../../lib/form';
 import type { RiderDetail } from '../../lib/types';
 import { useQuery } from '../../lib/useApi';
 import { FormDialog } from '../../ui/FormDialog';
 import type { FieldDef, Values } from '../../ui/FormDialog';
-import { Btn, useAct, useToast } from '../../ui/kit';
+import { Btn, useAct } from '../../ui/kit';
 import { contactFrom } from './contact';
 
 /** A parent's account, as the desk may correct it. */
@@ -25,7 +26,7 @@ export function EditParent({ riderId, parent, onClose, onDone }: { riderId: stri
   const { can } = useAuth();
   const act = useAct();
   return (
-    <FormDialog title="Edit parent" onClose={onClose} onDone={onDone}
+    <FormDialog done="Parent details updated" title="Edit parent" onClose={onClose} onDone={onDone}
       initial={{ fullName: parent.fullName ?? '', phone: parent.phone ?? '', email: parent.email ?? '', allowLogin: parent.loginAllowed ? 'yes' : 'no' }}
       fields={[{ name: 'fullName', label: 'Name', type: 'text', required: true }, ...loginFields]}
       extra={can('POST /riders/:/login-email') && parent.loginAllowed && parent.email ? (
@@ -40,7 +41,6 @@ export function EditParent({ riderId, parent, onClose, onDone }: { riderId: stri
 /** Edit rider, asking what the New rider form asks: an adult has their own contact and login, a child uses the parent's. */
 export function EditRider({ rider, onClose, onDone, onEditParent }: { rider: RiderDetail; onClose: () => void; onDone: () => void; onEditParent: (p: ParentAccount) => void }) {
   const { can } = useAuth();
-  const toast = useToast();
   const adult = adultOn(rider.dateOfBirth);
   const account = adult && can('PATCH /riders/:/account');
   const guardians = useQuery<{ guardians: ParentAccount[] }>(!adult && can('GET /riders/:/guardians') ? `/riders/${rider.id}/guardians` : null);
@@ -52,11 +52,14 @@ export function EditRider({ rider, onClose, onDone, onEditParent }: { rider: Rid
     ecName: rider.emergencyContact?.name ?? '', ecPhone: rider.emergencyContact?.phone ?? '', medicalNotes: rider.medicalNotes ?? '', allergies: rider.allergies ?? '',
     heightCm: rider.heightCm ? String(rider.heightCm) : '', ridingExperience: rider.ridingExperience ?? '', preferences: rider.preferences ?? '', restrictions: rider.restrictions ?? '',
   };
-  const details: FieldDef[] = [
-    { name: 'ecName', label: 'Emergency contact name', type: 'text' }, { name: 'ecPhone', label: 'Emergency contact phone', type: 'tel' },
+  const hidden: FieldDef[] = [
     { name: 'medicalNotes', label: 'Medical notes', type: 'textarea' }, { name: 'allergies', label: 'Allergies', type: 'textarea' },
     { name: 'heightCm', label: 'Height (cm)', type: 'number', min: 50 }, { name: 'ridingExperience', label: 'Riding experience', type: 'textarea' },
     { name: 'preferences', label: 'Preferences', type: 'textarea' }, { name: 'restrictions', label: 'Restrictions', type: 'textarea' },
+  ];
+  const details: FieldDef[] = [
+    { name: 'ecName', label: 'Emergency contact name', type: 'text' }, { name: 'ecPhone', label: 'Emergency contact phone', type: 'tel' },
+    ...(SHOW.riderDetails ? hidden : []),
   ];
   const fields: FieldDef[] = [
     { name: 'fullName', label: 'Name', type: 'text', required: true },
@@ -67,7 +70,7 @@ export function EditRider({ rider, onClose, onDone, onEditParent }: { rider: Rid
     ...details.map((f) => ({ ...f, showIf: more })),
   ];
   return (
-    <FormDialog title="Edit rider" onClose={onClose} onDone={onDone} initial={initial} fields={fields}
+    <FormDialog done="Rider details updated" title="Edit rider" onClose={onClose} onDone={onDone} initial={initial} fields={fields}
       intro={!adult && parent ? (
         <div className="note parent-line">
           <span><span className="sub">{tr('Parent')}</span><br /><b>{parent.fullName}</b> · {[parent.phone, parent.email].filter(Boolean).join(' · ')}</span>
@@ -87,10 +90,13 @@ export function EditRider({ rider, onClose, onDone, onEditParent }: { rider: Rid
         await api('PATCH', `/riders/${rider.id}`, {
           fullName: v.fullName, dateOfBirth: v.dateOfBirth, weightKg: numberOrNull(v.weightKg),
           ...(account ? { phone: digits(v.phone), email: mail } : {}),
-          emergencyContact: contactFrom(v.ecName, v.ecPhone), medicalNotes: v.medicalNotes || null, allergies: v.allergies || null,
-          heightCm: numberOrNull(v.heightCm), ridingExperience: textOrNull(v.ridingExperience), preferences: textOrNull(v.preferences), restrictions: textOrNull(v.restrictions),
+          emergencyContact: contactFrom(v.ecName, v.ecPhone),
+          // A field that is not on the form is not sent, so what was saved before stays as it is.
+          ...(SHOW.riderDetails ? {
+            medicalNotes: v.medicalNotes || null, allergies: v.allergies || null,
+            heightCm: numberOrNull(v.heightCm), ridingExperience: textOrNull(v.ridingExperience), preferences: textOrNull(v.preferences), restrictions: textOrNull(v.restrictions),
+          } : {}),
         });
-        toast('Saved');
       }} />
   );
 }

@@ -17,7 +17,7 @@ export function GuardianDialog({ riderId, onClose, onDone }: { riderId: string; 
   const link = (accountId: string) => post(`/riders/${riderId}/guardians`, { accountId });
   if (adding) {
     return (
-      <FormDialog title="New parent or guardian" submit="Create and link" onClose={() => setAdding(false)} onDone={onDone}
+      <FormDialog done="Parent added and linked" title="New parent or guardian" submit="Create and link" onClose={() => setAdding(false)} onDone={onDone}
         fields={[
           { name: 'fullName', label: 'Full name', type: 'text', required: true },
           { name: 'phone', label: 'Mobile Number', type: 'tel', hint: 'Digits with an optional leading +. Give a mobile number or an email.' },

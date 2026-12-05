@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -6,7 +7,7 @@ import { useBranch } from '../lib/branch';
 import { label } from '../lib/format';
 import { qs, useQuery } from '../lib/useApi';
 import { FormDialog } from '../ui/FormDialog';
-import { Btn, Card, Load, Table } from '../ui/kit';
+import { Btn, Card, Load, Table, toastAfterReload } from '../ui/kit';
 
 interface Named { level: string; name: string | null }
 const usual = (level: string) => level.charAt(0).toUpperCase() + level.slice(1);
@@ -24,7 +25,7 @@ export function SkillLevels() {
         { head: 'Name', cell: (l) => <b>{l.name ?? label(l.level)}</b> },
       ]} />}</Load>
       {edit && q.data && (
-        <FormDialog title="Skill Level names" onClose={() => setEdit(false)} onDone={() => window.location.reload()}
+        <FormDialog title="Skill Level names" onClose={() => setEdit(false)} onDone={() => { toastAfterReload(tr('Skill level names updated')); window.location.reload(); }}
           initial={Object.fromEntries(q.data.levels.map((l) => [l.level, l.name ?? '']))}
           fields={LEVELS.map((l) => ({ name: l, label: `Level ${LEVELS.indexOf(l) + 1} (${usual(l)})`, type: 'text' as const, hint: 'Empty keeps the usual name.' }))}
           onSubmit={(v) => api('PUT', '/skill-levels', { branchId, names: Object.fromEntries(LEVELS.map((l) => [l, String(v[l] ?? '')])) })} />

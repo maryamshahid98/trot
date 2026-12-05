@@ -9,6 +9,7 @@ import { qs, useQuery } from '../lib/useApi';
 import { DateField } from '../ui/DateField';
 import { Badge, Btn, Card, Load, Modal, Pager, PageHead, Table, Tabs } from '../ui/kit';
 import { ClassDialog } from './ClassDialog';
+import { Reviews } from './Reviews';
 import { RiderDialog } from './people/RiderDialog';
 
 interface Row {
@@ -49,7 +50,7 @@ function BookingDetail({ booking, onClose, onChanged }: { booking: Row; onClose:
   );
 }
 
-/** Every booking, one row each. New bookings are made on Slots. */
+/** Every booking, one row each. New bookings are made from the rider. */
 export function Bookings() {
   const { branchId, branch } = useBranch();
   const [period, setPeriod] = useState<Period>('upcoming');
@@ -79,6 +80,7 @@ export function Bookings() {
         </>
       } />
       <div className="page">
+        <Reviews branchId={branchId} onChanged={q.reload} />
         <Card flex>
           <div className="filters">
             <input aria-label="Search bookings" placeholder="Name, mobile or ID" value={text} onChange={(e) => { setText(e.target.value); setOffset(0); }} />

@@ -44,9 +44,9 @@ export function SlotDialog({ slot, rides, onClose, onChanged }: { slot: Slot; ri
 
       {sub === 'book' && <BookSlots slot={slot} onClose={() => setSub(null)} onDone={refresh} />}
       {sub === 'change' && <ChangeSlot slot={slot} onClose={() => setSub(null)} onDone={refresh} />}
-      {sub === 'close' && <Confirm title="Close this slot?" text={`${fmtTime(slot.startsAt)} · ${slot.arenaName}`} danger onClose={() => setSub(null)} onDone={gone} action={() => api('DELETE', `/slots/${slot.id}`)} />}
+      {sub === 'close' && <Confirm done="Slot closed" title="Close this slot?" text={`${fmtTime(slot.startsAt)} · ${slot.arenaName}`} danger onClose={() => setSub(null)} onDone={gone} action={() => api('DELETE', `/slots/${slot.id}`)} />}
       {sub === 'cancel' && (
-        <FormDialog title="Cancel this slot" submit="Cancel slot" onClose={() => setSub(null)} onDone={gone} initial={{ cause: 'club' }}
+        <FormDialog done="Slot cancelled" title="Cancel this slot" submit="Cancel slot" onClose={() => setSub(null)} onDone={gone} initial={{ cause: 'club' }}
           fields={[{ name: 'cause', label: 'Why', type: 'select', required: true, options: opts(CANCEL_CAUSES_CLASS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'Every booking in this slot is cancelled, package rides go back, and the slot is closed. Money already paid must be refunded or credited on each receipt.' }]}
           onSubmit={(v) => post(`/slots/${slot.id}/cancel`, { cause: v.cause, reason: v.reason })} />
       )}

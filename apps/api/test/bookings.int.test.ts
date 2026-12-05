@@ -228,12 +228,10 @@ describe('POST /bookings: the rules', () => {
     assert.deepEqual(codes(clash), ['RIDER_OVERLAP']);
   });
 
-  test('a third class on the same day is refused (limit is 2)', async () => {
+  test('there is no limit on rides in one day when they do not overlap', async () => {
     const c = await customer();
     const day = randomDay();
-    for (const h of [8, 10]) assert.equal((await book(c.token, { occurrenceId: await makeClass({ startsAt: day + h * HOUR }), riderId: c.riderId, payWith: 'office' })).status, 201);
-    const third = await book(c.token, { occurrenceId: await makeClass({ startsAt: day + 12 * HOUR }), riderId: c.riderId, payWith: 'office' });
-    assert.deepEqual(codes(third), ['DAILY_LIMIT']);
+    for (const h of [8, 10, 12, 14]) assert.equal((await book(c.token, { occurrenceId: await makeClass({ startsAt: day + h * HOUR }), riderId: c.riderId, payWith: 'office' })).status, 201);
   });
 
   test('a cancelled booking frees the slot to book again', async () => {
@@ -404,15 +402,15 @@ describe('POST /bookings/:id/cancel', () => {
     assert.equal(await liveBookings(x.occ), 0);
   });
 
-  test('cancelling late uses the class', async () => {
-    const x = await booked({ startsAt: Date.now() + 2 * HOUR, pay: 'package' });
+  test('cancelling just before the start still gives the class back', async () => {
+    const x = await booked({ startsAt: Date.now() + 5 * 60_000, pay: 'package' });
     const r = await cancel(x.token, x.bookingId);
     assert.equal(r.status, 201, r.text);
-    assert.equal(r.body.consumedClass, true);
-    assert.equal(r.body.returnedToPackage, false);
-    assert.equal(await balanceOf(x.pack!), 1);
+    assert.equal(r.body.consumedClass, false);
+    assert.equal(r.body.returnedToPackage, true);
+    assert.equal(await balanceOf(x.pack!), 2);
     const row = (await ctx.admin.query(`SELECT status, consumed_class, cancel_cause FROM bookings WHERE id = $1`, [x.bookingId])).rows[0];
-    assert.deepEqual(row, { status: 'cancelled', consumed_class: true, cancel_cause: 'customer' });
+    assert.deepEqual(row, { status: 'cancelled', consumed_class: false, cancel_cause: 'customer' });
   });
 
   test('cancelling an office booking touches no package', async () => {

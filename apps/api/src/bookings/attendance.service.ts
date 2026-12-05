@@ -12,7 +12,7 @@ import {
 } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
-import { CancelClass, CompleteClass, IdParam, LessonRecord, SetAttendance } from './bookings.schemas.ts';
+import { CancelClass, CompleteClass, IdParam, LessonRecord, MarkAttendance, SetAttendance } from './bookings.schemas.ts';
 import { loadRiderFacts, lockOccurrence, packageCost, returnPackageClass, toBooking, toOccurrence } from './core.ts';
 import type { Tx } from '../common/sql.ts';
 
@@ -58,6 +58,54 @@ export class AttendanceService {
       await c.query(`UPDATE bookings SET status = $2 WHERE id = $1`, [id, BOOKING_STATUS.CHECKED_IN]);
       await writeAudit(c, user, row.branchId, AUDIT.BOOKING_CHECK_IN, ENTITY.BOOKING, id, { occurrenceId: row.occurrenceId });
       return { id, status: BOOKING_STATUS.CHECKED_IN };
+    });
+  }
+
+  /**
+   * The Attendance screen: present, late or absent in one step, and corrected the same way. A coach may do it for their own rides on the
+   * day of the ride and the day after; later, only a manager or the owner. The package ride is counted to match: used when the rider came,
+   * and when they were absent if the club's rules say a no-show uses it.
+   */
+  async mark(rawId: string, body: unknown, user: AuthUser) {
+    const { attendance } = parse(MarkAttendance, body);
+    const here = attendance !== 'absent';
+    const now = Date.now();
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+      const { id, row, occ } = await this.load(c, rawId, user);
+      if (row.status === BOOKING_STATUS.CANCELLED) throw new ConflictException(problem('This booking was cancelled.', FLOW_PROBLEM.NOT_CHECKABLE));
+      if (occ.status === OCCURRENCE_STATUS.CANCELLED || occ.status === OCCURRENCE_STATUS.DRAFT) throw new ConflictException(problem('This ride is not running.', FLOW_PROBLEM.CLASS_NOT_RUNNING));
+      const before = (await c.query(`SELECT attendance, in_review AS "inReview" FROM bookings WHERE id = $1`, [id])).rows[0];
+      if (before.inReview) throw new ConflictException(problem('This booking was never approved.', FLOW_PROBLEM.NOT_CHECKABLE));
+      if (here && row.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT) throw new ConflictException(problem('Payment at the office is not recorded yet.', FLOW_PROBLEM.PAYMENT_PENDING));
+      if (here && now < occ.startsAt - LIMITS.checkInOpensMinutes * MS.minute) throw new ConflictException(problem(`Attendance opens ${LIMITS.checkInOpensMinutes} minutes before the ride.`, FLOW_PROBLEM.CHECKIN_TOO_EARLY));
+      if (!here && now < occ.startsAt) throw new ConflictException(problem('The ride has not started yet.', FLOW_PROBLEM.NO_SHOW_TOO_EARLY));
+      if (user.role !== ROLE.MANAGER && user.role !== ROLE.OWNER) {
+        // Days are counted on the club's own clock.
+        const age = (await c.query(`SELECT (now() AT TIME ZONE time_zone)::date - (to_timestamp($2::double precision / 1000) AT TIME ZONE time_zone)::date AS days FROM branches WHERE id = $1`, [row.branchId, occ.startsAt])).rows[0];
+        if (age.days > LIMITS.attendanceOpenDays) throw new ForbiddenException(problem('Attendance for this ride is closed. Ask a manager to change it.', 'ATTENDANCE_CLOSED'));
+      }
+      // Before the ride ends, someone not yet on the horse is held to the same rules as at check-in.
+      if (here && row.status === BOOKING_STATUS.CONFIRMED && now < occ.endsAt) {
+        if (row.riderStatus !== RIDER_STATUS.ACTIVE) throw new ConflictException(problem('This rider is not approved to ride.', FLOW_PROBLEM.RIDER_NOT_ACTIVE));
+        const documents = documentReasons((await loadRiderFacts(c, row.riderId, now))!, occ, await loadPolicy(c, row.branchId));
+        if (documents.length) throw new ConflictException({ message: 'This rider cannot be checked in.', problems: documents });
+      }
+      const fromPackage = row.payWith === PAY_WITH.PACKAGE && !!row.packageId && row.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT;
+      const uses = fromPackage && (here || (await loadPolicy(c, row.branchId)).noShowConsumesClass);
+      if (fromPackage) {
+        const cost = await packageCost(c, row.packageId, id);
+        const spent = Number((await c.query(`SELECT coalesce(-sum(delta), 0) AS n FROM package_ledger WHERE rider_package_id = $1 AND booking_id = $2`, [row.packageId, id])).rows[0].n);
+        const change = (uses ? cost : 0) - spent;
+        if (change !== 0) {
+          await c.query(`INSERT INTO package_ledger (rider_package_id, delta, reason, ref_key, booking_id, note, by_account) VALUES ($1,$2,'adjustment',$3,$4,$5,$6)`, [
+            row.packageId, -change, `attendance:${id}:${randomUUID()}`, id, `Attendance marked ${attendance}`, user.id,
+          ]);
+        }
+      }
+      const status = here ? BOOKING_STATUS.COMPLETED : BOOKING_STATUS.NO_SHOW;
+      await c.query(`UPDATE bookings SET status = $2, attendance = $3, consumed_class = $4, hold_expires_at = NULL WHERE id = $1`, [id, status, attendance, uses]);
+      await writeAudit(c, user, row.branchId, 'booking.attendance', ENTITY.BOOKING, id, { from: before.attendance ?? row.status, to: attendance, occurrenceId: occ.id });
+      return { id, status, attendance };
     });
   }
 

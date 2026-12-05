@@ -14,7 +14,7 @@ import { calendarFile } from './calendar.ts';
 import { branchFor } from '../common/branch.ts';
 import { CalendarQuery, CancelBooking, CreateBooking, IdParam, RegisterQuery, RosterQuery } from './bookings.schemas.ts';
 import {
-  evaluate, expireStaleHolds, insertBooking, LIVE, lockOccurrence, policyFor, promoteWaitlist, returnPackageClass, toBooking, toOccurrence,
+  evaluate, expireStaleHolds, insertBooking, LIVE, lockOccurrence, cancelPolicy, promoteWaitlist, returnPackageClass, toBooking, toOccurrence,
 } from './core.ts';
 import { AssignmentsService } from '../horses/assignments.service.ts';
 import { pgErrorCode } from '../common/errors.ts';
@@ -122,7 +122,7 @@ export class BookingsService {
     const { id } = parse(IdParam, { id: rawId });
     const { cause = CANCEL_CAUSE.CUSTOMER } = parse(CancelBooking, body);
     const customer = user.role === ROLE.CUSTOMER;
-    // Only staff can say the club or the weather caused it. A customer cannot waive their own late fee that way.
+    // Only staff can say the club or the weather caused it. A customer cannot pass off their own cancellation as the club's.
     if (customer && cause !== CANCEL_CAUSE.CUSTOMER) throw new ForbiddenException('Only staff can cancel because of the club or the weather.');
     const now = Date.now();
 
@@ -143,7 +143,7 @@ export class BookingsService {
       ).rows[0];
 
       const policy = await loadPolicy(c, occRow.branchId);
-      const decision = decideCancellation(toBooking(row), toOccurrence(occRow), now, cause, policyFor(policy, occRow));
+      const decision = decideCancellation(toBooking(row), toOccurrence(occRow), now, cause, cancelPolicy(policy));
       if (!decision.allowed) throw new ConflictException({ message: decision.reason, problems: [{ code: PROBLEM.CANNOT_CANCEL, message: decision.reason }] });
       if (row.inReview) Object.assign(decision, { consumesClass: false, returnsPackageClass: false, reason: 'Cancelled before approval.' });
       await c.query(`UPDATE bookings SET status = $2, in_review = false, cancelled_at = now(), cancel_cause = $3, consumed_class = $4 WHERE id = $1`, [id, BOOKING_STATUS.CANCELLED, cause, decision.consumesClass]);
@@ -170,7 +170,7 @@ export class BookingsService {
       ).rows[0];
       if (!row) throw new NotFoundException('Booking not found.');
       const occRow = (await lockOccurrence(c, row.occurrenceId))!;
-      const decision = decideCancellation(toBooking(row), toOccurrence(occRow), Date.now(), cause, policyFor(await loadPolicy(c, occRow.branchId), occRow));
+      const decision = decideCancellation(toBooking(row), toOccurrence(occRow), Date.now(), cause, cancelPolicy(await loadPolicy(c, occRow.branchId)));
       const paid = (
         await c.query(
           `SELECT r.id AS "receiptId", r.number, r.amount_minor AS "paidMinor",

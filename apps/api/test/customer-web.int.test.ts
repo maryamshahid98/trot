@@ -224,6 +224,13 @@ describe('changing and paying for weekly bookings', () => {
     assert.ok((await w.look()).bookings[0]!.receiptNumber, 'the receipt stays with the booking');
   });
 
+  test('a family can move a booking right up to the start', async () => {
+    const w = await weekly(5);
+    await ctx.admin.query(`UPDATE occurrences SET during = tstzrange(now() + interval '5 minutes', now() + interval '65 minutes') WHERE id = (SELECT occurrence_id FROM bookings WHERE id = $1)`, [w.ids[0]]);
+    const moved = await post(`/bookings/${w.ids[0]}/reschedule`, w.me.token, { occurrenceId: w.later[0] });
+    assert.equal(moved.body.moved, 1, moved.text);
+  });
+
   test('a booking cannot move to a different class, a different price, or by another family', async () => {
     const w = await weekly(4);
     const elsewhere = await makeClass({ startsAt: base + 200 * week });
@@ -361,14 +368,15 @@ describe('someone who came to the club first, then signs in online', () => {
     assert.deepEqual([seen.riders, seen.bookings], [[rider], [booking]]);
   });
 
-  test('a child entered with the parent’s email becomes their ward; a child who already has a guardian is not moved', async () => {
+  test('a child entered with the parent’s email becomes their ward; the same email cannot then be given to another family’s child', async () => {
     const desk = await staff('reception');
     const email = address();
     const mine = await deskRider(desk.token, { dateOfBirth: '2017-03-03', isWalkIn: true, email });
     const parent = await post('/accounts/customers', desk.token, { branchId: BRANCH, fullName: 'Other Parent', email: address() });
-    const theirs = await deskRider(desk.token, { dateOfBirth: '2017-04-04', guardianAccountId: parent.body.id, email });
+    const theirs = await post('/riders', desk.token, { branchId: BRANCH, fullName: `Other Child ${email}`, dateOfBirth: '2017-04-04', guardianAccountId: parent.body.id, email });
+    assert.equal(theirs.status, 409, theirs.text);
     const seen = await visible(await signUp(email));
-    assert.ok(seen.riders.includes(mine) && !seen.riders.includes(theirs));
+    assert.deepEqual(seen.riders, [mine]);
   });
 
   test('a profile added after the account exists appears at the next sign-in', async () => {

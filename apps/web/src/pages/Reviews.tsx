@@ -30,13 +30,13 @@ export function Reviews({ branchId, onChanged }: { branchId: string | null; onCh
         { head: '', right: true, width: '2fr', cell: (r) => (
           <span className="actions">
             <Btn small onClick={() => setRider(r.riderId)}>Open rider</Btn>
-            {can('POST /bookings/:/review') && <Btn small kind="primary" onClick={() => void act(() => post(`/bookings/${r.id}/review`, { decision: 'approve' }), 'Approved').then(refresh)}>Approve</Btn>}
+            {can('POST /bookings/:/review') && <Btn small kind="primary" onClick={() => void act(() => post(`/bookings/${r.id}/review`, { decision: 'approve' }), 'Booking approved').then(refresh)}>Approve</Btn>}
             {can('POST /bookings/:/review') && <Btn small kind="danger" onClick={() => setReject(r)}>Reject</Btn>}
           </span>
         ) },
       ]} />
       {rider && <RiderDialog riderId={rider} onClose={() => { setRider(null); refresh(); }} onChanged={refresh} />}
-      {reject && <FormDialog title={`Reject: ${reject.riderName}`} submit="Reject and release the place" onClose={() => setReject(null)} onDone={() => { setReject(null); refresh(); }}
+      {reject && <FormDialog done="Booking rejected" title={`Reject: ${reject.riderName}`} submit="Reject and release the place" onClose={() => setReject(null)} onDone={() => { setReject(null); refresh(); }}
         fields={[{ name: 'reason', label: 'Reason (sent to the family)', type: 'text', required: true }]} onSubmit={(v) => post(`/bookings/${reject.id}/review`, { decision: 'reject', reason: v.reason })} />}
     </Card>
   );

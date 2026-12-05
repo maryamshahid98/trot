@@ -3,6 +3,7 @@ import { MS } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
+import { slotsSql } from '../common/hours.ts';
 import { parse } from '../common/validate.ts';
 import { AUDIT, ENTITY, LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT, RIDE_PROBLEM, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
@@ -16,7 +17,11 @@ const problem = (message: string, code: string, field?: string) => ({ message, p
 const COLUMNS = `id, branch_id AS "branchId", name, description, price_minor AS "priceMinor", duration_minutes AS "durationMinutes", discount_percent AS "discountPercent", round(price_minor * (100 - discount_percent) / 100.0)::int AS "finalPriceMinor",
   min_level AS "minLevel", min_age_years AS "minAgeYears", active, to_char(active_from, 'YYYY-MM-DD') AS "activeFrom", to_char(active_to, 'YYYY-MM-DD') AS "activeTo",
   arena_id AS "arenaId", max_rider_weight_kg AS "maxRiderWeightKg", book_until_hours AS "bookUntilHours", cancel_hours AS "cancelHours", horse_required AS "horseRequired", trial, any_arena AS "anyArena", package_adjust AS "packageAdjust", own_package_only AS "ownPackageOnly", in_arena AS "inArena", location, outdoor_capacity AS "outdoorCapacity",
-  ARRAY(SELECT x.arena_id FROM ride_type_arenas x WHERE x.ride_type_id = ride_types.id ORDER BY x.arena_id) AS "arenaIds"`;
+  ARRAY(SELECT x.arena_id FROM ride_type_arenas x WHERE x.ride_type_id = ride_types.id ORDER BY x.arena_id) AS "arenaIds",
+  (SELECT json_build_object('weekdays', p.slot_weekdays, 'hours', ${slotsSql('p.id')},
+            'coachIds', ARRAY(SELECT x.coach_id FROM arena_coaches x WHERE x.arena_id = p.id ORDER BY x.coach_id))
+     FROM arenas p WHERE NOT ride_types.in_arena AND p.branch_id = ride_types.branch_id AND p.off_site AND p.removed_at IS NULL
+      AND EXISTS (SELECT 1 FROM arena_hours h WHERE h.arena_id = p.id) AND lower(p.name) = lower(btrim(ride_types.location))) AS "slotPlan"`;
 const EXTRA: Record<string, string> = { arenaId: 'arena_id', maxRiderWeightKg: 'max_rider_weight_kg', bookUntilHours: 'book_until_hours', cancelHours: 'cancel_hours', horseRequired: 'horse_required', trial: 'trial', anyArena: 'any_arena', discountPercent: 'discount_percent', packageAdjust: 'package_adjust', ownPackageOnly: 'own_package_only', inArena: 'in_arena', location: 'location', outdoorCapacity: 'outdoor_capacity' };
 
 /** Request field -> column. Only these names are ever put into the UPDATE, never anything the caller typed. */

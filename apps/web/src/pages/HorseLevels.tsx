@@ -32,7 +32,7 @@ export function HorseLevels() {
         { head: '', right: true, width: '0.7fr', cell: (l) => (can('PUT /horse-levels/:') ? <Btn small onClick={() => setEdit(l)}>Edit</Btn> : null) },
       ]} />}</Load>
       {edit && (
-        <FormDialog title={`${label(edit.level)} horses`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); q.reload(); }}
+        <FormDialog done="Horse level limits updated" title={`${label(edit.level)} horses`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); q.reload(); }}
           initial={{ riderLevels: edit.riderLevels, ...Object.fromEntries(LIMITS.map(([key]) => [key, edit[key] === null ? '' : String(edit[key])])) }}
           fields={[
             { name: 'riderLevels', label: 'Riders these horses may carry', type: 'checks', options: opts(LEVELS) },

@@ -25,7 +25,24 @@ export const isEmail = (s: string): boolean => /^\S+@\S+\.\S+$/.test(s.trim());
 /** Arabic is hidden until its translation covers every screen. The translation files are kept. */
 export const ARABIC_ENABLED: boolean = false;
 /** Screens the club's sheet does not ask for. They are only hidden: their data and rules are kept, and each can be switched back on here. */
-export const SHOW: Record<'waitlist' | 'incidents' | 'progress' | 'messages' | 'horseCare', boolean> = { waitlist: false, incidents: false, progress: false, messages: false, horseCare: false };
+export const SHOW: Record<
+  'waitlist' | 'incidents' | 'progress' | 'messages' | 'horseCare'
+  | 'waivers' | 'activityLog' | 'bookingRules' | 'documents' | 'riderDetails' | 'riderLimits' | 'staffLeave' | 'qualifications' | 'horseWorkload' | 'rideExtras' | 'packageLevels' | 'rideLevels' | 'onePerRider' | 'extraRoles' | 'slotsScreen',
+  boolean
+> = {
+  waitlist: false, incidents: false, progress: false, messages: false, horseCare: false,
+  waivers: false, activityLog: false, bookingRules: false,
+  documents: false,
+  riderDetails: false, // medical notes, allergies, height, riding experience, preferences, restrictions
+  riderLimits: false, // the "pending review", "restricted" and "suspended" statuses
+  staffLeave: false, qualifications: false, horseWorkload: false,
+  rideExtras: false, // needs its own package, booking cut-off, free cancellation hours
+  packageLevels: false,
+  onePerRider: false, // a ride type a rider may take only once
+  extraRoles: false, // staff roles other than manager and coach (the owner is not given out from the screen)
+  slotsScreen: false, // the week grid of booked times; bookings are seen on Bookings and made from the rider
+  rideLevels: false, // a ride type's own skill level: an arena ride takes the arena's, an outdoor ride is open to all levels
+};
 export const LOCALE = { EN: 'en', AR: 'ar' } as const;
 export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
 
@@ -41,6 +58,7 @@ export const PATH = {
   SECURITY: '/security',
   DASHBOARD: '/',
   CALENDAR: '/calendar',
+  ATTENDANCE: '/attendance',
   BOOKINGS: '/bookings',
   PEOPLE: '/people',
   HORSES: '/horses',
@@ -61,6 +79,7 @@ export const NAV = [
   { group: 'Set up the club', key: 'offers', path: PATH.OFFERS, icon: 'M20 12l-8 8-9-9V4h7zM7.5 7.5h.01', roles: FRONT, needs: 'GET /package-types' },
   { group: 'Set up the club', key: 'horses', path: PATH.HORSES, icon: 'M4 20V9l4-5 3 3h4l5 5v8', roles: ALL_STAFF, needs: 'GET /horses' },
   { group: 'Run the club', key: 'calendar', path: PATH.CALENDAR, icon: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M8 3v4M16 3v4', roles: ALL_STAFF, needs: 'GET /schedule' },
+  { group: 'Run the club', key: 'attendance', path: PATH.ATTENDANCE, icon: 'M9 12l2 2 4-4M5 4h14v16H5z', roles: [ROLE.COACH, ...MANAGERS], needs: 'GET /bookings' },
   { group: 'Run the club', key: 'people', path: PATH.PEOPLE, icon: 'M2 20a7 7 0 0 1 14 0M18 20a6 6 0 0 0-3-5M16 4.5a3.5 3.5 0 0 1 0 7M9 4.5a3.5 3.5 0 1 0 0 7', roles: FRONT, needs: 'GET /riders' },
   { group: 'Run the club', key: 'bookings', path: PATH.BOOKINGS, icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z', roles: FRONT, needs: 'GET /bookings/register' },
   { group: 'Run the club', key: 'staff', path: PATH.STAFF, icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0', roles: ALL_STAFF, needs: 'GET /staff-leave' },
@@ -84,12 +103,12 @@ export const CANCEL_CAUSES = ['customer', 'club', 'weather'] as const;
 export const ADJUSTMENT_KINDS = ['refund', 'credit', 'write_off', 'correction'] as const;
 export const BOOKING_STATUS = { PENDING_OFFICE_PAYMENT: 'pending_office_payment', CONFIRMED: 'confirmed', CHECKED_IN: 'checked_in', COMPLETED: 'completed', CANCELLED: 'cancelled', NO_SHOW: 'no_show' } as const;
 export const OCCURRENCE_STATUS = { DRAFT: 'draft', PUBLISHED: 'published', IN_PROGRESS: 'in_progress', COMPLETED: 'completed', CANCELLED: 'cancelled' } as const;
-export const RIDER_STATUSES = ['active', 'restricted', 'suspended', 'inactive'] as const;
+export const RIDER_STATUSES: readonly string[] = SHOW.riderLimits ? ['active', 'restricted', 'suspended', 'inactive'] : ['active', 'inactive'];
 export const RIDER_FILTER_STATUSES = ['draft', 'pending_review', 'active', 'restricted', 'suspended', 'inactive', 'archived'] as const;
 export const HORSE_STATUSES = ['available', 'resting', 'reserved', 'under_training', 'medical_hold', 'injured', 'retired', 'deceased'] as const;
 export const DOC_KINDS = ['medical_form', 'waiver', 'photo_permission', 'id_document'] as const;
 export const PACKAGE_STATUSES_SETTABLE = ['active', 'frozen', 'cancelled'] as const;
-export const ASSIGNABLE_ROLES = ['coach', 'stable_hand', 'reception', 'manager', 'scheduler', 'finance', 'auditor', 'director'] as const;
+export const ASSIGNABLE_ROLES: readonly string[] = SHOW.extraRoles ? ['coach', 'stable_hand', 'reception', 'manager', 'scheduler', 'finance', 'auditor', 'director'] : ['coach', 'manager'];
 /** Who may manage whom: only people ranked below you, and only roles below your own (kept in step with ROLE_RANK in the API). */
 export const ROLE_RANK: Record<string, number> = { customer: 0, coach: 1, stable_hand: 1, reception: 1, finance: 1, scheduler: 1, auditor: 1, manager: 2, director: 2.5, owner: 3 };
 /** Titles the server refuses a rider's medical details and documents, and a rider's money (kept in step with apps/api/src/auth/titles.ts). */
@@ -100,12 +119,14 @@ export const TITLE_SCREENS: Record<string, readonly string[]> = {
   scheduler: ['dashboard', 'calendar', 'bookings', 'people', 'horses', 'staff', 'security'],
   finance: ['dashboard', 'calendar', 'bookings', 'people', 'offers', 'money', 'reports', 'security'],
 };
-const HIDDEN_MENU: readonly string[] = [...(SHOW.progress ? [] : ['progress']), ...(SHOW.messages ? [] : ['comms'])];
+const HIDDEN_MENU: readonly string[] = [...(SHOW.progress ? [] : ['progress']), ...(SHOW.messages ? [] : ['comms']), ...(SHOW.slotsScreen ? [] : ['calendar'])];
 /** What a signed-in person may see in the menu. */
 export const menuFor = (role: string, title: string | undefined, can: (request: string) => boolean) => {
   // A limited title has its own list of screens; everyone else follows each menu item's roles.
   const own = title ? TITLE_SCREENS[title] : undefined;
-  return NAV.filter((n) => !HIDDEN_MENU.includes(n.key) && (own ? own.includes(n.key) : (n.roles as readonly string[]).includes(role)) && can(n.needs));
+  // Without leave requests, the Staff screen has nothing for someone who may not see the accounts.
+  const empty = (key: string) => key === 'staff' && !SHOW.staffLeave && !can('GET /accounts');
+  return NAV.filter((n) => !HIDDEN_MENU.includes(n.key) && !empty(n.key) && (own ? own.includes(n.key) : (n.roles as readonly string[]).includes(role)) && can(n.needs));
 };
 export const ACCOUNT_STATUSES_SETTABLE = ['active', 'locked'] as const;
 export const INCIDENT_SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
@@ -117,7 +138,7 @@ export const INCIDENT_TRANSITIONS: Record<string, readonly string[]> = {
 export const CANCEL_CAUSES_CLASS = ['club', 'weather'] as const;
 export const HORSE_SELECTION_MODES = ['staff_assigns', 'customer_chooses_with_approval'] as const;
 export const POLICY_NUMBERS = [
-  'freeCancelHoursBefore', 'officeHoldMinutes', 'maxUnpaidSessions', 'waitlistOfferMinutes', 'maxBookingsPerRiderPerDay', 'guardianRequiredUnderAge',
+  'freeCancelHoursBefore', 'officeHoldMinutes', 'maxUnpaidSessions', 'waitlistOfferMinutes', 'guardianRequiredUnderAge',
   'horseMaxSessionsPerDay', 'horseMaxSessionsPerWeek', 'horseMinRestBetweenMinutes', 'adjustmentManagerThresholdMinor',
 ] as const;
 export const POLICY_FLAGS = ['lateCancelConsumesClass', 'noShowConsumesClass', 'allowManagerUnpaidConfirmation', 'requireMedicalForm', 'requireWaiver'] as const;

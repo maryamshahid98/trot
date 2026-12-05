@@ -15,10 +15,11 @@ import { slotsSql } from '../common/hours.ts';
 import type { Slot as Hours } from '../common/hours.ts';
 import { isoTime } from '../common/schemas.ts';
 import { parse } from '../common/validate.ts';
-import { CANCEL_CAUSE, CLASS_CANCEL_CAUSES, LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT, ROLE } from '../config/constants.ts';
+import { CANCEL_CAUSE, CLASS_CANCEL_CAUSES, LIMITS, OCCURRENCE_STATUS, PG_ERROR, PROBLEM, RIDE_FORMAT, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { AssignmentsService } from '../horses/assignments.service.ts';
 import { fill, horizon, missing, outside } from './auto-slots.ts';
+import { freeTimes } from './availability.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 import { RidesService } from './rides.service.ts';
@@ -45,27 +46,47 @@ const Open = z.object({
   coachIds: z.array(uuid).max(LIMITS.arenaCoachesMax).optional(),
 });
 const List = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime });
-const Book = z.object({ riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional() })
+/** A slot's own id, or the key of a free time nobody has booked yet (place, start, minutes). */
+const slotKey = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(_\d{12,14}_\d{2,3})?$/i, 'must be a slot');
+const Free = z.object({ branchId: uuid.optional(), rideTypeId: uuid, riderId: uuid.optional(), from: day, to: day });
+const Book = z.object({ riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional(), payAtSession: z.boolean().optional() })
   .refine((v) => v.payWith !== 'package' || !!v.packageId, { message: 'choose the package', path: ['packageId'] });
-const BookMany = z.object({ slotIds: z.array(uuid).min(1).max(60).refine((a) => new Set(a).size === a.length, 'must not repeat a slot'), riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional() });
+const BookMany = z.object({ slotIds: z.array(slotKey).min(1).max(60).refine((a) => new Set(a).size === a.length, 'must not repeat a slot'), riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional(), payAtSession: z.boolean().optional(),
+  /** When the package has too few rides left for a slot, that slot is booked to be paid for instead of being refused. */
+  elsePayAtOffice: z.boolean().optional() });
 const Id = z.object({ id: uuid });
+const Key = z.object({ id: slotKey });
 const Change = z.object({ startsAt: isoTime.optional(), arenaId: uuid.optional(), coachId: uuid.optional(), capacity: places.optional() });
 const Cancel = z.object({ cause: z.enum(CLASS_CANCEL_CAUSES).default(CANCEL_CAUSE.CLUB), reason: z.string().trim().min(1, 'a reason is required').max(LIMITS.reasonMax) });
 const MoveIn = z.object({ bookingId: uuid });
+const timings = z.array(z.object({ from: clock, to: clock })).max(6)
+  .refine((a) => a.every((x) => x.from < x.to), 'each part of the day must end after it starts')
+  .refine((a) => [...a].sort((x, y) => x.from.localeCompare(y.from)).every((x, i, s) => i === 0 || s[i - 1]!.to <= x.from), 'the parts of the day must not overlap');
+const monthsAhead = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(6), z.literal(12)]);
+const OutdoorSchedule = z.object({
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1, 'choose at least one day').max(7),
+  hours: timings,
+  coachIds: z.array(uuid).max(LIMITS.arenaCoachesMax),
+});
 const Schedule = z.object({
   /** How far ahead slots are kept; 0 turns the automatic making off. */
-  monthsAhead: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(6), z.literal(12)]),
+  monthsAhead,
   minutes: z.number().int().min(15).max(600),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1, 'choose at least one day').max(7),
-  hours: z.array(z.object({ from: clock, to: clock })).max(6)
-    .refine((a) => a.every((x) => x.from < x.to), 'each part of the day must end after it starts')
-    .refine((a) => [...a].sort((x, y) => x.from.localeCompare(y.from)).every((x, i, s) => i === 0 || s[i - 1]!.to <= x.from), 'the parts of the day must not overlap'),
+  hours: timings,
   /** The day these timings take effect. */
   from: day,
   /** Only say what would happen. */
   dryRun: z.boolean().default(false),
 });
 const UNDO = Symbol('dry run');
+/** True when a booking was refused for one reason only: the package does not hold enough rides. */
+function onlyShortOfRides(e: unknown): boolean {
+  if (!(e instanceof HttpException)) return false;
+  const problems = (e.getResponse() as { problems?: { code: string }[] }).problems;
+  return !!problems?.length && problems.every((p) => p.code === PROBLEM.NO_PACKAGE_BALANCE);
+}
+interface ScheduleResult { created: number; removed: number; unavailable: number; until: string | null; affected: { slotId: string; startsAt: Date; riders: string[] }[] }
 
 const refuse = (message: string, field: string) => new BadRequestException({ message, problems: [{ field, message }] });
 const cannot = (code: string, message: string) => new UnprocessableEntityException({ message, problems: [{ code, message }] });
@@ -155,7 +176,9 @@ export class SlotsService {
             const id: string = (await c.query(`INSERT INTO slots (branch_id, arena_id, coach_id, during, capacity, extra) VALUES ($1,$2,$3,tstzrange($4::timestamptz,$5::timestamptz),$6,true) RETURNING id`, [branchId, arena.id, coachId, startsAt, endsAt, capacity])).rows[0].id;
             const why = (await c.query(
               `SELECT coalesce(${BLOCKED}, CASE WHEN EXISTS (SELECT 1 FROM occurrences o WHERE o.slot_id IS NULL AND o.status <> 'cancelled' AND o.during && s.during AND (o.arena_id = s.arena_id OR o.coach_id = s.coach_id))
-                                                 THEN 'A ride is already scheduled at this time.' END) AS why FROM slots s JOIN arenas a ON a.id = s.arena_id WHERE s.id = $1`, [id])).rows[0].why as string | null;
+                                                 THEN 'A ride is already scheduled at this time.'
+                               WHEN EXISTS (SELECT 1 FROM slots z WHERE z.arena_id = s.arena_id AND z.id <> s.id AND z.open AND z.during && s.during)
+                                                 THEN 'The coach or the arena is already taken at this time.' END) AS why FROM slots s JOIN arenas a ON a.id = s.arena_id WHERE s.id = $1`, [id])).rows[0].why as string | null;
             if (why) { reason = why; await c.query('ROLLBACK TO SAVEPOINT one_slot'); }
             else { done = true; created += 1; }
           } catch (e: unknown) {
@@ -285,6 +308,9 @@ export class SlotsService {
           `SELECT coalesce(${BLOCKED}, CASE WHEN EXISTS (SELECT 1 FROM occurrences o WHERE o.slot_id IS NULL AND o.status <> 'cancelled' AND o.during && s.during AND (o.arena_id = s.arena_id OR o.coach_id = s.coach_id))
                                              THEN 'A ride is already scheduled at this time.' END) AS why FROM slots s JOIN arenas a ON a.id = s.arena_id WHERE s.id = $1`, [id])).rows[0].why as string | null;
         if (why) throw cannot('SLOT_BLOCKED', why);
+        if ((await c.query(`SELECT 1 FROM slots s JOIN slots z ON z.arena_id = s.arena_id AND z.id <> s.id AND z.open AND z.during && s.during WHERE s.id = $1`, [id])).rowCount) {
+          throw new ConflictException({ message: 'The coach or the arena is already taken at that time.', problems: [{ code: 'CLASH', message: 'The coach or the arena is already taken at that time.' }] });
+        }
         const unfit = await c.query(
           `SELECT t.name FROM occurrences o JOIN slots s ON s.id = o.slot_id JOIN arenas a ON a.id = s.arena_id JOIN ride_types t ON t.id = o.ride_type_id
             WHERE s.id = $1 AND o.id = ANY($2::uuid[]) AND NOT (${FITS})`, [id, booked.map((x) => x.occurrenceId)]);
@@ -338,7 +364,7 @@ export class SlotsService {
 
   /** Moves one booking into another slot, keeping its ride type and payment. The ordinary reschedule rules decide. */
   async moveIn(rawId: string, body: unknown, user: AuthUser) {
-    const { id } = parse(Id, { id: rawId });
+    const { id } = parse(Key, { id: rawId });
     const { bookingId } = parse(MoveIn, body);
     const scoped = { branchIds: user.branchIds, role: user.role };
     const ride = await this.db.scoped(scoped, async (c) => {
@@ -364,6 +390,124 @@ export class SlotsService {
     }
   }
 
+  /** Puts the timings on a place (an arena or an outdoor place) and brings its slots into step from the day they take effect. */
+  private async applyTimings(c: Tx, id: string, a: { months: number | null; until: string | null }, b: Omit<z.infer<typeof Schedule>, 'dryRun'>, result: ScheduleResult) {
+    const { today, last } = await horizon(c, id, b.monthsAhead || 1);
+    const from = b.from > today ? b.from : today;
+    if (b.monthsAhead && from > last) throw refuse('The new timings must start within the months kept ahead.', 'from');
+    const dayBefore = new Date(Date.parse(`${from}T00:00:00Z`) - MS.day).toISOString().slice(0, 10);
+    const next = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + MS.day).toISOString().slice(0, 10);
+    // Days before the change that are not made yet are made now, while the old timings still stand.
+    if (a.months && a.until && next(a.until) <= dayBefore) result.created += await fill(c, id, next(a.until) > today ? next(a.until) : today, dayBefore);
+
+    await c.query(`DELETE FROM arena_hours WHERE arena_id = $1`, [id]);
+    for (const h of b.hours) await c.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,$2::time,$3::time)`, [id, h.from, h.to]);
+    await c.query(`UPDATE arenas SET auto_months = $2, slot_minutes = $3, slot_weekdays = $4, hours_from = $5::date WHERE id = $1`, [id, b.monthsAhead || null, b.minutes, b.weekdays, from]);
+
+    if (b.monthsAhead) {
+      // As far as slots already go, if that is further than the months now asked for.
+      const reach = (await c.query(`SELECT max((lower(s.during) AT TIME ZONE br.time_zone)::date)::text AS d FROM slots s JOIN branches br ON br.id = s.branch_id WHERE s.arena_id = $1 AND s.open`, [id])).rows[0].d as string | null;
+      const to = [last, reach ?? last, a.until ?? last].sort().at(-1)!;
+      for (const s of await outside(c, id, from, to)) {
+        if (s.riders.length) { result.affected.push({ slotId: s.id, startsAt: s.startsAt, riders: s.riders }); continue; }
+        await c.query(`UPDATE slots SET open = false WHERE id = $1`, [s.id]);
+        await c.query(`DELETE FROM horse_assignments x USING occurrences o WHERE o.id = x.occurrence_id AND o.slot_id = $1 AND o.status = $2`, [s.id, OCCURRENCE_STATUS.PUBLISHED]);
+        await c.query(`UPDATE occurrences SET status = $2 WHERE slot_id = $1 AND status = $3`, [s.id, OCCURRENCE_STATUS.CANCELLED, OCCURRENCE_STATUS.PUBLISHED]);
+        result.removed += 1;
+      }
+      result.created += await fill(c, id, from, to);
+      result.unavailable = await missing(c, id, from, to);
+      result.until = to;
+      await c.query(`UPDATE arenas SET slots_until = $2::date WHERE id = $1`, [id, to]);
+    } else {
+      await c.query(`UPDATE arenas SET slots_until = NULL WHERE id = $1`, [id]);
+    }
+    return from;
+  }
+
+  /**
+   * The opening times of an outdoor ride. They belong to its place (the place name, or the ride's own name when none is given), so
+   * rides with the same place name share them. Nothing is made from them until a time is booked.
+   */
+  async outdoorSchedule(rawRideTypeId: string, body: unknown, user: AuthUser) {
+    const { id } = parse(Id, { id: rawRideTypeId });
+    const b = parse(OutdoorSchedule, body);
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+      const t = (await c.query(
+        `SELECT branch_id AS "branchId", name, in_arena AS "inArena", location, duration_minutes AS minutes, outdoor_capacity AS capacity FROM ride_types WHERE id = $1 FOR UPDATE`, [id])).rows[0] as
+        { branchId: string; name: string; inArena: boolean; location: string | null; minutes: number; capacity: number | null } | undefined;
+      if (!t) throw new NotFoundException('Ride type not found.');
+      if (t.inArena) throw refuse('Time slots here are for outdoor rides. An arena has its own under Arena Setup.', 'hours');
+      const name = (t.location?.trim() || t.name.trim()).slice(0, 60);
+      if (b.hours.length) {
+        if (!t.capacity) throw refuse('Give the capacity: the calendar needs to know how many riders fit.', 'outdoorCapacity');
+        if (!b.hours.some((h) => minutesOf(h.from) + t.minutes <= minutesOf(h.to))) throw refuse('The ride is longer than the time slots.', 'hours');
+        if (!b.coachIds.length) throw refuse('Choose a coach: every ride needs one.', 'coachIds');
+        const known = (await c.query(`SELECT count(*)::int AS n FROM accounts a JOIN account_branches ab ON ab.account_id = a.id WHERE ab.branch_id = $1 AND a.role = $2 AND a.status = 'active' AND a.id = ANY($3::uuid[])`, [t.branchId, ROLE.COACH, b.coachIds])).rows[0].n as number;
+        if (known !== new Set(b.coachIds).size) throw refuse('Choose coaches of this branch.', 'coachIds');
+      } else if (!(await c.query(`SELECT 1 FROM arenas WHERE branch_id = $1 AND off_site AND removed_at IS NULL AND lower(name) = lower($2)`, [t.branchId, name])).rowCount) {
+        return { id };
+      }
+      const place = await this.outdoor(c, t.branchId, name, t.capacity ?? undefined);
+      await c.query(`UPDATE arenas SET slot_weekdays = $2, max_capacity = coalesce($3, max_capacity) WHERE id = $1`, [place.id, b.weekdays, t.capacity]);
+      await c.query(`DELETE FROM arena_hours WHERE arena_id = $1`, [place.id]);
+      for (const h of b.hours) await c.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,$2::time,$3::time)`, [place.id, h.from, h.to]);
+      await c.query(`DELETE FROM arena_coaches WHERE arena_id = $1`, [place.id]);
+      await c.query(`INSERT INTO arena_coaches (arena_id, coach_id) SELECT $1, x FROM unnest($2::uuid[]) AS x`, [place.id, [...new Set(b.coachIds)]]);
+      // The ride is booked only at its own place.
+      await c.query(`UPDATE ride_types SET location = $2 WHERE id = $1`, [id, name]);
+      await writeAudit(c, user, t.branchId, 'slots.schedule', 'arena', place.id, { rideTypeId: id, weekdays: b.weekdays, hours: b.hours });
+      return { id };
+    });
+  }
+
+  /** The free times for a ride type between two dates, for one rider when named. A family may ask only about its own riders. */
+  async availability(query: unknown, user: AuthUser) {
+    const q = parse(Free, query);
+    const branchId = branchFor(q.branchId, user);
+    const days = (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / MS.day;
+    if (!(days >= 0 && days <= 62)) throw refuse('Ask for at most two months at a time.', 'to');
+    return this.db.scoped({ branchIds: [branchId], role: user.role }, async (c) => {
+      if (user.role === ROLE.CUSTOMER) await this.ownRider(c, q.riderId, user);
+      const type = (await c.query(`SELECT id, name, round(price_minor * (100 - discount_percent) / 100.0)::int AS "priceMinor", duration_minutes AS "durationMinutes", package_adjust AS "packageAdjust" FROM ride_types WHERE id = $1`, [q.rideTypeId])).rows[0];
+      const times = await freeTimes(c, { ...q, branchId });
+      return { times: times.map((t) => ({ ...t, blocked: null, rideTypes: [type] })) };
+    });
+  }
+
+  private async ownRider(c: Tx, riderId: string | undefined, user: AuthUser) {
+    if (!riderId || !(await c.query(`SELECT 1 FROM riders r WHERE r.id = $1 AND ${OWNS_RIDER('r', '$2')}`, [riderId, user.id])).rowCount) throw new NotFoundException('Rider not found.');
+  }
+
+  /** The slot a booking goes into: the one named, or one written now for a free time that nobody had booked. */
+  private async slotFor(c: Tx, key: string, rideTypeId: string, riderId: string): Promise<string> {
+    const [arenaId, at, minutes] = key.split('_');
+    if (!at) return key;
+    const startsAt = new Date(Number(at));
+    const a = (await c.query(`SELECT a.branch_id AS "branchId", (to_timestamp($2::double precision / 1000) AT TIME ZONE br.time_zone)::date::text AS date FROM arenas a JOIN branches br ON br.id = a.branch_id WHERE a.id = $1`, [arenaId, at])).rows[0] as { branchId: string; date: string } | undefined;
+    if (!a) throw new NotFoundException('Slot not found.');
+    const free = (await freeTimes(c, { branchId: a.branchId, rideTypeId, riderId, from: a.date, to: a.date, ignoreRiderClash: true }))
+      .find((t) => t.arenaId === arenaId && t.startsAt.getTime() === startsAt.getTime() && (t.endsAt.getTime() - t.startsAt.getTime()) / MS.minute === Number(minutes));
+    if (!free) throw cannot('SLOT_BLOCKED', 'This time is no longer free: the place, the coach or a suitable horse is taken.');
+    if (!free.id.includes('_')) return free.id; // somebody else has just made it
+    // Empty slots left at this time are put away, so they do not hold the coach.
+    const empty = (await c.query(
+      `SELECT s.id FROM slots s WHERE s.open AND s.during && tstzrange($1::timestamptz, $2::timestamptz) AND (s.coach_id = $3 OR (s.arena_id = $4 AND s.during = tstzrange($1::timestamptz, $2::timestamptz)))
+          AND ${TAKEN} = 0 FOR UPDATE OF s`, [free.startsAt, free.endsAt, free.coachId, arenaId])).rows.map((r) => r.id as string);
+    if (empty.length) {
+      await c.query(`UPDATE slots SET open = false WHERE id = ANY($1::uuid[])`, [empty]);
+      await c.query(`UPDATE occurrences SET status = $2 WHERE slot_id = ANY($1::uuid[]) AND status = $3`, [empty, OCCURRENCE_STATUS.CANCELLED, OCCURRENCE_STATUS.PUBLISHED]);
+    }
+    try {
+      return (await c.query(
+        `INSERT INTO slots (branch_id, arena_id, coach_id, during, capacity, extra) SELECT $1, a.id, $3, tstzrange($4::timestamptz, $5::timestamptz), a.max_capacity, true FROM arenas a WHERE a.id = $2 RETURNING id`,
+        [a.branchId, arenaId, free.coachId, free.startsAt, free.endsAt])).rows[0].id as string;
+    } catch (e: unknown) {
+      if (pgErrorCode(e) === PG_ERROR.EXCLUSION_VIOLATION) throw cannot('SLOT_BLOCKED', 'This time has just been taken. Please choose another.');
+      throw e;
+    }
+  }
+
   /**
    * Saves an arena's timings and keeps its slots in step from the day they take effect: empty slots the timings no longer ask for are
    * removed, new times are made, and a slot with riders is never moved or removed, only listed so staff can decide.
@@ -371,7 +515,7 @@ export class SlotsService {
   async schedule(rawArenaId: string, body: unknown, user: AuthUser) {
     const { id } = parse(Id, { id: rawArenaId });
     const b = parse(Schedule, body);
-    const result = { created: 0, removed: 0, unavailable: 0, until: null as string | null, affected: [] as { slotId: string; startsAt: Date; riders: string[] }[] };
+    const result: ScheduleResult = { created: 0, removed: 0, unavailable: 0, until: null, affected: [] };
     try {
       await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
         const a = (await c.query(
@@ -386,36 +530,7 @@ export class SlotsService {
           if (!b.hours.length) throw refuse('Give the arena timings.', 'hours');
           if (!b.hours.some((h) => minutesOf(h.from) + b.minutes <= minutesOf(h.to))) throw refuse('No slot fits inside those hours.', 'minutes');
         }
-        const { today, last } = await horizon(c, id, b.monthsAhead || 1);
-        const from = b.from > today ? b.from : today;
-        if (b.monthsAhead && from > last) throw refuse('The new timings must start within the months kept ahead.', 'from');
-        const dayBefore = new Date(Date.parse(`${from}T00:00:00Z`) - MS.day).toISOString().slice(0, 10);
-        const next = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + MS.day).toISOString().slice(0, 10);
-        // Days before the change that are not made yet are made now, while the old timings still stand.
-        if (a.months && a.until && next(a.until) <= dayBefore) result.created += await fill(c, id, next(a.until) > today ? next(a.until) : today, dayBefore);
-
-        await c.query(`DELETE FROM arena_hours WHERE arena_id = $1`, [id]);
-        for (const h of b.hours) await c.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,$2::time,$3::time)`, [id, h.from, h.to]);
-        await c.query(`UPDATE arenas SET auto_months = $2, slot_minutes = $3, slot_weekdays = $4, hours_from = $5::date WHERE id = $1`, [id, b.monthsAhead || null, b.minutes, b.weekdays, from]);
-
-        if (b.monthsAhead) {
-          // As far as slots already go, if that is further than the months now asked for.
-          const reach = (await c.query(`SELECT max((lower(s.during) AT TIME ZONE br.time_zone)::date)::text AS d FROM slots s JOIN branches br ON br.id = s.branch_id WHERE s.arena_id = $1 AND s.open`, [id])).rows[0].d as string | null;
-          const to = [last, reach ?? last, a.until ?? last].sort().at(-1)!;
-          for (const s of await outside(c, id, from, to)) {
-            if (s.riders.length) { result.affected.push({ slotId: s.id, startsAt: s.startsAt, riders: s.riders }); continue; }
-            await c.query(`UPDATE slots SET open = false WHERE id = $1`, [s.id]);
-            await c.query(`DELETE FROM horse_assignments x USING occurrences o WHERE o.id = x.occurrence_id AND o.slot_id = $1 AND o.status = $2`, [s.id, OCCURRENCE_STATUS.PUBLISHED]);
-            await c.query(`UPDATE occurrences SET status = $2 WHERE slot_id = $1 AND status = $3`, [s.id, OCCURRENCE_STATUS.CANCELLED, OCCURRENCE_STATUS.PUBLISHED]);
-            result.removed += 1;
-          }
-          result.created += await fill(c, id, from, to);
-          result.unavailable = await missing(c, id, from, to);
-          result.until = to;
-          await c.query(`UPDATE arenas SET slots_until = $2::date WHERE id = $1`, [id, to]);
-        } else {
-          await c.query(`UPDATE arenas SET slots_until = NULL WHERE id = $1`, [id]);
-        }
+        const from = await this.applyTimings(c, id, a, b, result);
         if (b.dryRun) throw UNDO;
         await writeAudit(c, user, a.branchId, 'slots.schedule', 'arena', id, { monthsAhead: b.monthsAhead, minutes: b.minutes, weekdays: b.weekdays, hours: b.hours, from, created: result.created, removed: result.removed, affected: result.affected.length });
       });
@@ -429,14 +544,25 @@ export class SlotsService {
    * Books a rider into a slot for one ride type. The ride of that type in this slot is made if it is the first; the ordinary booking rules then
    * decide, setting aside a horse that suits the rider (staff may swap it up to the ride). No suitable horse means no booking.
    */
-  async book(rawId: string, body: unknown, user: AuthUser, seriesId?: string) {
-    const { id } = parse(Id, { id: rawId });
+  async book(rawId: string, body: unknown, user: AuthUser, seriesId?: string, elsePayAtOffice?: boolean) {
+    const { id } = parse(Key, { id: rawId });
     const b = parse(Book, body);
     const scoped = { branchIds: user.branchIds, role: user.role };
-    const ride = await this.db.scoped(scoped, (c) => this.prepare(c, id, b));
+    // A family books only its own riders, and may always pay for the ride when it comes.
+    const later = user.role === ROLE.CUSTOMER || b.payAtSession === true;
+    const ride = await this.db.scoped(scoped, async (c) => {
+      if (user.role === ROLE.CUSTOMER) await this.ownRider(c, b.riderId, user);
+      return this.prepare(c, id, b);
+    });
     try {
-      const made = await this.bookings.create({ occurrenceId: ride.id, riderId: b.riderId, payWith: b.payWith, ...(b.packageId ? { packageId: b.packageId } : {}) }, user, seriesId);
-      return { ...made, occurrenceId: ride.id };
+      const create = (payWith: 'package' | 'office') => this.bookings.create({ occurrenceId: ride.id, riderId: b.riderId, payWith, ...(payWith === 'package' ? { packageId: b.packageId } : later ? { payAtSession: true } : {}) }, user, seriesId);
+      let payWith = b.payWith;
+      const made = await create(payWith).catch((e: unknown) => {
+        if (!elsePayAtOffice || payWith !== 'package' || !onlyShortOfRides(e)) throw e;
+        payWith = 'office';
+        return create(payWith);
+      });
+      return { ...made, occurrenceId: ride.id, payWith };
     } catch (e: unknown) {
       // A ride made for this booking alone is taken away again, so no empty ride is left on the calendar.
       if (ride.made) {
@@ -453,16 +579,16 @@ export class SlotsService {
    * Each is booked on its own, earliest first as sent; one that is refused says why and does not stop the others.
    */
   async bookMany(body: unknown, user: AuthUser) {
-    const { slotIds, ...b } = parse(BookMany, body);
+    const { slotIds, elsePayAtOffice, ...b } = parse(BookMany, body);
     const seriesId = slotIds.length > 1 ? randomUUID() : undefined;
     // holdExpiresAt: how long an unpaid place is kept, so the desk can say so.
-    const results: { slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number }[] = [];
+    const results: { slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number; payWith?: string }[] = [];
     for (const slotId of slotIds) {
       try {
-        const made = await this.book(slotId, b, user, seriesId);
+        const made = await this.book(slotId, b, user, seriesId, elsePayAtOffice);
         // The booking and its price, so the desk can record the money for it at once.
         const priceMinor = (await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => (await c.query(`SELECT price_minor AS p FROM occurrences WHERE id = $1`, [made.occurrenceId])).rows[0]?.p)) as number;
-        results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor });
+        results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor, payWith: made.payWith });
       } catch (e: unknown) {
         if (!(e instanceof HttpException)) throw e;
         const r = e.getResponse() as { message?: string; problems?: { message?: string }[] } | string;
@@ -473,7 +599,8 @@ export class SlotsService {
     return { results };
   }
 
-  private async prepare(c: Tx, slotId: string, b: z.infer<typeof Book>): Promise<{ id: string; made: boolean }> {
+  private async prepare(c: Tx, key: string, b: z.infer<typeof Book>): Promise<{ id: string; made: boolean }> {
+    const slotId = await this.slotFor(c, key, b.rideTypeId, b.riderId);
     const s = (
       await c.query(
         `SELECT s.branch_id AS "branchId", s.arena_id AS "arenaId", s.coach_id AS "coachId", s.capacity, lower(s.during) AS "startsAt", ${TAKEN} AS booked, ${BLOCKED} AS blocked

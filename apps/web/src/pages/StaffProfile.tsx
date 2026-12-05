@@ -19,7 +19,7 @@ export function StaffProfileDialog({ id, name, onClose }: { id: string; name: st
     ? { ...asValues(p, ['qualifications', 'levels', 'formats', 'certificationExpires', 'workFrom', 'workTo', 'maxSessionsPerDay']), workDays: p.workDays.map(String) }
     : { levels: [...LEVELS], formats: [], workDays: [] };
   return (
-    <FormDialog title={`Qualifications: ${name}`} onClose={onClose} onDone={onClose} initial={initial}
+    <FormDialog done="Qualifications saved" title={`Qualifications: ${name}`} onClose={onClose} onDone={onClose} initial={initial}
       fields={[
         { name: 'qualifications', label: 'Qualifications and disciplines', type: 'textarea' },
         { name: 'levels', label: 'Riding levels they may teach', type: 'checks', options: opts(LEVELS) },
