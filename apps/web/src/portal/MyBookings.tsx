@@ -16,7 +16,7 @@ import { Badge, Btn, Card, Load, Modal, More, PageHead, Table, Tabs, useAct, use
 
 interface Booking {
   id: string; number: string; status: string; attendance: string | null; payWith: string; holdExpiresAt: string | null; riderId: string; riderName: string; title: string;
-  startsAt: string; endsAt: string; seriesId: string | null; slotId: string | null; rideTypeId: string | null; rideType: string; arenaName: string | null; packageNumber: string | null;
+  startsAt: string; endsAt: string; seriesId: string | null; weekly: boolean; slotId: string | null; rideTypeId: string | null; rideType: string; arenaName: string | null; packageNumber: string | null;
   payAtSession: boolean; inReview: boolean; reviewNote: string | null; priceMinor: number; receiptNumber: string | null;
 }
 interface Wait { id: string; status: string; offerExpiresAt: string | null; riderName: string; title: string; startsAt: string }
@@ -81,7 +81,7 @@ function CancelDialog({ booking, onClose, onDone }: { booking: Booking; onClose:
     <Modal title="Cancel booking" onClose={onClose}>
       <div className="form">
         <p className="sub">{booking.riderName} · {booking.rideType} · {fmtDateTime(booking.startsAt)}</p>
-        {booking.seriesId && <ScopeChoice value={scope} onChange={setScope} />}
+        {booking.seriesId && <ScopeChoice seriesId={booking.seriesId} value={scope} onChange={setScope} />}
         <div className="note">For money already paid, ask at the office.</div>
         {error && <div className="error" role="alert">{error}</div>}
         <div className="form-actions"><Btn onClick={onClose}>Keep booking</Btn><Btn kind="danger" disabled={busy} onClick={() => void go()}>Cancel booking</Btn></div>
@@ -117,7 +117,7 @@ export function MyBookings() {
     return <span>Due {money(b.priceMinor, currency)}<br /><span className="sub">{by}</span></span>;
   };
   const owed = (list: Booking[]) => list.filter((b) => b.payWith === PAY_WITH.OFFICE && !b.receiptNumber && !b.inReview).reduce((n, b) => n + b.priceMinor, 0);
-  const status = (b: Booking) => <span><Badge value={b.inReview ? 'in_review' : b.status} />{b.inReview && b.holdExpiresAt && <><br /><span className="sub">Held until {fmtDateTime(b.holdExpiresAt)}</span></>}{b.seriesId && <><br /><span className="sub">Weekly</span></>}</span>;
+  const status = (b: Booking) => <span><Badge value={b.inReview ? 'in_review' : b.status} />{b.inReview && b.holdExpiresAt && <><br /><span className="sub">Held until {fmtDateTime(b.holdExpiresAt)}</span></>}{b.weekly && <><br /><span className="sub">{tr('Weekly')}</span></>}</span>;
 
   return (
     <>

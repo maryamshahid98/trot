@@ -98,6 +98,9 @@ export function DateSlots({ branchId, rideTypeId, riderId, picked, full, onToggl
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState<string | null>(null);
   const q = useQuery<{ times: Free[] }>(day ? times(ask, day, day) : null);
+  // Asked at once, so a rider no arena of this ride takes is told before choosing a date.
+  const now = useQuery<{ reason?: string | null }>(times(ask, todayLocal(), todayLocal()));
+  if (now.data?.reason) return <div className="note" role="alert">{now.data.reason}</div>;
   return (
     // Escape shuts the calendar first, not the whole window.
     <div className="bcal" onKeyDown={(e) => { if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); } }}>

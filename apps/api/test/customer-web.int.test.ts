@@ -1,3 +1,4 @@
+import { UNPAID_LIMIT_ON } from '../src/bookings/unpaid-limit.ts';
 import { APP_CONFIG } from '../src/config/env.ts';
 // What the customer website needs: signing up, Google sign-in, weekly bookings and calendar files.
 import { createServer } from 'node:http';
@@ -409,7 +410,7 @@ describe('unpaid dates, refunds and rejection reasons', () => {
     return ids;
   };
 
-  test('a family holds at most four unpaid dates; paying frees room; the desk is not limited', async () => {
+  test('a family holds at most four unpaid dates; paying frees room; the desk is not limited', { skip: !UNPAID_LIMIT_ON && 'the unpaid limit is switched off' }, async () => {
     const me = await family();
     const ids = await dates(0, 6);
     const look = await post('/bookings/series/preview', me.token, { occurrenceId: ids[0], riderId: me.rider, weeks: 6, payWith: 'office', payAtSession: true });
@@ -425,7 +426,7 @@ describe('unpaid dates, refunds and rejection reasons', () => {
     assert.equal((await post('/bookings', desk.token, { occurrenceId: ids[5], riderId: me.rider, payWith: 'office', payAtSession: true })).status, 201);
   });
 
-  test('two requests at once cannot both take the last unpaid date', async () => {
+  test('two requests at once cannot both take the last unpaid date', { skip: !UNPAID_LIMIT_ON && 'the unpaid limit is switched off' }, async () => {
     const me = await family();
     const ids = await dates(1, 6);
     await post('/bookings/series', me.token, { occurrenceIds: ids.slice(0, 3), riderId: me.rider, payWith: 'office', payAtSession: true });

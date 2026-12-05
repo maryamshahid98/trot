@@ -4,6 +4,9 @@ import { OWNS_RIDER } from '../common/audit.ts';
 import type { Tx } from '../common/sql.ts';
 import { BOOKING_STATUS } from '../config/constants.ts';
 
+/** Switched off for now at the club's request: a family may hold any number of unpaid dates. Set true to limit them again. */
+export const UNPAID_LIMIT_ON: boolean = false;
+
 export const limitReason = (limit: number): Reason => ({
   code: 'PAY_AT_SESSION_LIMIT' as Reason['code'],
   message: limit
@@ -13,6 +16,8 @@ export const limitReason = (limit: number): Reason => ({
 
 /** How many more unpaid dates this family may take. Counts every rider the account looks after. */
 export async function unpaidRoom(c: Tx, accountId: string, limit: number): Promise<number> {
+  // A limit of 0 still means a family may not book without paying at all.
+  if (!UNPAID_LIMIT_ON && limit > 0) return Number.POSITIVE_INFINITY;
   const held = (
     await c.query(
       `SELECT count(*)::int AS n FROM bookings b JOIN riders r ON r.id = b.rider_id

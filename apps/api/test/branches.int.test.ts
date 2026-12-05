@@ -1,3 +1,4 @@
+import { UNPAID_LIMIT_ON } from '../src/bookings/unpaid-limit.ts';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, BRANCH, ctx, makeAccount, makeArena, makeBranch, randomDay, startApp, stopApp, tokenFor, PAPERS_ON } from './helpers.ts';
@@ -118,7 +119,7 @@ describe('branch rules (policy)', () => {
     assert.ok(!('bogus' in res.body.policy));
   });
 
-  test('the booking rules really use the branch policy', async () => {
+  test('the booking rules really use the branch policy', { skip: !UNPAID_LIMIT_ON && 'the unpaid limit is switched off' }, async () => {
     const branch = await makeBranch();
     await ctx.admin.query(`UPDATE branches SET policy = $2::jsonb WHERE id = $1`, [branch, JSON.stringify({ maxUnpaidSessions: 1 })]);
     const c = await customer({ branchId: branch });

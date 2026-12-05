@@ -317,3 +317,64 @@ describe('open slots', () => {
     assert.equal(branch.body.location, 'Al Qudra Road');
   });
 });
+
+describe('arenas offered to a rider', () => {
+  test('their own level or lower, never an arena for harder levels only', async () => {
+    const ride = await rideType({ anyArena: true });
+    const made: string[] = [];
+    for (const levels of [['beginner'], ['advanced'], ['beginner', 'intermediate', 'advanced']]) {
+      const id = await arena();
+      await ctx.admin.query(`UPDATE arenas SET supported_levels = $2::text[]::level[] WHERE id = $1`, [id, levels]);
+      made.push(id);
+    }
+    const day = new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10);
+    const offered = async (level: string) => {
+      const riderId = await readyRider({ level });
+      const times = (await api('GET', `/availability?branchId=${BRANCH}&rideTypeId=${ride}&riderId=${riderId}&from=${day}&to=${day}`, { token: R.token })).body.times as Json[];
+      return made.map((id) => times.some((t) => t.arenaId === id));
+    };
+    assert.deepEqual(await offered('beginner'), [true, false, true]);
+    assert.deepEqual(await offered('advanced'), [true, true, true]);
+  });
+});
+
+describe('the weekly label', () => {
+  test('is for a weekly plan, even of one date, and not for dates only booked together', async () => {
+    const ride = await rideType();
+    const { slots } = await openedArena(2);
+    const riderId = await readyRider();
+    const plan = await post('/slots/bookings', R.token, { slotIds: [slots[0]!.id], riderId, rideTypeId: ride, payWith: 'office', weekly: true });
+    const together = await post('/slots/bookings', R.token, { slotIds: [slots[1]!.id, slots[2]!.id], riderId, rideTypeId: ride, payWith: 'office' });
+    const rows = (await api('GET', `/riders/${riderId}/history`, { token: R.token })).body.bookings as Json[];
+    const weekly = (id: string) => rows.find((b) => b.id === id)!.weekly;
+    assert.equal(weekly(plan.body.results[0].bookingId), true, plan.text);
+    assert.deepEqual(together.body.results.map((x: Json) => weekly(x.bookingId)), [false, false], together.text);
+  });
+});
+
+describe('a ride with chosen arenas', () => {
+  test('is offered in those arenas only, even though it takes the level of its arena', async () => {
+    const chosen = await arena();
+    const other = await arena();
+    const ride = await rideType({ anyArena: true, arenaIds: [chosen] });
+    const day = new Date(Date.now() + 16 * 86_400_000).toISOString().slice(0, 10);
+    const times = (await api('GET', `/availability?branchId=${BRANCH}&rideTypeId=${ride}&from=${day}&to=${day}`, { token: R.token })).body.times as Json[];
+    assert.ok(times.some((t) => t.arenaId === chosen));
+    assert.ok(times.every((t) => t.arenaId === chosen), 'only the chosen arena');
+    assert.ok(!times.some((t) => t.arenaId === other));
+  });
+});
+
+describe('a ride no arena of which takes the rider', () => {
+  test('says why', async () => {
+    const hard = await arena();
+    await ctx.admin.query(`UPDATE arenas SET supported_levels = '{intermediate}' WHERE id = $1`, [hard]);
+    const ride = await rideType({ anyArena: true, arenaIds: [hard] });
+    const day = new Date(Date.now() + 17 * 86_400_000).toISOString().slice(0, 10);
+    const ask = async (level: string) => (await api('GET', `/availability?branchId=${BRANCH}&rideTypeId=${ride}&riderId=${await readyRider({ level })}&from=${day}&to=${day}`, { token: R.token })).body;
+    const beginner = await ask('beginner');
+    assert.equal(beginner.times.length, 0);
+    assert.match(beginner.reason, /is for Intermediate riders\. .* is Beginner\./);
+    assert.equal((await ask('intermediate')).reason, null);
+  });
+});

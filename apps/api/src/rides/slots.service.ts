@@ -19,7 +19,7 @@ import { CANCEL_CAUSE, CLASS_CANCEL_CAUSES, LIMITS, OCCURRENCE_STATUS, PG_ERROR,
 import { DbService } from '../db/db.service.ts';
 import { AssignmentsService } from '../horses/assignments.service.ts';
 import { fill, horizon, missing, outside } from './auto-slots.ts';
-import { freeTimes } from './availability.ts';
+import { freeTimes, whyNoArena } from './availability.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 import { RidesService } from './rides.service.ts';
@@ -53,7 +53,9 @@ const Book = z.object({ riderId: uuid, rideTypeId: uuid, payWith: z.enum(['packa
   .refine((v) => v.payWith !== 'package' || !!v.packageId, { message: 'choose the package', path: ['packageId'] });
 const BookMany = z.object({ slotIds: z.array(slotKey).min(1).max(60).refine((a) => new Set(a).size === a.length, 'must not repeat a slot'), riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional(), payAtSession: z.boolean().optional(),
   /** When the package has too few rides left for a slot, that slot is booked to be paid for instead of being refused. */
-  elsePayAtOffice: z.boolean().optional() });
+  elsePayAtOffice: z.boolean().optional(),
+  /** Sent by Weekly plan: these bookings are shown as weekly, even when there is only one. */
+  weekly: z.boolean().optional() });
 const Id = z.object({ id: uuid });
 const Key = z.object({ id: slotKey });
 const Change = z.object({ startsAt: isoTime.optional(), arenaId: uuid.optional(), coachId: uuid.optional(), capacity: places.optional() });
@@ -99,7 +101,7 @@ const TAKEN = `(SELECT count(*)::int FROM bookings b JOIN occurrences o ON o.id 
 const FITS = `t.branch_id = s.branch_id AND t.active
   AND t.duration_minutes <= extract(epoch FROM upper(s.during) - lower(s.during)) / 60
   AND t.in_arena = NOT a.off_site
-  AND (NOT t.in_arena OR t.any_arena OR NOT EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id) OR EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id AND x.arena_id = a.id))
+  AND (NOT t.in_arena OR NOT EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id) OR EXISTS (SELECT 1 FROM ride_type_arenas x WHERE x.ride_type_id = t.id AND x.arena_id = a.id))
   AND (NOT t.in_arena OR t.any_arena OR t.min_level = ANY (a.supported_levels))
   AND (t.in_arena OR t.location IS NULL OR lower(btrim(t.location)) = lower(a.name))`;
 /** Why the slot's time is no longer usable: the arena closed or the coach away. */
@@ -471,7 +473,8 @@ export class SlotsService {
       if (user.role === ROLE.CUSTOMER) await this.ownRider(c, q.riderId, user);
       const type = (await c.query(`SELECT id, name, round(price_minor * (100 - discount_percent) / 100.0)::int AS "priceMinor", duration_minutes AS "durationMinutes", package_adjust AS "packageAdjust" FROM ride_types WHERE id = $1`, [q.rideTypeId])).rows[0];
       const times = await freeTimes(c, { ...q, branchId });
-      return { times: times.map((t) => ({ ...t, blocked: null, rideTypes: [type] })) };
+      const reason = !times.length && q.riderId ? await whyNoArena(c, { branchId, rideTypeId: q.rideTypeId, riderId: q.riderId }, user.role === ROLE.CUSTOMER) : null;
+      return { times: times.map((t) => ({ ...t, blocked: null, rideTypes: [type] })), reason };
     });
   }
 
@@ -579,7 +582,7 @@ export class SlotsService {
    * Each is booked on its own, earliest first as sent; one that is refused says why and does not stop the others.
    */
   async bookMany(body: unknown, user: AuthUser) {
-    const { slotIds, elsePayAtOffice, ...b } = parse(BookMany, body);
+    const { slotIds, elsePayAtOffice, weekly, ...b } = parse(BookMany, body);
     const seriesId = slotIds.length > 1 ? randomUUID() : undefined;
     // holdExpiresAt: how long an unpaid place is kept, so the desk can say so.
     const results: { slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number; payWith?: string }[] = [];
@@ -588,6 +591,7 @@ export class SlotsService {
         const made = await this.book(slotId, b, user, seriesId, elsePayAtOffice);
         // The booking and its price, so the desk can record the money for it at once.
         const priceMinor = (await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => (await c.query(`SELECT price_minor AS p FROM occurrences WHERE id = $1`, [made.occurrenceId])).rows[0]?.p)) as number;
+        if (weekly) await this.db.scoped({ branchIds: user.branchIds, role: user.role }, (c) => c.query(`UPDATE bookings SET weekly = true WHERE id = $1`, [made.id]));
         results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor, payWith: made.payWith });
       } catch (e: unknown) {
         if (!(e instanceof HttpException)) throw e;
