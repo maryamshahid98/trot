@@ -63,10 +63,10 @@ test("an expired pay-at-office hold no longer blocks the rider", () => {
   assert.equal(r.allowed, true);
 });
 
-test("the daily limit counts other classes on the same day", () => {
+test("a rider may take any number of classes a day that do not overlap", () => {
   const mk = (n: number) => ({ booking: booking({ id: `b${n}`, occurrenceId: `x${n}` }), occurrence: occ({ id: `x${n}`, startsAt: at(8, 7 + n * 2), endsAt: at(8, 8 + n * 2) }) });
   const r = checkEligibility({ ...base, rider: rider(), occurrence: occ(), riderBookings: [mk(1), mk(2)] });
-  assert.ok(codes(r).includes("DAILY_LIMIT"));
+  assert.equal(r.allowed, true);
 });
 
 test("paying with a package needs a positive balance; paying at the office does not", () => {

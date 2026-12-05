@@ -34,7 +34,7 @@ export function HorseRecord({ horse, canAdd, onClose }: { horse: { id: string; n
           { head: 'When', cell: (m) => fmtDate(m.movedAt) }, { head: 'Stable', cell: (m) => m.stable ?? '' }, { head: 'Stall', cell: (m) => m.stall ?? '' }, { head: 'By', cell: (m) => m.movedBy ?? '' },
         ]} /></Card>
       </>)}</Load>
-      {adding && <FormDialog title="Add care event" onClose={() => setAdding(false)} onDone={() => { setAdding(false); q.reload(); }} initial={{ happenedOn: today }}
+      {adding && <FormDialog done="Care event added" title="Add care event" onClose={() => setAdding(false)} onDone={() => { setAdding(false); q.reload(); }} initial={{ happenedOn: today }}
         fields={[{ name: 'kind', label: 'Kind', type: 'select', required: true, options: opts(CARE) }, { name: 'happenedOn', label: 'Date', type: 'date', required: true }, { name: 'dueOn', label: 'Next due', type: 'date', hint: 'The reminder shown in the horse list and reports.' }, { name: 'notes', label: 'Notes', type: 'textarea' }]}
         onSubmit={(v) => post(`/horses/${horse.id}/care`, given({ kind: v.kind, happenedOn: v.happenedOn, dueOn: textOrNull(v.dueOn), notes: textOrNull(v.notes) }))} />}
     </Modal>

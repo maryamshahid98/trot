@@ -309,8 +309,8 @@ export async function promoteWaitlist(c: Tx, occ: Occurrence & { branchId: strin
   return made;
 }
 
-/** The club's cancellation window, unless the class or ride type set its own (copied onto the session). */
-export const policyFor = <P extends { freeCancelHoursBefore: number }>(policy: P, occ: object): P => {
-  const own = (occ as { cancelHours?: number | null }).cancelHours;
-  return own === null || own === undefined ? policy : { ...policy, freeCancelHoursBefore: own };
-};
+/**
+ * The club's rules for cancelling and moving. A rider may do either at any time before the ride starts, at no cost, so the
+ * free-cancellation hours stored on a club or a ride type are not applied.
+ */
+export const cancelPolicy = <P extends { freeCancelHoursBefore: number }>(policy: P): P => ({ ...policy, freeCancelHoursBefore: 0 });

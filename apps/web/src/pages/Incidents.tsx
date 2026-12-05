@@ -39,7 +39,7 @@ export function ReportIncident({ onClose, onDone }: { onClose: () => void; onDon
   const { branchId } = useBranch();
   const subjects = useSubjects();
   return (
-    <FormDialog wide title="Report an incident" submit="Report" onClose={onClose} onDone={onDone} initial={{ severity: 'low' }}
+    <FormDialog done="Incident reported" wide title="Report an incident" submit="Report" onClose={onClose} onDone={onDone} initial={{ severity: 'low' }}
       fields={[
         { name: 'severity', label: 'Severity', type: 'select', required: true, options: opts(INCIDENT_SEVERITIES) }, { name: 'kind', label: 'What kind', type: 'text', required: true, hint: 'For example fall, bite, equipment, near miss.' },
         { name: 'occurredAt', label: 'When it happened', type: 'datetime', required: true }, { name: 'description', label: 'What happened', type: 'textarea', required: true }, ...subjects,
@@ -109,14 +109,14 @@ export function IncidentDialog({ id, onClose }: { id: string; onClose: () => voi
           {!closed && can('PUT /incidents/:/file') && <div className="field"><label htmlFor="evidence">Add a photo or PDF</label><input id="evidence" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} /></div>}
         </Card>
       </>)}</Load>
-      {dlg === 'edit' && d && <FormDialog wide title="Edit details" onClose={() => setDlg(null)} onDone={done} initial={asValues(d, ['riderId', 'horseId', 'arenaId', 'people', 'witnesses', 'immediateAction'])} fields={[...subjects]} onSubmit={(v) => api('PATCH', `/incidents/${id}`, subjectBody(v))} />}
-      {dlg === 'status' && d && <FormDialog title="Move to next stage" onClose={() => setDlg(null)} onDone={done}
+      {dlg === 'edit' && d && <FormDialog done="Incident updated" wide title="Edit details" onClose={() => setDlg(null)} onDone={done} initial={asValues(d, ['riderId', 'horseId', 'arenaId', 'people', 'witnesses', 'immediateAction'])} fields={[...subjects]} onSubmit={(v) => api('PATCH', `/incidents/${id}`, subjectBody(v))} />}
+      {dlg === 'status' && d && <FormDialog done="Incident moved to the next stage" title="Move to next stage" onClose={() => setDlg(null)} onDone={done}
         fields={[{ name: 'status', label: 'Next stage', type: 'select', required: true, options: opts(nextStages) }, { name: 'note', label: 'Note', type: 'text', hint: 'Needed to close or reopen.' }]}
         onSubmit={(v) => post(`/incidents/${id}/status`, { status: v.status, ...(v.note ? { note: v.note } : {}) })} />}
-      {dlg === 'action' && <FormDialog title="Add a corrective action" onClose={() => setDlg(null)} onDone={done}
+      {dlg === 'action' && <FormDialog done="Corrective action added" title="Add a corrective action" onClose={() => setDlg(null)} onDone={done}
         fields={[{ name: 'action', label: 'What must be done', type: 'textarea', required: true }, { name: 'ownerId', label: 'Who', type: 'select', options: staff.options, blank: 'Not assigned' }, { name: 'dueOn', label: 'By', type: 'date' }]}
         onSubmit={(v) => post(`/incidents/${id}/actions`, given({ action: v.action, ownerId: textOrNull(v.ownerId), dueOn: textOrNull(v.dueOn) }))} />}
-      {typeof dlg === 'object' && dlg && <FormDialog title="Mark done" onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'note', label: 'What was done', type: 'text', required: true }]} onSubmit={(v) => post(`/incidents/${id}/actions/${dlg.done}/done`, { note: v.note })} />}
+      {typeof dlg === 'object' && dlg && <FormDialog done="Corrective action marked done" title="Mark done" onClose={() => setDlg(null)} onDone={done} fields={[{ name: 'note', label: 'What was done', type: 'text', required: true }]} onSubmit={(v) => post(`/incidents/${id}/actions/${dlg.done}/done`, { note: v.note })} />}
     </Modal>
   );
 }

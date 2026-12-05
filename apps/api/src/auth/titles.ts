@@ -25,7 +25,7 @@ const RULES: Partial<Record<Role, { base: Role; allow: Rule[]; deny?: RegExp }>>
     base: ROLE.RECEPTION,
     deny: either(RIDER_DOCUMENTS, RIDER_MONEY),
     allow: [
-      ['GET', any('schedule|slots|bookings|arenas|horses|staff|staff-leave|ride-types|riders|skills|incidents')],
+      ['GET', any('schedule|slots|availability|bookings|arenas|horses|staff|staff-leave|ride-types|riders|skills|incidents')],
       ['POST PATCH DELETE', any('schedule')], ['POST', any('rides|staff-leave|incidents')], ['DELETE', any('staff-leave')],
     ],
   },
@@ -35,7 +35,7 @@ const RULES: Partial<Record<Role, { base: Role; allow: Rule[]; deny?: RegExp }>>
     deny: RIDER_DOCUMENTS,
     allow: [
       ['GET', any('reports|audit-log'), ROLE.MANAGER],
-      ['GET', any('riders|receipts|invoices|package-types|ride-types|schedule|slots|bookings|packages|staff|staff-leave')],
+      ['GET', any('riders|receipts|invoices|package-types|ride-types|schedule|slots|availability|bookings|packages|staff|staff-leave')],
       ['POST', /^\/bookings\/[^/]+\/(payment|no-refund)$/], ['POST', /^\/riders\/[^/]+\/packages$/], ['POST', /^\/receipts\/[^/]+\/adjustments$/, ROLE.MANAGER],
       ['POST', /^\/adjustments\/[^/]+\/approve$/, ROLE.MANAGER], ['POST PATCH', any('package-types'), ROLE.MANAGER], ['POST', any('staff-leave')],
     ],

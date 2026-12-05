@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { locale, tr } from '../i18n';
@@ -68,13 +68,13 @@ export function DateField({ type = 'date', value, onChange, min, max, id, classN
     const r = el.getBoundingClientRect();
     const below = window.innerHeight - r.bottom - 12;
     const above = r.top - 12;
-    const wanted = hasDate ? 430 : 300;
+    const wanted = 430;
     const up = below < wanted && above > below;
     const base = picked ?? today;
     setCursor({ y: base.y, m: base.m });
     setFocusDay(base.d);
     setView('days');
-    setPlace({ left: Math.max(8, Math.min(r.left, window.innerWidth - (hasDate && hasTime ? 470 : hasDate ? 340 : 230))), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), maxHeight: Math.max(280, up ? above : below) });
+    setPlace({ left: Math.max(8, Math.min(r.left, window.innerWidth - (hasDate && hasTime ? 630 : hasDate ? 340 : 310))), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), maxHeight: Math.max(280, up ? above : below) });
     setOpen(true);
   };
   const close = () => setOpen(false);
@@ -90,7 +90,20 @@ export function DateField({ type = 'date', value, onChange, min, max, id, classN
     return () => { document.removeEventListener('mousedown', outside); window.removeEventListener('resize', close); window.removeEventListener('scroll', away, true); };
   }, [open]);
   useEffect(() => { if (open && view === 'days') panel.current?.querySelector<HTMLButtonElement>(`[data-day="${focusDay}"]:not(.out)`)?.focus({ preventScroll: true }); }, [open, view, focusDay, cursor]);
-  useEffect(() => { if (open && hasTime) panel.current?.querySelectorAll('.dp-t.on').forEach((e) => e.scrollIntoView({ block: 'center' })); }, [open, hasTime]);
+  // A time box has no calendar day to take the keyboard, so the chosen (or first) hour does.
+  useEffect(() => { if (open && !hasDate) (panel.current?.querySelector<HTMLButtonElement>('.dp-t.on') ?? panel.current?.querySelector<HTMLButtonElement>('.dp-t'))?.focus({ preventScroll: true }); }, [open, hasDate]);
+
+  // The picker is shown whole: below the box, else above it, else moved up the screen over the box. It never scrolls inside.
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const r = button.current?.getBoundingClientRect();
+    if (!open || !el || !r) return;
+    el.style.maxHeight = `${window.innerHeight - 16}px`;
+    const h = el.offsetHeight;
+    const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : r.top - 6 - h >= 8 ? r.top - 6 - h : Math.max(8, window.innerHeight - 8 - h);
+    el.style.top = `${top}px`;
+    el.style.bottom = 'auto';
+  });
 
   const shiftMonth = (n: number) => setCursor(({ y, m }) => { const t = new Date(y, m + n, 1); return { y: t.getFullYear(), m: t.getMonth() }; });
   const pickCell = (c: { d: number; y: number; m: number }) => {
@@ -185,10 +198,13 @@ export function DateField({ type = 'date', value, onChange, min, max, id, classN
             )}
             {hasTime && (
               <div className="dp-time" aria-label={tr('Time')}>
-                <div className="dp-col" role="listbox" aria-label={tr('Hour')}>
+                <div className="dp-now" aria-live="polite">{curH < 0 ? '--' : pad(curH)}<span>:</span>{curM < 0 ? '--' : pad(curM)}</div>
+                <div className="dp-label">{tr('Hour')}</div>
+                <div className="dp-times" role="listbox" aria-label={tr('Hour')}>
                   {hours.map((h) => <button key={h} type="button" role="option" aria-selected={h === curH} className={`dp-t${h === curH ? ' on' : ''}`} onClick={() => pickTime(h, curM < 0 ? 0 : curM)}>{pad(h)}</button>)}
                 </div>
-                <div className="dp-col" role="listbox" aria-label={tr('Minutes')}>
+                <div className="dp-label">{tr('Minutes')}</div>
+                <div className="dp-times" role="listbox" aria-label={tr('Minutes')}>
                   {minutes.map((mi) => <button key={mi} type="button" role="option" aria-selected={mi === curM} className={`dp-t${mi === curM ? ' on' : ''}`} onClick={() => pickTime(curH < 0 ? 9 : curH, mi)}>{pad(mi)}</button>)}
                 </div>
               </div>

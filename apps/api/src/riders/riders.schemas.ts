@@ -65,10 +65,10 @@ export const CreateFamily = z.object({
     z.object({ name: plain(LIMITS.nameMax), phone: phoneNumber, email: z.string().trim().toLowerCase().email().max(254).optional(), allowLogin: z.boolean() }).strict()
       .refine((p) => !p.allowLogin || !!p.email, { message: 'an email is needed to sign in online', path: ['email'] }),
   ]),
-  children: z.array(z.object({ fullName: plain(LIMITS.nameMax), ...member }).strict()).min(1).max(10),
+  children: z.array(z.object({ fullName: plain(LIMITS.nameMax), ...member }).strict()).max(10),
   parentRides: z.object(member).strict().optional(),
   confirmDuplicate: z.boolean().optional(),
-});
+}).refine((f) => f.children.length > 0 || !!f.parentRides, { message: 'add a child, or the parent who rides', path: ['children'] });
 export const SetLogin = z.object({ accountId: uuid, allowLogin: z.boolean() });
 export const LoginEmail = z.object({ accountId: uuid });
 /** The account behind a rider: their own, or a parent's. Without accountId, an adult with an email gets one. */

@@ -1,4 +1,5 @@
 import { onlineAccount } from './online-account.ts';
+import { assertEmailFree } from './email-in-use.ts';
 import { emailChanging, welcome } from './welcome.ts';
 import { APP_CONFIG } from '../config/env.ts';
 import type { AppConfig } from '../config/env.ts';
@@ -93,6 +94,10 @@ export class RidersService {
           if (!ok.rowCount) throw new UnprocessableEntityException(problem('That guardian is not a customer of this branch.', RIDER_PROBLEM.GUARDIAN_NOT_ELIGIBLE));
         }
 
+        // An email already registered cannot register anybody again. A child may carry their own parent's.
+        if (b.parent?.email) await assertEmailFree(c, b.parent.email, {}, { hint: ' To add a child, choose Existing parent.', registering: true });
+        if (b.email) await assertEmailFree(c, b.email, { accountIds: [customer ? user.id : guardianId] }, { named: !customer, registering: true });
+
         // An email given at the desk is all it takes to use the website: a child's parent, or an adult rider themselves.
         let emergency = b.emergencyContact;
         if (!customer && b.parent) {
@@ -101,8 +106,7 @@ export class RidersService {
           if (!emergency && b.parent.phone) emergency = { name: b.parent.name, phone: b.parent.phone };
         } else if (!customer && !guardianId && age >= 18 && b.email) {
           const own = await onlineAccount(c, branchId, { email: b.email, name: b.fullName, phone: b.phone, allowLogin: b.allowLogin }, user);
-          // One profile per person: a second adult with the same address is left for staff to sort out.
-          if (!(await c.query(`SELECT 1 FROM riders WHERE account_id = $1`, [own])).rowCount) accountId = own;
+          accountId = own;
         }
 
         if (!customer && !b.confirmDuplicate) await this.noDuplicate(c, branchId, b.fullName, b.dateOfBirth);
@@ -162,6 +166,7 @@ export class RidersService {
           if (!ok.rowCount) throw new UnprocessableEntityException(problem('That parent is not a customer of this branch.', RIDER_PROBLEM.GUARDIAN_NOT_ELIGIBLE));
           parentId = b.parent.accountId;
         } else {
+          if (b.parent.email) await assertEmailFree(c, b.parent.email, {}, { hint: ' To add a child, choose Existing parent.', registering: true });
           parentId = await onlineAccount(c, branchId, b.parent, user);
         }
         const p = (await c.query(`SELECT full_name AS name, phone, email FROM accounts WHERE id = $1`, [parentId])).rows[0] as { name: string; phone: string | null; email: string | null };
@@ -239,9 +244,6 @@ export class RidersService {
     const b = parse(SaveAccount, body);
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const r = await this.load(c, id, user, `r.id, r.branch_id AS "branchId", r.account_id AS "accountId", r.full_name AS "fullName", to_char(r.date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth"`, true);
-      const taken = async (email: string, except: string | null) =>
-        ((await c.query(`SELECT 1 FROM accounts WHERE lower(email) = $1 AND ($2::uuid IS NULL OR id <> $2)`, [email, except])).rowCount ?? 0) > 0;
-      const inUse = () => new ConflictException(problem('That email is already used by another account.', 'EMAIL_TAKEN'));
       const needEmail = () => new UnprocessableEntityException(problem('An email is needed to sign in online.', 'EMAIL_NEEDED'));
 
       if (!b.accountId) {
@@ -250,7 +252,7 @@ export class RidersService {
           if (b.allowLogin) throw needEmail();
           return { accountId: null };
         }
-        if (await taken(b.email, null)) throw inUse();
+        await assertEmailFree(c, b.email, { riderId: id });
         const made = await onlineAccount(c, r.branchId, { email: b.email, name: b.fullName ?? r.fullName, phone: b.phone, allowLogin: b.allowLogin ?? false }, user);
         await c.query(`UPDATE riders SET account_id = $2, is_walk_in = false, email = $3 WHERE id = $1`, [id, made, b.email]);
         await welcome(c, r.branchId, made, this.config.http.webUrl);
@@ -265,7 +267,7 @@ export class RidersService {
       if (login && !email) throw needEmail();
       if (!email && !phone) throw new UnprocessableEntityException(problem('Keep a mobile number or an email.', 'CONTACT_NEEDED'));
       const changed = (email ?? '').toLowerCase() !== (a.email ?? '').toLowerCase();
-      if (changed && email && (await taken(email, a.id))) throw inUse();
+      if (changed && email) await assertEmailFree(c, email, { riderId: id, accountIds: [a.id] });
       if (changed && a.email) {
         await emailChanging(c, r.branchId, a.id);
         await c.query(`UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL`, [a.id]);
@@ -411,8 +413,12 @@ export class RidersService {
     // Whitelist: only these keys ever become column names.
     const COLUMNS: Record<string, string> = { fullName: 'full_name', dateOfBirth: 'date_of_birth', medicalNotes: 'medical_notes', allergies: 'allergies', emergencyContact: 'emergency_contact', ...ABOUT };
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
-      const r = await this.load(c, id, user, 'r.id, r.branch_id AS "branchId", r.status', true);
+      const r = await this.load(c, id, user, 'r.id, r.branch_id AS "branchId", r.status, r.email, r.account_id AS "accountId"', true);
       if (r.status === RIDER_STATUS.ARCHIVED) throw new ConflictException('This rider has been archived.');
+      if (typeof b.email === 'string' && b.email.toLowerCase() !== (r.email ?? '').toLowerCase()) {
+        const guardians = (await c.query(`SELECT guardian_account_id AS id FROM guardian_riders WHERE rider_id = $1`, [id])).rows.map((g) => g.id as string);
+        await assertEmailFree(c, b.email, { riderId: id, accountIds: [r.accountId, ...guardians] }, { named: !isCustomer(user) });
+      }
       const sets: string[] = [];
       const params: unknown[] = [id];
       for (const [key, col] of Object.entries(COLUMNS)) {

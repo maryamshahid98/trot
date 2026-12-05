@@ -69,6 +69,9 @@ export class BookingsController {
   @Post(':id/attendance') @Roles(...RUNNERS)
   mark(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.attendance.attendance(id, body, user); }
 
+  @Post(':id/mark') @Roles(...RUNNERS)
+  markAttendance(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.attendance.mark(id, body, user); }
+
   @Post(':id/no-show') @Roles(...RUNNERS)
   noShow(@Param('id') id: string, @CurrentUser() user: AuthUser) { return this.attendance.noShow(id, user); }
 

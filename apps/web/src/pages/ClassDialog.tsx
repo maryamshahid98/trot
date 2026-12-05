@@ -166,7 +166,7 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
         </Card>
       )}
 
-      {dlg?.kind === 'move' && <RescheduleDialog booking={{ id: dlg.b.id, slotId: occ.slotId, rideTypeId: occ.rideTypeId, seriesId: dlg.b.seriesId, riderName: dlg.b.riderName, title: occ.title, startsAt: occ.startsAt }} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === 'move' && <RescheduleDialog booking={{ id: dlg.b.id, slotId: occ.slotId, rideTypeId: occ.rideTypeId, riderId: dlg.b.riderId, seriesId: dlg.b.seriesId, riderName: dlg.b.riderName, title: occ.title, startsAt: occ.startsAt }} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'pass' && <BookingPass b={dlg.b} occ={occ} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'record' && <LessonRecord b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'edit' && <EditSessionDialog occ={occ} onClose={() => setDlg(null)} onDone={replaced} />}
@@ -175,15 +175,15 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
       {dlg?.kind === 'pay' && <TakePayment b={dlg.b} amountMinor={dlg.b.owedMinor ?? occ.priceMinor} onClose={() => setDlg(null)} onPaid={(id) => { refresh(); setDlg(id ? { kind: 'receipt', id } : null); }} />}
       {dlg?.kind === 'receipt' && <PaidReceipt id={dlg.id} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'unpaid' && (
-        <FormDialog title={`Confirm without payment: ${dlg.b.riderName}`} submit="Confirm unpaid" onClose={() => setDlg(null)} onDone={done}
+        <FormDialog done="Booking confirmed without payment" title={`Confirm without payment: ${dlg.b.riderName}`} submit="Confirm unpaid" onClose={() => setDlg(null)} onDone={done}
           fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'The amount stays owed. Take the payment from this list or from Finance > Outstanding payments.' }]} onSubmit={(v) => post(`/bookings/${dlg.b.id}/confirm-unpaid`, { reason: v.reason })} />
       )}
       {dlg?.kind === 'cancelBooking' && <CancelBooking b={dlg.b} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'accept' && <AcceptOffer w={dlg.w} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === 'checkInAll' && <Confirm title="Check in everyone?" text={`${checkInable.length} confirmed ${checkInable.length === 1 ? 'rider' : 'riders'} will be checked in as here: ${checkInable.map((b) => b.riderName).join(', ')}. If someone has not arrived yet, cancel and use Check in on each rider instead. Riders who still owe payment are not included.`} onClose={() => setDlg(null)} onDone={done} action={checkInAll} />}
-      {dlg?.kind === 'dropWait' && <Confirm title="Take off the waitlist?" text={dlg.w.riderName} danger onClose={() => setDlg(null)} onDone={done} action={() => post(`/waitlist/${dlg.w.id}/leave`)} />}
+      {dlg?.kind === 'dropWait' && <Confirm done="Removed from the waitlist" title="Take off the waitlist?" text={dlg.w.riderName} danger onClose={() => setDlg(null)} onDone={done} action={() => post(`/waitlist/${dlg.w.id}/leave`)} />}
       {dlg?.kind === 'complete' && (
-        <FormDialog title={`Finish ${noun}`} submit={`Finish ${noun}`} onClose={() => setDlg(null)} onDone={() => { done(); onClose(); }}
+        <FormDialog done={`${label(noun)} finished`} title={`Finish ${noun}`} submit={`Finish ${noun}`} onClose={() => setDlg(null)} onDone={() => { done(); onClose(); }}
           fields={[{ name: 'markRemainingNoShow', label: 'Mark riders who did not check in as no-show', type: 'checkbox' }]} onSubmit={(v) => post(`/schedule/${occ.id}/complete`, { markRemainingNoShow: v.markRemainingNoShow === true })} />
       )}
       {dlg?.kind === 'cancelClass' && (
@@ -201,7 +201,7 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
           initial={{ cause: 'club' }} onSubmit={async (v) => { const r = await post<{ cancelled: number; failed: unknown[] }>(`/schedule/series/${occ.seriesId}/cancel`, { cause: v.cause, reason: v.reason }); toast(r.failed.length ? `${r.cancelled} cancelled, ${r.failed.length} could not be` : `${r.cancelled} classes cancelled`); }} />
       )}
       {dlg?.kind === 'assign' && <AssignHorse occurrenceId={occ.id} riders={(roster.data?.bookings ?? []).filter((r) => r.status !== BOOKING_STATUS.CANCELLED)} onClose={() => setDlg(null)} onDone={done} />}
-      {dlg?.kind === 'unassign' && <Confirm title="Remove this horse?" text={dlg.a.horseName} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/schedule/${occ.id}/horses/${dlg.a.id}`)} />}
+      {dlg?.kind === 'unassign' && <Confirm done="Horse removed from the class" title="Remove this horse?" text={dlg.a.horseName} danger onClose={() => setDlg(null)} onDone={done} action={() => api('DELETE', `/schedule/${occ.id}/horses/${dlg.a.id}`)} />}
     </>
   );
   return inSlot ? <section>{body}</section> : <Modal title={occ.title} onClose={onClose} wide>{body}</Modal>;
@@ -328,7 +328,7 @@ const paymentBody = (pay: string) => (pay === PAY_WITH.OFFICE ? { payWith: PAY_W
 function AcceptOffer({ w, onClose, onDone }: { w: WaitEntry; onClose: () => void; onDone: () => void }) {
   const pkgs = useQuery<{ packages: Pkg[] }>(`/riders/${w.riderId}/packages`);
   return (
-    <FormDialog title={`Accept offer: ${w.riderName}`} submit="Book the place" onClose={onClose} onDone={onDone} initial={{ pay: PAY_WITH.OFFICE }}
+    <FormDialog done="Offer accepted and rider booked" title={`Accept offer: ${w.riderName}`} submit="Book the place" onClose={onClose} onDone={onDone} initial={{ pay: PAY_WITH.OFFICE }}
       fields={[{ name: 'pay', label: 'Payment', type: 'select', required: true, options: packageOptions(pkgs.data?.packages ?? []) }]}
       onSubmit={(v) => post(`/waitlist/${w.id}/accept`, paymentBody(String(v.pay)))} />
   );

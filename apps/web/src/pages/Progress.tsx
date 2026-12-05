@@ -146,12 +146,12 @@ function SkillsTab() {
         ]} />
       )}</Load>
       {adding && (
-        <FormDialog title="Add a skill" onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }}
+        <FormDialog done="Skill added" title="Add a skill" onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }}
           fields={[{ name: 'name', label: 'Skill', type: 'text', required: true }, { name: 'forLevel', label: 'Needed to reach level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'description', label: 'What it means', type: 'text' }]}
           onSubmit={(v) => post('/skills', { branchId, name: v.name, forLevel: v.forLevel, ...(v.description ? { description: v.description } : {}) })} />
       )}
       {edit && (
-        <FormDialog title={`Edit: ${edit.name}`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} initial={{ name: edit.name, description: edit.description ?? '', active: edit.active }}
+        <FormDialog done="Skill updated" title={`Edit: ${edit.name}`} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} initial={{ name: edit.name, description: edit.description ?? '', active: edit.active }}
           fields={[{ name: 'name', label: 'Skill', type: 'text', required: true }, { name: 'description', label: 'What it means', type: 'text' }, { name: 'active', label: 'In use (switched-off skills are no longer required)', type: 'checkbox' }]}
           onSubmit={(v) => api('PATCH', `/skills/${edit.id}`, { name: v.name, description: v.description ? v.description : null, active: v.active === true })} />
       )}

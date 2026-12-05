@@ -258,7 +258,7 @@ a, .link-btn { color: var(--link) }
 .sel-btn:disabled { opacity: 0.55; cursor: default }
 .sel-btn.ph .sel-v { color: var(--muted) }
 .sel-btn svg { flex: none; opacity: 0.6; transition: transform 0.15s }
-.sel-btn[aria-expanded='true'] svg { transform: rotate(180deg) }
+.sel-btn[aria-expanded='true']:not(.dt-btn) svg { transform: rotate(180deg) }
 .sel-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .sel-btn.chip { width: auto; border: none; font-weight: 600; font-size: 13px; padding-inline: 18px 12px }
 .filters .sel-btn { width: auto; min-width: 200px; height: var(--h) }
@@ -291,14 +291,16 @@ a, .link-btn { color: var(--link) }
 .dp-cell { height: 48px; border: none; border-radius: 14px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer }
 .dp-cell:hover { background: var(--field) }
 .dp-cell.sel { background: var(--primary); color: var(--on-primary); font-weight: 700 }
-.dp-time { display: flex; gap: 8px }
-.dp-col { display: flex; flex-direction: column; gap: 2px; max-height: 290px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none }
-.dp-col::-webkit-scrollbar { display: none }
-.dp-t { width: 52px; height: 36px; flex: none; border: none; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer }
-.dp-t:hover { background: var(--field) }
+.dp-time { width: 276px }
+.dp-now { text-align: center; font-family: var(--display); font-weight: 700; font-size: 30px; line-height: 1.2; font-variant-numeric: tabular-nums; margin-bottom: 4px }
+.dp-now span { color: var(--muted); margin: 0 2px }
+.dp-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 10px 0 6px }
+.dp-times { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px }
+.dp-t { height: 34px; border: none; border-radius: 10px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer }
+.dp-t:hover { box-shadow: 0 0 0 1.5px var(--accent) inset }
 .dp-t.on { background: var(--primary); color: var(--on-primary); font-weight: 700 }
 .dp-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
-@media (max-width: 520px) { .dp-body { flex-direction: column } .dp-cal { width: 100%; min-width: 280px } .dp-time { align-self: stretch } }
+@media (max-width: 520px) { .dp-body { flex-direction: column } .dp-cal { width: 100%; min-width: 280px } .dp-time { width: 100% } }
 
 .sel-list, .dp { scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 .sel-list::-webkit-scrollbar { width: 8px }
@@ -394,3 +396,37 @@ a, .link-btn { color: var(--link) }
 /* A long form keeps its total and its buttons in view. */
 .modal .sticky-foot { position: sticky; bottom: -10px; z-index: 2; display: grid; gap: 10px; padding: 12px 0 10px; background: var(--card); border-top: 1px solid var(--line) }
 .modal .sticky-foot .form-actions { margin: 0 }
+
+/* The booking calendar: two months with the number of free times under each date. */
+.bcal { display: grid; gap: 10px }
+.bcal-months { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
+.bcal-head { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; text-align: center; margin-bottom: 8px }
+.bcal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center }
+.bcal-dow { font-size: 0.75rem; opacity: 0.6 }
+.bcal-day { display: grid; justify-items: center; align-content: start; gap: 2px; min-height: 46px; padding: 4px 0; border: 1px solid transparent; border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer }
+.bcal-day:hover:not(:disabled) { border-color: var(--field-line) }
+.bcal-day:disabled { opacity: 0.35; cursor: default }
+.bcal-day.on { border-color: var(--primary); border-width: 2px }
+.bcal-day.still { cursor: default }
+.bcal-day.has > span { font-weight: 700; text-decoration: underline }
+.bcal-day b { font-size: 0.72rem; min-width: 22px; padding: 0 4px; border-radius: 6px; color: #fff }
+.bcal-day b.many { background: #15803D }
+.bcal-day b.few { background: #C2620A }
+.bcal-times { display: grid; gap: 8px }
+.bcal-drop { border: 1px solid var(--line); border-radius: 18px; padding: 14px; background: var(--card); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.2) }
+.bcal-chosen { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.bcal-time { align-items: center }
+@media (max-width: 640px) { .bcal-months { grid-template-columns: 1fr } }
+
+/* With no bar to show there is more below, the buttons of a long form stay in view. */
+.modal .modal-body .form > .form-actions:last-child { position: sticky; bottom: -10px; z-index: 2; padding: 12px 0 10px; margin-bottom: -10px; background: var(--card) }
+
+/* The date and time picker tightens up on a very short window so that it still fits whole. */
+@media (max-height: 460px) { .dp { padding: 8px 12px } .dp-now { font-size: 20px; margin: 0 } .dp-label { margin: 4px 0 2px } .dp-t, .dp-day { height: 26px } .dp-foot { margin-top: 6px; padding-top: 6px } }
+
+/* No scroll bars anywhere. What is long still scrolls with the wheel, trackpad, touch or keyboard. */
+* { scrollbar-width: none !important; scrollbar-gutter: auto !important }
+*::-webkit-scrollbar { display: none !important }
+.attendance-day { max-width: 260px }
+/* The chosen attendance mark stands out, unlike other buttons in a table row. */
+.tr .marks .btn2.small.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); box-shadow: none; font-weight: 700 }

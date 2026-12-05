@@ -62,12 +62,12 @@ export function Security() {
         {codes && <RecoveryCodes codes={codes} onClose={() => setCodes(null)} />}
       </div>
       {dialog === 'off' && (
-        <FormDialog title="Turn off two-step sign-in" submit="Turn off" onClose={() => setDialog(null)} onDone={() => { setDialog(null); status.reload(); void refreshUser(); toast('Two-step sign-in is off'); }}
+        <FormDialog done="Two-step sign-in turned off" title="Turn off two-step sign-in" submit="Turn off" onClose={() => setDialog(null)} onDone={() => { setDialog(null); status.reload(); void refreshUser(); toast('Two-step sign-in is off'); }}
           fields={[{ name: 'password', label: 'Your password', type: 'password', required: true }, { name: 'code', label: 'A code from the app (or a recovery code)', type: 'text', required: true }]}
           onSubmit={(v) => post('/auth/mfa/disable', { password: v.password, code: String(v.code).trim() })} />
       )}
       {dialog === 'codes' && (
-        <FormDialog title="New recovery codes" submit="Make new codes" onClose={() => setDialog(null)} onDone={() => setDialog(null)}
+        <FormDialog done="New recovery codes created" title="New recovery codes" submit="Make new codes" onClose={() => setDialog(null)} onDone={() => setDialog(null)}
           fields={[{ name: 'code', label: 'A current code from the app', type: 'text', required: true, hint: 'The old recovery codes stop working.' }]}
           onSubmit={async (v) => { const r = await post<{ recoveryCodes: string[] }>('/auth/mfa/recovery-codes', { code: String(v.code).trim() }); setCodes(r.recoveryCodes); status.reload(); }} />
       )}

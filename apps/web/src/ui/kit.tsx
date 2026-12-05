@@ -50,9 +50,9 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 }
 
 // ---------- buttons and badges ----------
-type BtnProps = { children: ReactNode; onClick?: () => void; kind?: 'primary' | 'plain' | 'danger'; small?: boolean; disabled?: boolean; type?: 'button' | 'submit' };
-export const Btn = ({ children, onClick, kind = 'plain', small, disabled, type = 'button' }: BtnProps) => (
-  <button type={type} className={`btn2 ${kind}${small ? ' small' : ''}`} onClick={onClick} disabled={disabled}>{typeof children === 'string' ? tr(children) : children}</button>
+type BtnProps = { children: ReactNode; onClick?: () => void; kind?: 'primary' | 'plain' | 'danger'; small?: boolean; disabled?: boolean; type?: 'button' | 'submit'; label?: string };
+export const Btn = ({ children, onClick, kind = 'plain', small, disabled, type = 'button', label: name }: BtnProps) => (
+  <button type={type} className={`btn2 ${kind}${small ? ' small' : ''}`} onClick={onClick} disabled={disabled} aria-label={name}>{typeof children === 'string' ? tr(children) : children}</button>
 );
 const TONES: Record<string, string> = {
   sent: 'good', queued: 'warn', sending: 'warn', failed: 'bad', paid: 'good', issued: 'warn', voided: 'bad', passed: 'good', below: 'bad',
@@ -115,15 +115,27 @@ export function Load<T>({ q, children }: { q: { data: T | null; error: string | 
 }
 
 // ---------- messages ----------
+const NEXT_TOAST = 'trot.toast';
+/** For a save that reloads the page: the message is shown by the page that comes back. */
+export const toastAfterReload = (text: string) => sessionStorage.setItem(NEXT_TOAST, text);
 interface Toast { id: number; text: string; bad: boolean }
 const ToastCtx = createContext<(text: string, bad?: boolean) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<Toast[]>([]);
+  const [items, setItems] = useState<Toast[]>(() => {
+    const text = sessionStorage.getItem(NEXT_TOAST);
+    return text ? [{ id: 0, text, bad: false }] : [];
+  });
   const push = useCallback((text: string, bad = false) => {
     const id = Date.now() + Math.random();
     setItems((a) => [...a, { id, text, bad }]);
     setTimeout(() => setItems((a) => a.filter((t) => t.id !== id)), bad ? 7000 : 3500);
+  }, []);
+  // The message carried over a reload is dropped from storage and taken off the screen like any other.
+  useEffect(() => {
+    sessionStorage.removeItem(NEXT_TOAST);
+    const timer = setTimeout(() => setItems((a) => a.filter((t) => t.id !== 0)), 3500);
+    return () => clearTimeout(timer);
   }, []);
   return (
     <ToastCtx.Provider value={push}>
@@ -181,6 +193,17 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1); before?.focus?.(); };
   }, [leave]);
+  // A refused save may put its message out of sight in a long dialog: bring the first one into view.
+  useEffect(() => {
+    const body = box.current?.querySelector('.modal-body');
+    if (!body) return undefined;
+    const seen = new MutationObserver((changes) => {
+      const added = changes.some((c) => [...c.addedNodes].some((n) => n instanceof Element && (n.matches('.error') || n.querySelector('.error'))));
+      if (added) body.querySelector('.error')?.scrollIntoView({ block: 'center' });
+    });
+    seen.observe(body, { childList: true, subtree: true });
+    return () => seen.disconnect();
+  }, []);
   const note = (e: { target: EventTarget }) => {
     const t = e.target as HTMLElement;
     // Only typing in this dialog's own form counts, not a search box or a dialog opened above it.
@@ -196,7 +219,8 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   );
 }
 
-export function Confirm({ title, text, action, onDone, onClose, danger }: { title: string; text: string; action: () => Promise<unknown>; onDone: () => void; onClose: () => void; danger?: boolean }) {
+export function Confirm({ title, text, action, onDone, onClose, danger, done }: { done?: string; title: string; text: string; action: () => Promise<unknown>; onDone: () => void; onClose: () => void; danger?: boolean }) {
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -205,7 +229,7 @@ export function Confirm({ title, text, action, onDone, onClose, danger }: { titl
       {err && <div className="error" role="alert">{err}</div>}
       <div className="form-actions">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn kind={danger ? 'danger' : 'primary'} disabled={busy} onClick={async () => { setBusy(true); try { await action(); onDone(); } catch (e) { setErr(errorText(e)); setBusy(false); } }}>Confirm</Btn>
+        <Btn kind={danger ? 'danger' : 'primary'} disabled={busy} onClick={async () => { setBusy(true); try { await action(); if (done) toast(tr(done)); onDone(); } catch (e) { setErr(errorText(e)); setBusy(false); } }}>Confirm</Btn>
       </div>
     </Modal>
   );
@@ -234,12 +258,26 @@ export function Pager({ offset, page, total, onChange }: { offset: number; page:
   );
 }
 
+/** Puts an open "More" menu over the page, so a table or card around it neither cuts it off nor has to scroll for it. */
+function placeMenu(box: HTMLDetailsElement) {
+  const list = box.querySelector<HTMLElement>('.more-list');
+  const r = box.querySelector('summary')?.getBoundingClientRect();
+  if (!box.open || !list || !r) return;
+  list.style.position = 'fixed';
+  const below = r.bottom + 4 + list.offsetHeight <= window.innerHeight - 8;
+  list.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - 4 - list.offsetHeight)}px`;
+  list.style.left = `${Math.max(8, r.right - list.offsetWidth)}px`;
+  list.style.right = 'auto';
+  // It does not move with the page, so scrolling closes it.
+  window.addEventListener('scroll', () => { box.open = false; }, { capture: true, once: true });
+}
+
 /** The less used buttons of a row, behind one "More" button. Items that do not apply are left out by passing false. */
 export function More({ items, dots }: { items: (false | null | undefined | { label: string; onClick: () => void; danger?: boolean })[]; dots?: boolean }) {
   const shown = items.filter((i): i is { label: string; onClick: () => void; danger?: boolean } => !!i);
   if (!shown.length) return null;
   return (
-    <details className="more" onClick={(e) => e.stopPropagation()} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }}>
+    <details className="more" onToggle={(e) => placeMenu(e.currentTarget)} onClick={(e) => e.stopPropagation()} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }}>
       <summary className={dots ? 'more-dots' : 'btn2 plain small'} aria-haspopup="menu" aria-label={dots ? tr('Actions') : undefined}>{dots ? '···' : `${tr('More')} ▾`}</summary>
       <div className="more-list" role="menu">
         {shown.map((i) => <button key={i.label} role="menuitem" type="button" className={i.danger ? 'danger' : undefined} onClick={(e) => { (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; i.onClick(); }}>{tr(i.label)}</button>)}

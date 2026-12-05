@@ -2,15 +2,15 @@ import { tr } from '../i18n';
 import type { FieldDef } from '../ui/FormDialog';
 import { useRef, useState } from 'react';
 import { ReplaceHorse } from './ReplaceHorse';
-import { api, post } from '../api/client';
+import { api, get, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { HORSE_STATUSES, LEVELS, SHOW } from '../constants';
 import { useBranch } from '../lib/branch';
 import { addDays, dayEndIso, dayStartIso, fmtDateTime, label, todayLocal } from '../lib/format';
-import { qs, useQuery } from '../lib/useApi';
+import { errorText, qs, useQuery } from '../lib/useApi';
 import type { Horse } from '../lib/types';
 import { FormDialog } from '../ui/FormDialog';
-import { Badge, Btn, Card, Load, Modal, PageHead, Table, Tabs, More, Pager, Avatar } from '../ui/kit';
+import { Badge, Btn, Card, Load, Modal, PageHead, Table, Tabs, More, Pager, Avatar, useToast } from '../ui/kit';
 import { opts, useRideTypes } from '../ui/pickers';
 import { given, numberOrNull, textOrNull } from '../lib/form';
 import type { Values } from '../ui/FormDialog';
@@ -58,7 +58,15 @@ export function Horses() {
   const rideTypes = useRideTypes();
   const fields = horseFields(rideTypes.options);
   const reload = () => { horses.reload(); incidents.reload(); setForm(null); };
+  const toast = useToast();
   const becameUnfit = useRef(''); // set by the status form: the status the horse can no longer work in (empty when it is fit)
+  /** The Replace screen opens only for a horse that is on a ride still to come. */
+  const offerReplacement = async (h: Horse, status: string) => {
+    try {
+      const { upcoming } = await get<{ upcoming: unknown[] }>(`/horses/${h.id}/upcoming`);
+      if (upcoming.length) setForm({ replace: { ...h, status } });
+    } catch (e) { toast(errorText(e), true); }
+  };
   const counts = horses.data?.counts ?? {};
   const total = Object.values(counts).reduce((s, n) => s + n, 0);
 
@@ -76,12 +84,12 @@ export function Horses() {
             <Load q={horses}>{(d) => <><Table rowKey={(h) => h.id} rows={d.horses} onRow={can('PATCH /horses/:') ? (h) => setForm({ edit: h }) : undefined} empty="No horses here. Add your horses first; arenas and rides come after." cols={[
               { head: 'Horse', width: '1.5fr', cell: (h) => <span className="who"><Avatar name={h.name} /><span><b>{h.name}</b>{h.stable || h.stall ? <><br /><span className="sub">{[h.stable, h.stall].filter(Boolean).join(' · ')}</span></> : null}</span></span> },
               { head: 'Owner', cell: (h) => h.owner ?? '' },
-              { head: 'Today', cell: (h) => ((h.todaySessions ?? 0) > 0 || h.maxSessionsPerDay ? `${h.todaySessions ?? 0}${h.maxSessionsPerDay ? ` / ${h.maxSessionsPerDay}` : ''} ${tr('sessions')}` : '') },
+              ...(SHOW.horseWorkload ? [{ head: 'Today', cell: (h: Horse) => ((h.todaySessions ?? 0) > 0 || h.maxSessionsPerDay ? `${h.todaySessions ?? 0}${h.maxSessionsPerDay ? ` / ${h.maxSessionsPerDay}` : ''} ${tr('sessions')}` : '') }] : []),
               { head: 'Skill Level', width: '1.2fr', cell: (h) => h.levels.map(label).join(', ') },
               { head: 'Ride Types', width: '1.2fr', cell: (h) => (h.rideTypes.length ? h.rideTypes.map((t) => t.name).join(', ') : tr('Any ride')) },
               { head: 'Status', cell: (h) => <span><Badge value={h.status} />{SHOW.horseCare && h.nextCareDue ? <><br /><span className="sub">{tr('Care due')} {h.nextCareDue}</span></> : null}</span> },
               { head: '', right: true, cell: (h) => (
-                <More dots items={[can('PATCH /horses/:') && { label: 'Edit', onClick: () => setForm({ edit: h }) }, SHOW.horseCare && { label: 'Record', onClick: () => setForm({ record: h }) }, { label: 'Workload', onClick: () => setForm({ load: h }) }, can('POST /horses/:/status') && { label: 'Status', onClick: () => setForm({ status: h }) }, can('POST /schedule/:/horses/:/replace') && h.status !== 'available' && { label: 'Replace this horse', onClick: () => setForm({ replace: h }) }]} />
+                <More dots items={[can('PATCH /horses/:') && { label: 'Edit', onClick: () => setForm({ edit: h }) }, SHOW.horseCare && { label: 'Record', onClick: () => setForm({ record: h }) }, SHOW.horseWorkload && { label: 'Workload', onClick: () => setForm({ load: h }) }, can('POST /horses/:/status') && { label: 'Status', onClick: () => setForm({ status: h }) }, can('POST /schedule/:/horses/:/replace') && h.status !== 'available' && !!h.upcomingRides && { label: 'Replace this horse', onClick: () => setForm({ replace: h }) }]} />
               ) },
             ]} /><Pager offset={offset} page={PAGE} total={d.total} onChange={setOffset} /></>}</Load>
           </Card>
@@ -91,10 +99,10 @@ export function Horses() {
         )}
       </div>
 
-      {form === 'new' && <FormDialog title="New horse" onClose={() => setForm(null)} onDone={reload} initial={{ levels: [LEVELS[0]] }} fields={fields} onSubmit={(v) => post('/horses', { branchId, ...given(horseBody(v)) })} />}
+      {form === 'new' && <FormDialog done="Horse added" title="New horse" onClose={() => setForm(null)} onDone={reload} initial={{ levels: [LEVELS[0]] }} fields={fields} onSubmit={(v) => post('/horses', { branchId, ...given(horseBody(v)) })} />}
       {typeof form === 'object' && form && 'record' in form && <HorseRecord horse={form.record} canAdd={can('POST /horses/:/care')} onClose={() => { setForm(null); horses.reload(); }} />}
-      {typeof form === 'object' && form && 'edit' in form && <FormDialog title={`Edit ${form.edit.name}`} onClose={() => setForm(null)} onDone={reload} initial={horseInitial(form.edit)} fields={fields} onSubmit={(v) => api('PATCH', `/horses/${form.edit.id}`, horseBody(v))} />}
-      {typeof form === 'object' && form && 'status' in form && <FormDialog title={`Status: ${form.status.name}`} onClose={() => setForm(null)} onDone={() => { const h = form.status; horses.reload(); if (becameUnfit.current && can('POST /schedule/:/horses/:/replace')) setForm({ replace: { ...h, status: becameUnfit.current } }); else reload(); }} initial={{ status: form.status.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(HORSE_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text', hint: 'Needed for medical hold, injury, retirement and death. Only a manager can retire a horse or record that it has died.' }]} onSubmit={async (v) => { const r = await post<{ affectedClasses: unknown[] }>(`/horses/${form.status.id}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}) }); becameUnfit.current = v.status === 'available' ? '' : String(v.status); return r; }} />}
+      {typeof form === 'object' && form && 'edit' in form && <FormDialog done="Horse updated" title={`Edit ${form.edit.name}`} onClose={() => setForm(null)} onDone={reload} initial={horseInitial(form.edit)} fields={fields} onSubmit={(v) => api('PATCH', `/horses/${form.edit.id}`, horseBody(v))} />}
+      {typeof form === 'object' && form && 'status' in form && <FormDialog done="Horse status updated" title={`Status: ${form.status.name}`} onClose={() => setForm(null)} onDone={() => { const h = form.status; const unfit = becameUnfit.current; reload(); if (unfit && can('POST /schedule/:/horses/:/replace')) void offerReplacement(h, unfit); }} initial={{ status: form.status.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(HORSE_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text', hint: 'Needed for medical hold, injury, retirement and death. Only a manager can retire a horse or record that it has died.' }]} onSubmit={async (v) => { const r = await post<{ affectedClasses: unknown[] }>(`/horses/${form.status.id}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}) }); becameUnfit.current = v.status === 'available' ? '' : String(v.status); return r; }} />}
       {typeof form === 'object' && form && 'replace' in form && <ReplaceHorse horse={form.replace} onClose={reload} />}
       {form === 'incident' && <ReportIncident onClose={() => setForm(null)} onDone={reload} />}
       {typeof form === 'object' && form && 'incidentId' in form && <IncidentDialog id={form.incidentId} onClose={reload} />}

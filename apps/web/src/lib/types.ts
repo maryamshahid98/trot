@@ -39,7 +39,7 @@ export interface Horse {
   rideTypes: { id: string; name: string }[];
   ownLimits: Partial<Record<'maxRiderWeightKg' | 'minRiderAge' | 'maxSessionsPerDay' | 'maxSessionsPerWeek', number>>;
   id: string; name: string; status: string; suitableLevels: string[]; notes: string | null; owner: string | null; stable: string | null; stall: string | null;
-  maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; formats: string[]; nextCareDue: string | null; todaySessions?: number;
+  maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; formats: string[]; nextCareDue: string | null; todaySessions?: number; upcomingRides?: number;
 }
 export interface RideType {
   id: string; name: string; description: string | null; priceMinor: number; durationMinutes: number; minLevel: string;
@@ -48,6 +48,8 @@ export interface RideType {
   /** A discount in whole per cent, and the price after it. */
   discountPercent: number; finalPriceMinor: number; packageAdjust: number; ownPackageOnly: boolean;
   inArena: boolean; arenaIds: string[]; location: string | null; outdoorCapacity: number | null;
+  /** An outdoor ride's opening times, from which the booking calendar works out free times. */
+  slotPlan: { weekdays: number[]; hours: { from: string; to: string }[]; coachIds: string[] } | null;
 }
 export interface PackageType {
   id: string; name: string; classes: number; priceMinor: number; validDays: number | null; active: boolean; defaultRideTypeId: string | null; discountMinor: number;

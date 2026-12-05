@@ -14,6 +14,7 @@ import { screen, ScreenLoading } from './ui/screen';
 const Admin = screen(() => import('./pages/Admin').then((m) => m.Admin));
 const ArenaSetup = screen(() => import('./pages/ArenaSetup').then((m) => m.ArenaSetup));
 const Bookings = screen(() => import('./pages/Bookings').then((m) => m.Bookings));
+const Attendance = screen(() => import('./pages/Attendance').then((m) => m.Attendance));
 const Calendar = screen(() => import('./pages/Calendar').then((m) => m.Calendar));
 const Comms = screen(() => import('./pages/Comms').then((m) => m.Comms));
 const CustomerApp = screen(() => import('./portal/CustomerApp').then((m) => m.CustomerApp));
@@ -28,14 +29,14 @@ const Security = screen(() => import('./pages/Security').then((m) => m.Security)
 const Staff = screen(() => import('./pages/Staff').then((m) => m.Staff));
 
 const PAGES: Record<string, ReactElement> = {
-  dashboard: <Dashboard />, calendar: <Calendar />, bookings: <Bookings />, people: <People />, horses: <Horses />, staff: <Staff />,
+  dashboard: <Dashboard />, calendar: <Calendar />, bookings: <Bookings />, attendance: <Attendance />, people: <People />, horses: <Horses />, staff: <Staff />,
   money: <Money />, offers: <Offers />, arenas: <ArenaSetup />, progress: <Progress />, comms: <Comms />, reports: <Reports />, admin: <Admin />, security: <Security />,
 };
 
 // The screen for the address being opened is asked for straight away, alongside the sign-in check, so it does not have to
 // wait for it. The sign-in page leads to the dashboard, so that is fetched while the person types.
 const FIRST: Record<string, { preload: () => void }> = {
-  [PATH.LOGIN]: Dashboard, [PATH.DASHBOARD]: Dashboard, [PATH.CALENDAR]: Calendar, [PATH.BOOKINGS]: Bookings, [PATH.PEOPLE]: People,
+  [PATH.LOGIN]: Dashboard, [PATH.DASHBOARD]: Dashboard, [PATH.CALENDAR]: Calendar, [PATH.BOOKINGS]: Bookings, [PATH.ATTENDANCE]: Attendance, [PATH.PEOPLE]: People,
   [PATH.HORSES]: Horses, [PATH.STAFF]: Staff, [PATH.MONEY]: Money, [PATH.OFFERS]: Offers, [PATH.ARENAS]: ArenaSetup,
   [PATH.PROGRESS]: Progress, [PATH.COMMS]: Comms, [PATH.REPORTS]: Reports, [PATH.ADMIN]: Admin, [PATH.SECURITY]: Security,
 };

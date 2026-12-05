@@ -61,7 +61,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
       {payPkg && <PayPackage pkg={{ id: payPkg.packageId, name: `${payPkg.riderName} · ${payPkg.name}`, dueMinor: payPkg.dueMinor }} currency={currency} onClose={() => setPayPkg(null)} onDone={() => { setPayPkg(null); q.reload(); }} />}
       {receipt && <PaidReceipt id={receipt} onClose={() => setReceipt(null)} />}
       {refund && (
-        <FormDialog title={`Refund: ${refund.riderName}`} submit="Record it" onClose={() => setRefund(null)} onDone={done} initial={{ kind: 'refund', amount: fromMinor(refund.dueMinor), reason: 'Booking cancelled' }}
+        <FormDialog done="Refund recorded" title={`Refund: ${refund.riderName}`} submit="Record it" onClose={() => setRefund(null)} onDone={done} initial={{ kind: 'refund', amount: fromMinor(refund.dueMinor), reason: 'Booking cancelled' }}
           fields={[
             { name: 'kind', label: 'What happens to the money', type: 'select', required: true, options: [{ value: 'refund', label: 'Refund it' }, { value: 'credit', label: 'Keep as account credit' }] },
             { name: 'amount', label: 'Amount (AED)', type: 'money', required: true, hint: 'Hand the money back at the desk, then record it here.' },
@@ -70,7 +70,7 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
           onSubmit={(v) => post(`/receipts/${refund.receiptId}/adjustments`, { kind: v.kind, amountMinor: toMinor(String(v.amount)), reason: v.reason })} />
       )}
       {keep && (
-        <FormDialog title={`No refund: ${keep.riderName}`} submit="Record no refund" onClose={() => setKeep(null)} onDone={done}
+        <FormDialog done="Recorded as no refund" title={`No refund: ${keep.riderName}`} submit="Record no refund" onClose={() => setKeep(null)} onDone={done}
           fields={[{ name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For example: cancelled late, under the club rules.' }]} onSubmit={(v) => post(`/bookings/${keep.bookingId}/no-refund`, { reason: v.reason })} />
       )}
     </Card>

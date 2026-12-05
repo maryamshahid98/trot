@@ -3,7 +3,7 @@ import type { Messages } from './en';
 /** Sign-in and menu wording in Arabic. A draft for the club to review (BRD open decision OD-09). */
 export const ar: Messages = {
   appName: 'Trot',
-  nav: { dashboard: 'لوحة المتابعة', calendar: 'المواعيد', bookings: 'الحجوزات', people: 'الأشخاص', horses: 'الخيول', staff: 'الموظفون', arenas: 'الساحات والمستويات', offers: 'الحصص والأسعار', money: 'المالية', progress: 'التقدم', comms: 'الرسائل', reports: 'التقارير', admin: 'الإدارة', security: 'الأمان' },
+  nav: { dashboard: 'لوحة المتابعة', calendar: 'المواعيد', attendance: 'الحضور', bookings: 'الحجوزات', people: 'الأشخاص', horses: 'الخيول', staff: 'الموظفون', arenas: 'الساحات والمستويات', offers: 'الحصص والأسعار', money: 'المالية', progress: 'التقدم', comms: 'الرسائل', reports: 'التقارير', admin: 'الإدارة', security: 'الأمان' },
   login: {
     title: 'تسجيل الدخول', subtitle: 'للفرسان وأولياء الأمور وموظفي النادي', identifier: 'البريد الإلكتروني', password: 'كلمة المرور', submit: 'دخول', working: 'جار الدخول…', staffOnly: 'هذه البوابة لموظفي النادي. يرجى استخدام تطبيق Trot.',
     failed: 'تعذر تسجيل الدخول. تحقق من بياناتك وحاول مرة أخرى.', tooMany: 'محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.', offline: 'تعذر الاتصال بالخادم.',

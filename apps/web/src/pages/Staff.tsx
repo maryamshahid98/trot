@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ASSIGNABLE_ROLES, LOCALE, MANAGER_ROLES, ROLE_RANK } from '../constants';
+import { ASSIGNABLE_ROLES, LOCALE, MANAGER_ROLES, ROLE_RANK, SHOW } from '../constants';
 import type { Role } from '../constants';
 import { useBranch } from '../lib/branch';
 import { fmtDateTime, label, zonedToIso } from '../lib/format';
@@ -30,22 +30,22 @@ export function Staff() {
   const [q, setQ] = useState('');
   const [offset, setOffset] = useState(0);
   const accounts = useQuery<{ total: number; accounts: Account[] }>(seesAccounts && tab === 'accounts' && branchId ? `/accounts${qs({ branchId, q: q.trim(), staff: 'true', limit: 25, offset })}` : null);
-  const leave = useQuery<{ leave: Leave[] }>(tab === 'leave' ? `/staff-leave` : null);
+  const leave = useQuery<{ leave: Leave[] }>(SHOW.staffLeave && tab === 'leave' ? `/staff-leave` : null);
   const reload = () => { accounts.reload(); leave.reload(); setF(null); };
   const branchOpts = branches.map((b) => ({ value: b.id, label: b.name }));
 
   return (
     <>
-      <PageHead title="Staff" sub={branch?.name} actions={tab === 'accounts' && can('POST /accounts') ? <Btn kind="primary" onClick={() => setF('new')}>New account</Btn> : tab === 'leave' && can('POST /staff-leave') ? <Btn kind="primary" onClick={() => setF('leave')}>Request leave</Btn> : undefined} />
+      <PageHead title="Staff" sub={branch?.name} actions={tab === 'accounts' && can('POST /accounts') ? <Btn kind="primary" onClick={() => setF('new')}>New account</Btn> : SHOW.staffLeave && tab === 'leave' && can('POST /staff-leave') ? <Btn kind="primary" onClick={() => setF('leave')}>Request leave</Btn> : undefined} />
       <div className="page">
-        <Tabs tabs={[...(seesAccounts ? [{ id: 'accounts' as const, label: 'Staff accounts' }] : []), { id: 'leave', label: 'Leave requests' }]} value={tab} onChange={setTab} />
+        <Tabs tabs={[...(seesAccounts ? [{ id: 'accounts' as const, label: 'Staff accounts' }] : []), ...(SHOW.staffLeave ? [{ id: 'leave' as const, label: 'Leave requests' }] : [])]} value={tab} onChange={setTab} />
         {tab === 'accounts' && seesAccounts && (
           <Card flex>
             <div className="filters"><input aria-label="Search accounts" placeholder="Search by name or email" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></div>
             <Load q={accounts}>{(d) => <><Table rowKey={(a) => a.id} rows={d.accounts} empty="No accounts." cols={[
               { head: 'Name', cell: (a) => <span className="who"><Avatar name={a.fullName ?? '?'} /><b>{a.fullName}</b></span>, width: '1.4fr' }, { head: 'Email', cell: (a) => a.email, width: '1.6fr' }, { head: 'Role', cell: (a) => label(a.role), width: '0.8fr' }, { head: 'Status', cell: (a) => <Badge value={a.status} />, width: '0.8fr' },
               { head: '', width: '3.4fr', right: true, cell: (a) => a.role === 'customer' || !can('PATCH /accounts/:') ? null : !canManage(a) ? <span className="sub">{tr(a.id === user!.id ? 'Your own account' : 'Only a higher role can change this account')}</span> : (
-                <More dots items={[{ label: 'Role', onClick: () => setF({ role: a }) }, a.role === 'coach' && can('PUT /staff/:/profile') && { label: 'Qualifications', onClick: () => setF({ profile: a }) }, { label: 'Status', onClick: () => setF({ status: a }) }, { label: 'Reset password', onClick: () => setF({ reset: a }) }]} />
+                <More dots items={[{ label: 'Role', onClick: () => setF({ role: a }) }, SHOW.qualifications && a.role === 'coach' && can('PUT /staff/:/profile') && { label: 'Qualifications', onClick: () => setF({ profile: a }) }, { label: 'Status', onClick: () => setF({ status: a }) }, { label: 'Reset password', onClick: () => setF({ reset: a }) }]} />
               ) },
             ]} /><Pager offset={offset} page={25} total={d.total} onChange={setOffset} /></>}</Load>
           </Card>
@@ -61,23 +61,23 @@ export function Staff() {
       </div>
 
       {typeof f === 'object' && f && 'profile' in f && <StaffProfileDialog id={f.profile.id} name={f.profile.fullName} onClose={() => setF(null)} />}
-      {f === 'new' && <FormDialog title="New staff account" onClose={() => setF(null)} onDone={reload} initial={{ role: 'coach', locale: LOCALE.EN, branchIds: branchId ? [branchId] : [] }} fields={[
+      {f === 'new' && <FormDialog done="Staff account added" title="New staff account" onClose={() => setF(null)} onDone={reload} initial={{ role: 'coach', locale: LOCALE.EN, branchIds: branchId ? [branchId] : [] }} fields={[
         { name: 'fullName', label: 'Full name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'phone', label: 'Phone', type: 'tel', hint: 'Digits, with an optional leading +' },
         { name: 'role', label: 'Role', type: 'select', required: true, options: roleOptions }, { name: 'branchIds', label: 'Branches', type: 'checks', options: branchOpts },
         { name: 'password', label: 'Starting password', type: 'password', required: true, hint: 'At least 12 characters. They should change it after first sign-in.' },
       ]} onSubmit={(v) => post('/accounts', { fullName: v.fullName, email: v.email, ...(v.phone ? { phone: v.phone } : {}), role: v.role, branchIds: v.branchIds, password: v.password, locale: v.locale })} />}
-      {typeof f === 'object' && f && 'role' in f && <FormDialog title={`Role: ${f.role.fullName}`} onClose={() => setF(null)} onDone={reload} initial={{ role: f.role.role }} fields={[{ name: 'role', label: 'Role', type: 'select', required: true, options: roleOptions, hint: 'You can give roles below your own.' }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post(`/accounts/${f.role.id}/role`, { role: v.role, ...(v.reason ? { reason: v.reason } : {}) })} />}
-      {typeof f === 'object' && f && 'status' in f && <FormDialog title={`Status: ${f.status.fullName}`} onClose={() => setF(null)} onDone={reload} initial={{ status: f.status.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'locked']) }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post(`/accounts/${f.status.id}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}) })} />}
+      {typeof f === 'object' && f && 'role' in f && <FormDialog done="Staff role updated" title={`Role: ${f.role.fullName}`} onClose={() => setF(null)} onDone={reload} initial={{ role: f.role.role }} fields={[{ name: 'role', label: 'Role', type: 'select', required: true, options: roleOptions, hint: 'You can give roles below your own.' }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post(`/accounts/${f.role.id}/role`, { role: v.role, ...(v.reason ? { reason: v.reason } : {}) })} />}
+      {typeof f === 'object' && f && 'status' in f && <FormDialog done="Staff status updated" title={`Status: ${f.status.fullName}`} onClose={() => setF(null)} onDone={reload} initial={{ status: f.status.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'locked']) }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post(`/accounts/${f.status.id}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}) })} />}
       {typeof f === 'object' && f && 'mfa' in f && (
-        <Confirm title={`Reset two-step sign-in: ${f.mfa.fullName}`} danger onClose={() => setF(null)} onDone={reload}
+        <Confirm done="Two-step sign-in reset" title={`Reset two-step sign-in: ${f.mfa.fullName}`} danger onClose={() => setF(null)} onDone={reload}
           text="For someone who lost their phone and their recovery codes. Their authenticator and recovery codes are removed and their sign-ins end. If their role must use two-step sign-in, they set it up again next time they sign in."
           action={() => post(`/accounts/${f.mfa.id}/mfa/reset`)} />
       )}
-      {typeof f === 'object' && f && 'reset' in f && <FormDialog title={`New password: ${f.reset.fullName}`} onClose={() => setF(null)} onDone={reload} fields={[{ name: 'newPassword', label: 'New password', type: 'password', required: true, hint: 'At least 12 characters. All their sessions are signed out.' }]} onSubmit={(v) => post(`/accounts/${f.reset.id}/reset-password`, { newPassword: v.newPassword })} />}
-      {typeof f === 'object' && f && 'branches' in f && <FormDialog title={`Branches: ${f.branches.fullName}`} onClose={() => setF(null)} onDone={reload} initial={{ branchIds: f.branches.branchIds ?? [] }} fields={[{ name: 'branchIds', label: 'Branches', type: 'checks', options: branchOpts }]} onSubmit={(v) => api('PUT', `/accounts/${f.branches.id}/branches`, { branchIds: v.branchIds })} />}
-      {f === 'leave' && <FormDialog title="Request leave" onClose={() => setF(null)} onDone={reload} fields={[{ name: 'from', label: 'From', type: 'datetime', required: true }, { name: 'to', label: 'To', type: 'datetime', required: true }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post('/staff-leave', { from: zonedToIso(String(v.from)), to: zonedToIso(String(v.to)), ...(v.reason ? { reason: v.reason } : {}) })} />}
-      {typeof f === 'object' && f && 'decide' in f && <FormDialog title="Decide leave" onClose={() => setF(null)} onDone={reload} initial={{ decision: 'approve' }} fields={[{ name: 'decision', label: 'Decision', type: 'select', required: true, options: [{ value: 'approve', label: 'Approve' }, { value: 'reject', label: 'Reject' }] }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post(`/staff-leave/${f.decide.id}/decision`, { decision: v.decision, ...(v.reason ? { reason: v.reason } : {}) })} />}
-      {typeof f === 'object' && f && 'cancel' in f && <Confirm title="Cancel this leave?" text="" danger onClose={() => setF(null)} onDone={reload} action={() => api('DELETE', `/staff-leave/${f.cancel.id}`)} />}
+      {typeof f === 'object' && f && 'reset' in f && <FormDialog done="New password saved" title={`New password: ${f.reset.fullName}`} onClose={() => setF(null)} onDone={reload} fields={[{ name: 'newPassword', label: 'New password', type: 'password', required: true, hint: 'At least 12 characters. All their sessions are signed out.' }]} onSubmit={(v) => post(`/accounts/${f.reset.id}/reset-password`, { newPassword: v.newPassword })} />}
+      {typeof f === 'object' && f && 'branches' in f && <FormDialog done="Staff branches updated" title={`Branches: ${f.branches.fullName}`} onClose={() => setF(null)} onDone={reload} initial={{ branchIds: f.branches.branchIds ?? [] }} fields={[{ name: 'branchIds', label: 'Branches', type: 'checks', options: branchOpts }]} onSubmit={(v) => api('PUT', `/accounts/${f.branches.id}/branches`, { branchIds: v.branchIds })} />}
+      {f === 'leave' && <FormDialog done="Leave request sent" title="Request leave" onClose={() => setF(null)} onDone={reload} fields={[{ name: 'from', label: 'From', type: 'datetime', required: true }, { name: 'to', label: 'To', type: 'datetime', required: true }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post('/staff-leave', { from: zonedToIso(String(v.from)), to: zonedToIso(String(v.to)), ...(v.reason ? { reason: v.reason } : {}) })} />}
+      {typeof f === 'object' && f && 'decide' in f && <FormDialog done="Leave decision saved" title="Decide leave" onClose={() => setF(null)} onDone={reload} initial={{ decision: 'approve' }} fields={[{ name: 'decision', label: 'Decision', type: 'select', required: true, options: [{ value: 'approve', label: 'Approve' }, { value: 'reject', label: 'Reject' }] }, { name: 'reason', label: 'Reason', type: 'text' }]} onSubmit={(v) => post(`/staff-leave/${f.decide.id}/decision`, { decision: v.decision, ...(v.reason ? { reason: v.reason } : {}) })} />}
+      {typeof f === 'object' && f && 'cancel' in f && <Confirm done="Leave cancelled" title="Cancel this leave?" text="" danger onClose={() => setF(null)} onDone={reload} action={() => api('DELETE', `/staff-leave/${f.cancel.id}`)} />}
     </>
   );
 }

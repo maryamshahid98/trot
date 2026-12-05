@@ -9,8 +9,9 @@ import { addDays, dayEndIso, dayStartIso, fmtDateTime, todayLocal } from '../lib
 import { errorText, qs, useQuery } from '../lib/useApi';
 import type { Occurrence, Slot } from '../lib/types';
 import { Badge, Btn, Load, Modal, useToast } from '../ui/kit';
+import { DateSlots } from './BookingCalendar';
 
-export interface Changeable { slotId?: string | null; rideTypeId?: string | null; id: string; seriesId: string | null; title: string; startsAt: string; riderName: string }
+export interface Changeable { slotId?: string | null; rideTypeId?: string | null; riderId?: string; id: string; seriesId: string | null; title: string; startsAt: string; riderName: string }
 interface Move { bookingId: string; fromStartsAt: string; toStartsAt: string | null; ok: boolean; reasons: { message: string }[] }
 const DAYS = 28;
 
@@ -36,44 +37,30 @@ export function RescheduleDialog(props: { booking: Changeable; onClose: () => vo
 function MoveToSlot({ booking, onClose, onDone }: { booking: Changeable; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const { branchId } = useBranch();
-  const [openedAt] = useState(() => Date.now());
-  const [from, setFrom] = useState(todayLocal());
-  const [target, setTarget] = useState('');
+  const [target, setTarget] = useState<Slot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const q = useQuery<{ slots: Slot[] }>(branchId ? `/slots${qs({ branchId, from: dayStartIso(from), to: dayEndIso(addDays(from, DAYS - 1)) })}` : null);
 
   async function go() {
     setBusy(true);
     setError(null);
     try {
-      await post(`/slots/${target}/moves`, { bookingId: booking.id });
+      await post(`/slots/${target!.id}/moves`, { bookingId: booking.id });
       toast('Booking moved');
       onDone();
     } catch (e) { setError(errorText(e)); setBusy(false); }
   }
 
   return (
-    <Modal title="Reschedule" onClose={onClose}>
+    <Modal title="Reschedule" onClose={onClose} wide>
       <div className="form">
         <p className="sub">{booking.riderName} · {booking.title} · {fmtDateTime(booking.startsAt)}</p>
-        <div className="field">
-          <label htmlFor="rs-from">{tr('Look from')}</label>
-          <DateField id="rs-from" type="date" min={todayLocal()} value={from} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); setTarget(''); } }} />
-        </div>
-        <Load q={q}>{(d) => {
-          const open = d.slots.filter((s) => s.id !== booking.slotId && !s.blocked && s.booked < s.capacity && Date.parse(s.startsAt) > openedAt && s.rideTypes.some((t) => t.id === booking.rideTypeId));
-          return (
-            <div className="field">
-              <label htmlFor="rs-to">{tr('New slot')}</label>
-              <Select id="rs-to" value={target} onChange={(e) => setTarget(e.target.value)}>
-                <option value="">{tr(open.length ? 'Choose…' : 'No other slot takes this ride in these 4 weeks')}</option>
-                {open.map((s) => <option key={s.id} value={s.id}>{`${fmtDateTime(s.startsAt)} · ${s.arenaName} · ${s.capacity - s.booked} free`}</option>)}
-              </Select>
-              {booking.seriesId && <span className="hint">{tr('Only this date moves.')}</span>}
-            </div>
-          );
-        }}</Load>
+        {branchId && booking.rideTypeId && booking.riderId ? (
+          <DateSlots branchId={branchId} rideTypeId={booking.rideTypeId} riderId={booking.riderId} hide={booking.slotId} full={false}
+            picked={target ? [target] : []} onToggle={(s) => setTarget((t) => (t?.id === s.id ? null : s))} />
+        ) : <div className="note">{tr('This booking cannot be moved here.')}</div>}
+        {target && <p className="sub">{tr('New time')}: <b>{fmtDateTime(target.startsAt)}</b> · {target.arenaName}</p>}
+        {booking.seriesId && <span className="hint">{tr('Only this date moves.')}</span>}
         {error && <div className="error" role="alert">{error}</div>}
         <div className="form-actions">
           <Btn onClick={onClose}>Keep as it is</Btn>

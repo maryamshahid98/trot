@@ -120,12 +120,12 @@ describe('branch rules (policy)', () => {
 
   test('the booking rules really use the branch policy', async () => {
     const branch = await makeBranch();
-    await ctx.admin.query(`UPDATE branches SET policy = $2::jsonb WHERE id = $1`, [branch, JSON.stringify({ maxBookingsPerRiderPerDay: 1 })]);
+    await ctx.admin.query(`UPDATE branches SET policy = $2::jsonb WHERE id = $1`, [branch, JSON.stringify({ maxUnpaidSessions: 1 })]);
     const c = await customer({ branchId: branch });
     const day = randomDay();
-    const book = async (h: number) => post('/bookings', c.token, { occurrenceId: await makeClass({ branchId: branch, startsAt: day + h * HOUR }), riderId: c.riderId, payWith: 'office' });
+    const book = async (h: number) => post('/bookings', c.token, { occurrenceId: await makeClass({ branchId: branch, startsAt: day + h * HOUR }), riderId: c.riderId, payWith: 'office', payAtSession: true });
     assert.equal((await book(8)).status, 201);
-    assert.deepEqual(codes(await book(11)), ['DAILY_LIMIT']);
+    assert.equal((await book(11)).status, 422, 'a second unpaid booking is over the limit of this branch');
   });
 });
 

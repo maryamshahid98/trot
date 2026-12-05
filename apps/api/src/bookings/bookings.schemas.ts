@@ -52,4 +52,5 @@ export const LessonRecord = z.object({
   skillIds: z.array(uuid).max(100).optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
 });
+export const MarkAttendance = z.object({ attendance: z.enum(['present', 'late', 'absent']) });
 export const SetAttendance = z.object({ attendance: z.enum(['present', 'late', 'absent', 'excused']), reason: z.string().trim().min(1).max(LIMITS.reasonMax).optional() });

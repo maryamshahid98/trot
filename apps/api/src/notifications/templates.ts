@@ -96,7 +96,7 @@ const EN: Record<NotifyEvent, Template> = {
   }),
   'review.requested': (d, c) => ({
     subject: `To review: ${text(d.riderName)}`,
-    body: `${text(d.riderName)} is waiting for approval for ${text(d.title)} on ${when(d.startsAt, c)}. Check the documents and decide by ${when(d.decideBy, c)}, on the Slots screen.`,
+    body: `${text(d.riderName)} is waiting for approval for ${text(d.title)} on ${when(d.startsAt, c)}. Check the documents and decide by ${when(d.decideBy, c)}, on the Bookings screen.`,
   }),
   'auth.account_locked': (d) => ({
     subject: 'Your account was locked',

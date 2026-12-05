@@ -44,7 +44,10 @@ export class HorsesService {
       const today = `(SELECT count(DISTINCT ha.occurrence_id)::int FROM horse_assignments ha JOIN occurrences o ON o.id = ha.occurrence_id
                        WHERE ha.horse_id = h.id AND o.status <> 'cancelled'
                          AND (lower(ha.during) AT TIME ZONE (SELECT time_zone FROM branches WHERE id = h.branch_id))::date = (now() AT TIME ZONE (SELECT time_zone FROM branches WHERE id = h.branch_id))::date)`;
-      const horses = (await c.query(`SELECT ${HORSE_COLS}, ${today} AS "todaySessions" FROM horses h WHERE ${where} ORDER BY h.name, h.id LIMIT $4 OFFSET $5`, [...args, q.limit ?? LIMITS.horseListMax, q.offset])).rows;
+      // How many rides still to come the horse is on, as the Replace screen lists them (a coach sees their own): with none, there is nothing to replace.
+      const ahead = `(SELECT count(*)::int FROM horse_assignments ha JOIN occurrences o ON o.id = ha.occurrence_id
+                       WHERE ha.horse_id = h.id AND upper(o.during) > now() AND o.status IN ('draft', 'published', 'in_progress') AND ($6::uuid IS NULL OR o.coach_id = $6))`;
+      const horses = (await c.query(`SELECT ${HORSE_COLS}, ${today} AS "todaySessions", ${ahead} AS "upcomingRides" FROM horses h WHERE ${where} ORDER BY h.name, h.id LIMIT $4 OFFSET $5`, [...args, q.limit ?? LIMITS.horseListMax, q.offset, user.role === ROLE.COACH ? user.id : null])).rows;
       const counts: Record<string, number> = {};
       for (const r of (await c.query(`SELECT status::text AS status, count(*)::int AS n FROM horses WHERE branch_id = $1 GROUP BY status`, [branchId])).rows) counts[r.status] = r.n;
       const workingToday = Number((await c.query(`SELECT count(*) AS n FROM horses h WHERE h.branch_id = $1 AND ${today} > 0`, [branchId])).rows[0].n);

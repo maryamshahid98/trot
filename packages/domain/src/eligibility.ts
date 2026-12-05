@@ -60,7 +60,6 @@ export function documentReasons(rider: Rider, occ: Occurrence, policy: Policy): 
 /** Why a rider may not book this class. Returns every reason at once so the app can explain them all. */
 export function checkEligibility(i: EligibilityInput): EligibilityResult {
   const { rider, occurrence: occ, now, policy } = i;
-  const dayKeyOf = i.dayKeyOf ?? utcDayKey;
   const reasons: Reason[] = [];
   const add = (code: string, message: string) => reasons.push({ code, message });
 
@@ -88,8 +87,7 @@ export function checkEligibility(i: EligibilityInput): EligibilityResult {
   if (active.some(({ occurrence: o }) => o.id !== occ.id && o.startsAt < occ.endsAt && occ.startsAt < o.endsAt)) {
     add("RIDER_OVERLAP", "This overlaps another booking for the same rider.");
   }
-  const sameDay = active.filter(({ occurrence: o }) => o.id !== occ.id && dayKeyOf(o.startsAt) === dayKeyOf(occ.startsAt)).length;
-  if (sameDay + 1 > policy.maxBookingsPerRiderPerDay) add("DAILY_LIMIT", "Too many classes booked on that day.");
+  // A rider may ride any number of times a day, as long as the rides do not overlap.
 
   // A class package never pays for a ride. Rides are paid at the office (BR-034, BR-035).
   if (occ.maxAgeYears != null && Math.floor((occ.startsAt - rider.dateOfBirth) / YEAR_MS) > occ.maxAgeYears) add("RIDER_TOO_OLD", `Riders must be ${occ.maxAgeYears} or younger.`);

@@ -1,5 +1,5 @@
 import { ConflictException, HttpException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { MS, spotsLeft } from '@trot/domain';
+import { spotsLeft } from '@trot/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
 import { loadPolicy } from '../common/policy.ts';
@@ -12,7 +12,7 @@ import { AssignmentsService } from '../horses/assignments.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { CancelBooking, IdParam, Reschedule, SeriesParam } from './bookings.schemas.ts';
 import { BookingsService } from './bookings.service.ts';
-import { checkPackage, evaluate, expireStaleHolds, lockOccurrence, policyFor, promoteWaitlist, toOccurrence } from './core.ts';
+import { checkPackage, evaluate, expireStaleHolds, lockOccurrence, promoteWaitlist, toOccurrence } from './core.ts';
 
 const SCOPE_ALL = 'all';
 const MOVABLE: string[] = [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFIRMED];
@@ -103,7 +103,6 @@ export class ChangesService {
     occ.branchId = to.branchId;
     const policy = await loadPolicy(c, occ.branchId);
     if (was.startsAt <= now) return [reason('ALREADY_STARTED', 'This date has already started.')];
-    if (customer && now > was.startsAt - policyFor(policy, from).freeCancelHoursBefore * MS.hour) return [reason('TOO_LATE', 'It is too late to move this date online. Please ask the club.')];
     if (occ.status !== OCCURRENCE_STATUS.PUBLISHED || occ.startsAt <= now) return [reason('NO_SESSION', 'That date is not open for booking.')];
     const kind = (o: object) => o as { title: string; format: string; rideTypeId: string | null; priceMinor: number };
     const [a, z] = [(await c.query(`SELECT title FROM occurrences WHERE id = $1`, [from.id])).rows[0].title, (await c.query(`SELECT title FROM occurrences WHERE id = $1`, [to.id])).rows[0].title];

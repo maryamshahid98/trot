@@ -54,7 +54,7 @@ export function EditSessionDialog({ occ, onClose, onDone }: { occ: Occurrence; o
         if (!ride && changed('price')) body.priceMinor = toMinor(String(v.price || 0));
         if (Object.keys(body).length === 0) throw new Error('Nothing has changed yet.');
         const r = await api<{ ridersTold: number; horsesFreed: number }>('PATCH', `/schedule/${occ.id}`, { ...body, ...overrideOf(v) });
-        toast(`Saved.${r.ridersTold ? ` ${r.ridersTold} riders will be told.` : ''}${r.horsesFreed ? ' Assign the horses again.' : ''}`);
+        toast(`${ride ? 'Ride' : 'Class'} updated.${r.ridersTold ? ` ${r.ridersTold} riders will be told.` : ''}${r.horsesFreed ? ' Assign the horses again.' : ''}`);
       }} />
   );
 }

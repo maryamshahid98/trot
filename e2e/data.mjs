@@ -1,4 +1,4 @@
-// The things the browser tests need: an arena with opening hours and a coach, open slots for tomorrow onwards, and a family.
+// The things the browser tests need: an arena with opening hours and a coach, a ride type, and a family.
 // Made through the API where there is a route for it, so it follows the same rules as the screens.
 import pg from 'pg';
 
@@ -26,8 +26,6 @@ export async function makeData({ api, adminUrl, password, stamp }) {
 
   const rideName = `Test ride ${stamp}`;
   await post('/ride-types', manager, { branchId: BRANCH, name: rideName, durationMinutes: 60, priceMinor: 10000 });
-  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-  await post('/slots', manager, { branchId: BRANCH, arenaId: arena, from: day(2), to: day(4) });
 
   const riderName = `Test Child ${stamp}`;
   await post('/riders/families', reception, {

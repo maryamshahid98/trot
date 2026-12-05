@@ -8,7 +8,7 @@ import type { Role } from '../constants';
 import { tr } from '../i18n';
 import type { RosterBooking } from '../lib/types';
 import { errorText, useQuery } from '../lib/useApi';
-import { Btn, Load, Modal } from '../ui/kit';
+import { Btn, Load, Modal, useToast } from '../ui/kit';
 
 interface Suggest { suitable: { id: string; name: string }[]; unsuitable: { id: string; name: string; problems: { code: string; message: string }[] }[] }
 /** Limits a manager may knowingly go past. Everything else can never be overridden, so those horses are not offered. */
@@ -29,12 +29,15 @@ export function AssignHorse({ occurrenceId, riders, onClose, onDone }: { occurre
   const options = [...free.map((h) => ({ ...h, note: '' })), ...overLimit.map((h) => ({ id: h.id, name: h.name, note: ` (${tr('over its limit')})` }))];
   const chosen = options.some((h) => h.id === horseId) ? horseId : '';
 
+  const toast = useToast();
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
       await post(`/schedule/${occurrenceId}/horses`, { horseId: chosen, ...(riderId ? { riderId } : {}), ...(reason.trim() ? { override: { reason: reason.trim() } } : {}) });
+      toast(tr('Horse assigned'));
       onDone();
     } catch (err) { setError(errorText(err)); setBusy(false); }
   }

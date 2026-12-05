@@ -13,7 +13,6 @@ const UNIT: Record<string, string> = {
 };
 const SECTIONS: { title: string; sub: string; keys: string[] }[] = [
   { title: 'Cancelling and paying', sub: 'When a rider may cancel, and how long an unpaid place is held.', keys: ['freeCancelHoursBefore', 'officeHoldMinutes', 'maxUnpaidSessions', 'lateCancelConsumesClass', 'noShowConsumesClass'] },
-  { title: 'Bookings', sub: 'How many rides a rider may take.', keys: ['maxBookingsPerRiderPerDay'] },
   { title: 'Riders and papers', sub: 'Who needs a guardian, and what must be signed before riding.', keys: ['guardianRequiredUnderAge', 'requireMedicalForm', 'requireWaiver'] },
   { title: 'Horse welfare', sub: 'How hard a horse may work, and who picks it.', keys: ['horseMaxSessionsPerDay', 'horseMaxSessionsPerWeek', 'horseMinRestBetweenMinutes', 'horseSelection'] },
   { title: 'Money and approvals', sub: 'What the desk may do without a manager or owner.', keys: ['adjustmentManagerThresholdMinor', 'allowManagerUnpaidConfirmation'] },

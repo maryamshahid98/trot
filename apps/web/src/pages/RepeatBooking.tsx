@@ -64,7 +64,7 @@ export function BookDialog({ occ, rider, onClose, onDone }: { occ: Occurrence; r
             {results.map((r) => (
               <div className="note" key={r.occurrenceId}>
                 <b>{dateOf(r.occurrenceId)}</b> · {tr(RESULT_LABEL[r.status] ?? r.status)}
-                {r.status === 'failed' && <><br />{r.problems?.map((p) => p.message).join(' ') || r.message}</>}
+                {r.status === 'failed' && <><br />{[...new Set(r.problems?.map((p) => p.message))].join(' ') || r.message}</>}
               </div>
             ))}
             <div className="form-actions"><Btn kind="primary" onClick={onDone}>Done</Btn></div>
