@@ -50,6 +50,13 @@ test("a horse cannot be in two classes at once", () => {
   assert.ok(codes(run([asg("x", 8, 16, 17)])).includes("HORSE_OVERLAP"));
 });
 
+test("a horse's own rest time is used instead of the club's", () => {
+  const justBefore: HorseAssignment = { horseId: "h1", occurrenceId: "x", startsAt: at(8, 15), endsAt: at(8, 15) + 30 * 60_000 };
+  const rest = (minRestMinutes: number) => codes(run([justBefore], { horse: horse({ minRestMinutes }) }));
+  assert.ok(!rest(0).includes("HORSE_REST_GAP"));
+  assert.ok(rest(240).includes("HORSE_REST_GAP"));
+});
+
 test("a horse needs the minimum rest gap between sessions", () => {
   const thirtyMinutesBefore: HorseAssignment = { horseId: "h1", occurrenceId: "x", startsAt: at(8, 15), endsAt: at(8, 15) + 30 * 60_000 };
   assert.ok(codes(run([thirtyMinutesBefore])).includes("HORSE_REST_GAP"));

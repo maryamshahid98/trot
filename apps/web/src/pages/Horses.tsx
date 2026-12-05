@@ -21,6 +21,7 @@ import { IncidentDialog, IncidentList, ReportIncident } from './Incidents';
 const OWN_FIELDS = [
   ['maxRiderWeightKg', 'Heaviest rider (kg)'], ['minRiderAge', 'Youngest rider (years)'],
   ['maxSessionsPerDay', 'Most sessions a day'], ['maxSessionsPerWeek', 'Most sessions a week'],
+  ['minRestMinutes', 'Rest between sessions (minutes)'],
 ] as const;
 const differs = (v: Values) => v.different === true;
 const horseFields = (rideTypes: { value: string; label: string }[]): FieldDef[] => [
@@ -29,7 +30,7 @@ const horseFields = (rideTypes: { value: string; label: string }[]): FieldDef[] 
   { name: 'rideTypeIds', label: 'Ride Types', type: 'checks', options: rideTypes, showIf: () => rideTypes.length > 0, hint: 'Tick the rides this horse is approved for, for example the beach or the desert. Leave all empty if it can do any ride.' },
   { name: 'owner', label: 'Owner', type: 'text' },
   { name: 'different', label: 'Different limit for this horse', type: 'checkbox' },
-  ...OWN_FIELDS.map(([name, text]): FieldDef => ({ name, label: text, type: 'number', min: name === 'minRiderAge' ? 0 : 1, showIf: differs, hint: 'Empty uses the limit of its levels.' })),
+  ...OWN_FIELDS.map(([name, text]): FieldDef => ({ name, label: text, type: 'number', min: name === 'minRiderAge' || name === 'minRestMinutes' ? 0 : 1, showIf: differs, hint: 'Empty uses the limit of its levels.' })),
 ];
 const horseBody = (v: Values) => ({
   name: v.name, levels: v.levels, rideTypeIds: v.rideTypeIds, owner: textOrNull(v.owner),

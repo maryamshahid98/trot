@@ -378,3 +378,18 @@ describe('a ride no arena of which takes the rider', () => {
     assert.equal((await ask('intermediate')).reason, null);
   });
 });
+
+describe('the rest a horse needs', () => {
+  test('is saved for a level and given to the horses of that level', async () => {
+    const branch = await makeBranch();
+    const manager = await staff('manager', [branch]);
+    const horse = (await ctx.admin.query(`INSERT INTO horses (branch_id, name, levels, suitable_levels) VALUES ($1,'Rest','{beginner}','{beginner}') RETURNING id`, [branch])).rows[0].id;
+    const save = (minRestMinutes: number | null) => api('PUT', '/horse-levels/beginner', { token: manager.token, body: { branchId: branch, riderLevels: ['beginner'], minRestMinutes } });
+    const rest = async () => (await ctx.admin.query(`SELECT min_rest_minutes AS n FROM horses WHERE id = $1`, [horse])).rows[0].n as number | null;
+    for (const minutes of [30, 0, null]) {
+      const saved = await save(minutes);
+      assert.equal(saved.status, 200, saved.text);
+      assert.equal(await rest(), minutes);
+    }
+  });
+});

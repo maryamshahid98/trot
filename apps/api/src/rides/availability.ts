@@ -147,7 +147,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
 
   const horses = (await c.query(
     `SELECT h.id, h.status, h.suitable_levels::text[] AS "suitableLevels", h.levels::text[] AS levels, ARRAY(SELECT r.ride_type_id::text FROM horse_ride_types r WHERE r.horse_id = h.id) AS "rideTypeIds",
-            h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.formats::text[] AS formats, h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek"
+            h.max_rider_weight_kg AS "maxRiderWeightKg", h.min_rider_age AS "minRiderAge", h.formats::text[] AS formats, h.max_sessions_per_day AS "maxSessionsPerDay", h.max_sessions_per_week AS "maxSessionsPerWeek", h.min_rest_minutes AS "minRestMinutes"
        FROM horses h WHERE h.branch_id = $1 AND h.status = $2`, [q.branchId, HORSE_STATUS.AVAILABLE],
   )).rows.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null)) as unknown as Horse);
   const work = new Map<string, { horseId: string; occurrenceId: string; startsAt: number; endsAt: number }[]>();

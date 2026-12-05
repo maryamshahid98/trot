@@ -37,9 +37,9 @@ export interface Horse {
   levels: string[];
   /** The ride types it is approved for; empty means any ride. */
   rideTypes: { id: string; name: string }[];
-  ownLimits: Partial<Record<'maxRiderWeightKg' | 'minRiderAge' | 'maxSessionsPerDay' | 'maxSessionsPerWeek', number>>;
+  ownLimits: Partial<Record<'maxRiderWeightKg' | 'minRiderAge' | 'maxSessionsPerDay' | 'maxSessionsPerWeek' | 'minRestMinutes', number>>;
   id: string; name: string; status: string; suitableLevels: string[]; notes: string | null; owner: string | null; stable: string | null; stall: string | null;
-  maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; formats: string[]; nextCareDue: string | null; todaySessions?: number; upcomingRides?: number;
+  maxRiderWeightKg: number | null; minRiderAge: number | null; maxSessionsPerDay: number | null; maxSessionsPerWeek: number | null; minRestMinutes: number | null; formats: string[]; nextCareDue: string | null; todaySessions?: number; upcomingRides?: number;
 }
 export interface RideType {
   id: string; name: string; description: string | null; priceMinor: number; durationMinutes: number; minLevel: string;

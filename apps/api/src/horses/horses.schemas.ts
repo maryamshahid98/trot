@@ -15,7 +15,7 @@ const whole = (min: number, max: number) => z.number().int().min(min).max(max).n
 /** Identity, stabling and safety limits (HOR-001..003). */
 const profile = {
   owner: label_, stable: label_, stall: label_,
-  maxRiderWeightKg: whole(10, 250), minRiderAge: whole(0, 99), maxSessionsPerDay: whole(1, 20), maxSessionsPerWeek: whole(1, 100),
+  maxRiderWeightKg: whole(10, 250), minRiderAge: whole(0, 99), maxSessionsPerDay: whole(1, 20), maxSessionsPerWeek: whole(1, 100), minRestMinutes: whole(0, 720),
   formats: z.array(z.enum(FORMATS)).optional(),
   /**
    * The levels the horse works at. Its riders and limits come from the club's settings for those levels (the strictest limit applies).
