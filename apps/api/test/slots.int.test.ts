@@ -19,7 +19,11 @@ after(stopApp);
 
 let n = 0;
 const uniq = (s: string) => `${s} ${Date.now()}-${n++}`;
-const dayText = () => new Date(randomDay()).toISOString().slice(0, 10);
+// Every arena here shares one coach, so each call takes a day of its own: two random days could land on the same one,
+// and the busy coach would leave the second without a slot.
+const firstDay = randomDay();
+let daysUsed = 0;
+const dayText = () => new Date(firstDay + daysUsed++ * 86_400_000).toISOString().slice(0, 10);
 async function arena(capacity = 2): Promise<string> {
   const id: string = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,$2,$3) RETURNING id`, [BRANCH, uniq('Slot arena'), capacity])).rows[0].id;
   await ctx.admin.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,'08:00','11:00')`, [id]);
