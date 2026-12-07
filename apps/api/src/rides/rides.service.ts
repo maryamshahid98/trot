@@ -103,6 +103,8 @@ export class RidesService {
         if (sets.length) await c.query(`UPDATE ride_types SET ${sets.join(', ')} WHERE id = $1`, [id, ...keys.map((k) => (b as Record<string, unknown>)[k])]);
         if (b.arenaIds) await this.saveArenas(c, id, row.branchId, b.arenaIds);
         const changed = keys.filter((k) => (b as Record<string, unknown>)[k] !== row[k]);
+        // A ride goes by its type's name on every screen, so a new name reaches the rides already on the calendar.
+        if (changed.includes('name')) await c.query(`UPDATE occurrences SET title = $2 WHERE ride_type_id = $1`, [id, next.name]);
         // Money and safety settings are recorded with their old and new value. Free text is not copied into the log.
         const detail: Record<string, unknown> = { changed };
         for (const k of ['priceMinor', 'discountPercent', 'packageAdjust', 'ownPackageOnly', 'durationMinutes', 'minLevel', 'minAgeYears', 'active', 'activeFrom', 'activeTo']) {

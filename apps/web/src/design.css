@@ -417,7 +417,7 @@ a, .link-btn { color: var(--link) }
 .bcal-day b.many { background: #15803D }
 .bcal-day b.few { background: #C2620A }
 .bcal-times { display: grid; gap: 8px }
-.bcal-drop { border: 1px solid var(--line); border-radius: 18px; padding: 14px; background: var(--card); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.2) }
+.bcal-drop { border: 1px solid var(--line); border-radius: 18px; padding: 14px; background: var(--card); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.2); display: grid; gap: 10px; scroll-margin-bottom: 96px }
 .bcal-chosen { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 .bcal-time { align-items: center }
 @media (max-width: 640px) { .bcal-months { grid-template-columns: 1fr } }
