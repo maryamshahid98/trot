@@ -19,6 +19,7 @@ import { CANCEL_CAUSE, CLASS_CANCEL_CAUSES, LIMITS, OCCURRENCE_STATUS, PG_ERROR,
 import { DbService } from '../db/db.service.ts';
 import { AssignmentsService } from '../horses/assignments.service.ts';
 import { fill, horizon, missing, outside } from './auto-slots.ts';
+import { loadPolicy } from '../common/policy.ts';
 import { freeTimes, whyNoArena } from './availability.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
@@ -474,7 +475,7 @@ export class SlotsService {
       const type = (await c.query(`SELECT id, name, round(price_minor * (100 - discount_percent) / 100.0)::int AS "priceMinor", duration_minutes AS "durationMinutes", package_adjust AS "packageAdjust" FROM ride_types WHERE id = $1`, [q.rideTypeId])).rows[0];
       const times = await freeTimes(c, { ...q, branchId });
       const reason = !times.length && q.riderId ? await whyNoArena(c, { branchId, rideTypeId: q.rideTypeId, riderId: q.riderId }, user.role === ROLE.CUSTOMER) : null;
-      return { times: times.map((t) => ({ ...t, blocked: null, rideTypes: [type] })), reason };
+      return { times: times.map((t) => ({ ...t, blocked: null, rideTypes: [type] })), reason, lastDay: (await loadPolicy(c, branchId)).bookUntil };
     });
   }
 

@@ -103,7 +103,7 @@ test('every role has a rank, and every role we can assign exists', async () => {
 });
 
 test('every club rule in the domain package can be set per branch, and nothing else', () => {
-  const settable = [...Object.keys(POLICY_BOUNDS), ...POLICY_FLAGS, 'horseSelection'].sort();
+  const settable = [...Object.keys(POLICY_BOUNDS), ...POLICY_FLAGS, 'horseSelection', 'bookUntil'].sort();
   assert.deepEqual(settable, Object.keys(DEFAULT_POLICY).sort());
 });
 

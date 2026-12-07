@@ -34,7 +34,7 @@ export function RulesView({ policy, currency, canEdit, onEdit }: { policy: Rules
     <>
       <div className="row">
         <div className="stat indigo"><span className="stat-l">{tr('Free cancellation')}</span><span className="stat-v">{cancel} {tr('hours')}</span><span className="stat-s">{tr('before the class starts')}</span></div>
-        <div className="stat coral"><span className="stat-l">{tr('A horse works at most')}</span><span className="stat-v">{String(policy.horseMaxSessionsPerDay ?? '—')} {tr('a day')}</span><span className="stat-s">{String(policy.horseMaxSessionsPerWeek ?? '—')} {tr('a week')}</span></div>
+        <div className="stat coral"><span className="stat-l">{tr('A horse works at most')}</span><span className="stat-v">{policy.horseMaxSessionsPerDay == null ? tr('No limit') : `${String(policy.horseMaxSessionsPerDay)} ${tr('a day')}`}</span><span className="stat-s">{policy.horseMaxSessionsPerWeek == null ? tr('No limit') : `${String(policy.horseMaxSessionsPerWeek)} ${tr('a week')}`}</span></div>
         <div className="stat"><span className="stat-l">{tr('Papers needed to ride')}</span><span className="stat-v">{tr(papers ? 'Yes' : 'No')}</span><span className="stat-s">{tr(papers ? 'Medical form or waiver' : 'Medical form and waiver are not required')}</span></div>
       </div>
       <div className="rules">

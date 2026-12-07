@@ -60,10 +60,10 @@ export function checkHorse(i: HorseCheckInput): { allowed: boolean; reasons: Rea
 
   const day = others.filter((a) => dayKeyOf(a.startsAt) === dayKeyOf(occ.startsAt)).length;
   const perDay = horse.maxSessionsPerDay ?? policy.horseMaxSessionsPerDay;
-  if (day + 1 > perDay) add("HORSE_DAILY_LIMIT", `Limit of ${perDay} sessions a day reached.`);
+  if (perDay !== null && day + 1 > perDay) add("HORSE_DAILY_LIMIT", `Limit of ${perDay} sessions a day reached.`);
   const week = others.filter((a) => weekKeyOf(a.startsAt) === weekKeyOf(occ.startsAt)).length;
   const perWeek = horse.maxSessionsPerWeek ?? policy.horseMaxSessionsPerWeek;
-  if (week + 1 > perWeek) add("HORSE_WEEKLY_LIMIT", `Limit of ${perWeek} sessions a week reached.`);
+  if (perWeek !== null && week + 1 > perWeek) add("HORSE_WEEKLY_LIMIT", `Limit of ${perWeek} sessions a week reached.`);
 
   return { allowed: reasons.length === 0, reasons };
 }

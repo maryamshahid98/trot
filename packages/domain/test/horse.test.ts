@@ -57,17 +57,39 @@ test("a horse's own rest time is used instead of the club's", () => {
   assert.ok(rest(240).includes("HORSE_REST_GAP"));
 });
 
-test("a horse needs the minimum rest gap between sessions", () => {
-  const thirtyMinutesBefore: HorseAssignment = { horseId: "h1", occurrenceId: "x", startsAt: at(8, 15), endsAt: at(8, 15) + 30 * 60_000 };
-  assert.ok(codes(run([thirtyMinutesBefore])).includes("HORSE_REST_GAP"));
-  const twoHoursBefore: HorseAssignment = { horseId: "h1", occurrenceId: "y", startsAt: at(8, 13), endsAt: at(8, 14) };
-  assert.equal(run([twoHoursBefore]).allowed, true);
+test("with no rest set, a horse can work back to back", () => {
+  const rightBefore: HorseAssignment = { horseId: "h1", occurrenceId: "x", startsAt: at(8, 15), endsAt: at(8, 16) };
+  assert.equal(policy.horseMinRestBetweenMinutes, 0);
+  assert.equal(run([rightBefore]).allowed, true);
 });
 
-test("the daily limit stops a fourth session in one day", () => {
+test("a horse needs the rest the club sets between sessions", () => {
+  const sixty = { policy: { ...policy, horseMinRestBetweenMinutes: 60 } };
+  const thirtyMinutesBefore: HorseAssignment = { horseId: "h1", occurrenceId: "x", startsAt: at(8, 15), endsAt: at(8, 15) + 30 * 60_000 };
+  assert.ok(codes(run([thirtyMinutesBefore], sixty)).includes("HORSE_REST_GAP"));
+  const twoHoursBefore: HorseAssignment = { horseId: "h1", occurrenceId: "y", startsAt: at(8, 13), endsAt: at(8, 14) };
+  assert.equal(run([twoHoursBefore], sixty).allowed, true);
+});
+
+test("a horse has no daily limit unless one is set", () => {
+  const many = [8, 9, 10, 11, 12, 13].map((h) => asg(`s${h}`, 8, h, h + 1));
+  assert.equal(policy.horseMaxSessionsPerDay, null);
+  assert.ok(!codes(run(many)).includes("HORSE_DAILY_LIMIT"));
+});
+
+test("the daily limit, when one is set, stops a fourth session in one day", () => {
   const three = [asg("a", 8, 8, 9), asg("b", 8, 10, 11), asg("c", 8, 13, 14)];
-  assert.ok(codes(run(three)).includes("HORSE_DAILY_LIMIT"));
-  assert.equal(run(three.slice(0, 2)).allowed, true);
+  const limited = { policy: { ...policy, horseMaxSessionsPerDay: 3 } };
+  assert.ok(codes(run(three, limited)).includes("HORSE_DAILY_LIMIT"));
+  assert.equal(run(three.slice(0, 2), limited).allowed, true);
+  assert.ok(codes(run(three, { horse: horse({ maxSessionsPerDay: 3 }) })).includes("HORSE_DAILY_LIMIT"), "a horse's own limit counts too");
+});
+
+test("a horse has no weekly limit unless one is set", () => {
+  const sessions: HorseAssignment[] = [];
+  for (let d = 5; d <= 11; d++) { sessions.push(asg(`m${d}`, d, 8, 9)); sessions.push(asg(`n${d}`, d, 11, 12)); sessions.push(asg(`p${d}`, d, 14, 15)); }
+  assert.equal(policy.horseMaxSessionsPerWeek, null);
+  assert.ok(!codes(run(sessions, { weekKeyOf: () => "same", dayKeyOf: (ms) => String(ms) })).includes("HORSE_WEEKLY_LIMIT"));
 });
 
 test("the weekly limit counts sessions in the same club week", () => {

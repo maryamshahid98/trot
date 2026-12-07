@@ -110,7 +110,10 @@ export class PackagesService {
         await c.query(
           `SELECT rp.id, rp.number, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, rp.rider_id AS "riderId",
                   coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance,
-                  pt.classes AS "ridesTotal", pt.default_ride_type_id AS "defaultRideTypeId", pt.levels::text[] AS levels, coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id AND l.reason = 'purchase'), 0)::int AS "ridesUnlocked",
+                  pt.classes AS "ridesTotal",
+                  (SELECT coalesce(-sum(l.delta), 0) FROM package_ledger l JOIN bookings b ON b.id = l.booking_id WHERE l.rider_package_id = rp.id AND l.reason IN ('use','return') AND b.status IN ('pending_office_payment','confirmed','checked_in'))::int AS booked,
+                  (SELECT coalesce(-sum(l.delta), 0) FROM package_ledger l JOIN bookings b ON b.id = l.booking_id WHERE l.rider_package_id = rp.id AND l.reason IN ('use','return') AND b.status IN ('completed','no_show'))::int AS used,
+                  pt.default_ride_type_id AS "defaultRideTypeId", pt.levels::text[] AS levels, coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id AND l.reason = 'purchase'), 0)::int AS "ridesUnlocked",
                   rp.price_minor AS "priceMinor", rp.discount_minor AS "discountMinor", rp.total_minor AS "totalMinor", ${paidSql('rp.id')} AS "paidMinor", ${dueSql('rp')} AS "dueMinor"
              FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
             WHERE rp.rider_id = $1
@@ -129,7 +132,10 @@ export class PackagesService {
         await c.query(`SELECT rp.id FROM rider_packages rp JOIN riders r ON r.id = rp.rider_id WHERE rp.id = $1 AND ($2::boolean = false OR ${OWNS_RIDER('r', '$3')})`, [id, user.role === ROLE.CUSTOMER, user.id])
       ).rows[0];
       if (!pk) throw new NotFoundException('Package not found.');
-      const entries = (await c.query(`SELECT l.id, l.delta, l.reason, l.note, l.booking_id AS "bookingId", l.at, (SELECT r.full_name FROM bookings b JOIN riders r ON r.id = b.rider_id WHERE b.id = l.booking_id) AS "riderName" FROM package_ledger l WHERE l.rider_package_id = $1 ORDER BY l.at, l.id`, [id])).rows;
+      const entries = (await c.query(`SELECT l.id, l.delta, l.reason, l.note, l.booking_id AS "bookingId", l.at, (SELECT r.full_name FROM bookings b JOIN riders r ON r.id = b.rider_id WHERE b.id = l.booking_id) AS "riderName",
+        (SELECT coalesce(t.name, o.title) FROM bookings b JOIN occurrences o ON o.id = b.occurrence_id LEFT JOIN ride_types t ON t.id = o.ride_type_id WHERE b.id = l.booking_id) AS "rideType",
+        (SELECT lower(o.during) FROM bookings b JOIN occurrences o ON o.id = b.occurrence_id WHERE b.id = l.booking_id) AS "startsAt",
+        (SELECT b.number FROM bookings b WHERE b.id = l.booking_id) AS "bookingNumber" FROM package_ledger l WHERE l.rider_package_id = $1 ORDER BY l.at, l.id`, [id])).rows;
       return { entries, balance: entries.reduce((s: number, e) => s + e.delta, 0) };
     });
   }

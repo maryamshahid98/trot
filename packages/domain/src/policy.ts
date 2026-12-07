@@ -13,6 +13,8 @@ export interface Policy {
   officeHoldMinutes: number;
   /** How many dates one family may hold unpaid with "pay at each session". 0 switches that choice off. */
   maxUnpaidSessions: number;
+  /** The last day a ride can be booked (YYYY-MM-DD). Null means no limit. */
+  bookUntil: string | null;
   /** OD-14: whether an unpaid pay-at-office booking can be confirmed by a manager. */
   allowManagerUnpaidConfirmation: boolean;
   /** Waitlist offer lifetime. */
@@ -25,8 +27,10 @@ export interface Policy {
   /** OD-01: under this age a guardian is required. */
   guardianRequiredUnderAge: number;
   /** OD-03: horse workload measured in sessions. */
-  horseMaxSessionsPerDay: number;
-  horseMaxSessionsPerWeek: number;
+  /** Null means a horse may work any number of sessions in a day. */
+  horseMaxSessionsPerDay: number | null;
+  /** Null means a horse may work any number of sessions in a week. */
+  horseMaxSessionsPerWeek: number | null;
   horseMinRestBetweenMinutes: number;
   /** OD-02: who picks the horse. */
   horseSelection: "staff_assigns" | "customer_chooses_with_approval";
@@ -40,6 +44,7 @@ export const DEFAULT_POLICY: Policy = {
   noShowConsumesClass: true,
   officeHoldMinutes: 10,
   maxUnpaidSessions: 4,
+  bookUntil: null,
   allowManagerUnpaidConfirmation: true,
   waitlistOfferMinutes: 120,
   maxBookingsPerRiderPerDay: 2,
@@ -47,9 +52,9 @@ export const DEFAULT_POLICY: Policy = {
   requireMedicalForm: false,
   requireWaiver: false,
   guardianRequiredUnderAge: 18,
-  horseMaxSessionsPerDay: 3,
-  horseMaxSessionsPerWeek: 15,
-  horseMinRestBetweenMinutes: 60,
+  horseMaxSessionsPerDay: null,
+  horseMaxSessionsPerWeek: null,
+  horseMinRestBetweenMinutes: 0,
   horseSelection: "staff_assigns",
   adjustmentManagerThresholdMinor: 50_000, // AED 500.00
 };

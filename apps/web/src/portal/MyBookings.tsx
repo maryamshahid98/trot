@@ -12,6 +12,7 @@ import { errorText, qs, useQuery } from '../lib/useApi';
 import { BookSlots } from '../pages/BookSlots';
 import { PlanBooking } from '../pages/PlanBooking';
 import { RescheduleDialog, ScopeChoice } from '../pages/Reschedule';
+import { PackCounts } from '../ui/PackCounts';
 import { Badge, Btn, Card, Load, Modal, More, PageHead, Table, Tabs, useAct, useToast } from '../ui/kit';
 
 interface Booking {
@@ -34,7 +35,7 @@ async function addToCalendar(bookingId?: string) {
 interface Mine { id: string; fullName: string }
 interface Pack {
   id: string; number: string; name: string; balance: number; status: string; purchasedAt: string; validUntil: string | null; defaultRideTypeId: string | null;
-  totalMinor: number; paidMinor: number; dueMinor: number;
+  totalMinor: number; paidMinor: number; dueMinor: number; booked: number; used: number;
 }
 
 /** One rider's active packages, as the cards the club sees: what is left, what it pays for and what is owed. */
@@ -48,7 +49,7 @@ function RiderPackages({ rider, rideTypes, onPlan }: { rider: Mine; rideTypes: R
           <div className="pack-name"><h3 className="card-title">{k.name}</h3><span className="sub">{rider.fullName}</span></div>
           <div className="sub">{tr('Rider PackageID')}: {k.number} · {k.validUntil ? `${tr('Valid until')} ${fmtDate(k.validUntil)}` : tr('No expiry')}</div>
         </div>
-        <div className="pack-balance"><b>{k.balance}</b><span className="sub">{tr('Balance Rides')}</span></div>
+        <PackCounts left={k.balance} booked={k.booked} used={k.used} />
       </header>
       {rideTypes.length > 0 && (
         <div className="pack-use">
@@ -77,12 +78,14 @@ function CancelDialog({ booking, onClose, onDone }: { booking: Booking; onClose:
       onDone();
     } catch (e) { setError(errorText(e)); setBusy(false); }
   }
+  // A booking paid with money shows nothing here.
+  const note = booking.payWith === PAY_WITH.PACKAGE ? 'Your ride goes back to your package.' : booking.receiptNumber ? null : 'Nothing was paid, so there is nothing to refund.';
   return (
     <Modal title="Cancel booking" onClose={onClose}>
       <div className="form">
         <p className="sub">{booking.riderName} · {booking.rideType} · {fmtDateTime(booking.startsAt)}</p>
         {booking.seriesId && <ScopeChoice seriesId={booking.seriesId} value={scope} onChange={setScope} />}
-        <div className="note">For money already paid, ask at the office.</div>
+        {note && <div className="note">{note}</div>}
         {error && <div className="error" role="alert">{error}</div>}
         <div className="form-actions"><Btn onClick={onClose}>Keep booking</Btn><Btn kind="danger" disabled={busy} onClick={() => void go()}>Cancel booking</Btn></div>
       </div>

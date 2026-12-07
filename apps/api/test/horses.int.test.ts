@@ -302,6 +302,8 @@ describe('giving a horse to a class', () => {
     const day = randomDay();
     const first = await classWithRider(day + 5 * HOUR);
     const horse = await approvedHorse(first.arenaId);
+    // There is no daily limit unless one is set, so this horse is given three.
+    await ctx.admin.query(`UPDATE horses SET max_sessions_per_day = 3 WHERE id = $1`, [horse]);
     const planned = [first];
     for (const hour of [7, 9]) {
       const c = await classWithRider(day + hour * HOUR);
@@ -326,11 +328,13 @@ describe('giving a horse to a class', () => {
     assert.equal(detail.reason, 'Show preparation');
   });
 
-  test('a class that starts less than an hour after the horse finishes breaks the rest gap', async () => {
+  test('a class that starts less than the rest after the horse finishes breaks the rest gap', async () => {
     const reception = await staff('reception');
     const day = randomDay();
     const early = await classWithRider(day + 8 * HOUR);
     const horse = await approvedHorse(early.arenaId);
+    // No rest is needed unless one is set, so this horse is given an hour.
+    await ctx.admin.query(`UPDATE horses SET min_rest_minutes = 60 WHERE id = $1`, [horse]);
     assert.equal((await post(`/schedule/${early.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: early.riderId })).status, 201);
     const tight = await classWithRider(day + 9.5 * HOUR);
     const res = await post(`/schedule/${tight.occurrenceId}/horses`, reception.token, { horseId: horse, riderId: tight.riderId });
@@ -345,6 +349,8 @@ describe('giving a horse to a class', () => {
     const week = 7 * DAY;
     const weekStart = Math.floor((randomDay() - 2 * DAY) / week) * week + 2 * DAY;
     const horse = await makeHorse();
+    // There is no weekly limit unless one is set, so this horse is given fifteen.
+    await ctx.admin.query(`UPDATE horses SET max_sessions_per_week = 15 WHERE id = $1`, [horse]);
     const make = async (dayOffset: number, hour: number) => {
       const c = await classWithRider(weekStart + dayOffset * DAY + hour * HOUR);
       return c;

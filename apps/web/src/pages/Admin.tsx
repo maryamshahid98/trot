@@ -10,7 +10,7 @@ import { HORSE_SELECTION_MODES, LEVELS, OWNER_ONLY_POLICY, POLICY_FLAGS, POLICY_
 import { tr } from '../i18n';
 import { POLICY_TEXT } from '../i18n/policy';
 import { useBranch } from '../lib/branch';
-import { fmtDateTime, fromMinor, label, toMinor, zonedToIso } from '../lib/format';
+import { dayStartIso, fmtDate, fmtDateTime, fromMinor, label, toMinor, zonedToIso } from '../lib/format';
 import { asValues, given, textOrNull } from '../lib/form';
 import { qs, useQuery } from '../lib/useApi';
 import type { Arena } from '../lib/types';
@@ -47,9 +47,9 @@ export function Admin({ scope = 'settings' }: { scope?: 'settings' | 'setup' }) 
   const { branchId, branch, currency } = useBranch();
   const owner = user!.role === ROLE.OWNER;
   const [tab, setTab] = useState<'club' | 'rules' | 'arenas' | 'horses' | 'waivers' | 'audit'>(scope === 'setup' ? 'arenas' : 'club');
-  const [f, setF] = useState<null | 'club' | 'branch' | 'newBranch' | 'rules' | 'newArena' | { edit: Arena } | { slots: Arena } | { closures: Arena } | { remove: Arena } | { drop: { arena: Arena; c: Closure } }>(null);
+  const [f, setF] = useState<null | 'club' | 'ahead' | 'branch' | 'newBranch' | 'rules' | 'newArena' | { edit: Arena } | { slots: Arena } | { closures: Arena } | { remove: Arena } | { drop: { arena: Arena; c: Closure } }>(null);
   const org = useQuery<Organisation>(tab === 'club' ? '/organisation' : null);
-  const policy = useQuery<{ policy: Policy }>(branchId && tab === 'rules' ? `/branches/${branchId}/policy` : null);
+  const policy = useQuery<{ policy: Policy }>(branchId && (tab === 'rules' || tab === 'club') ? `/branches/${branchId}/policy` : null);
   const arenas = useQuery<{ arenas: Arena[] }>(branchId && tab === 'arenas' ? `/arenas${qs({ branchId })}` : null);
   const [olderThan, setOlderThan] = useState<number[]>([]);
   const audit = useQuery<{ entries: AuditEntry[]; nextBefore: number | null }>(branchId && tab === 'audit' ? `/audit-log${qs({ branchId, limit: 50, before: olderThan[olderThan.length - 1] })}` : null);
@@ -95,6 +95,7 @@ export function Admin({ scope = 'settings' }: { scope?: 'settings' | 'setup' }) 
       <div className="page">
         <Tabs tabs={[{ id: 'club', label: 'Club details' }, { id: 'rules', label: 'Booking rules' }, { id: 'arenas', label: 'Arenas' }, { id: 'horses', label: 'Skill Level' }, { id: 'waivers', label: 'Waivers' }, { id: 'audit', label: 'Activity log' }].filter((x) => (scope === 'setup' ? ['arenas', 'horses'] : ['club', ...(SHOW.bookingRules ? ['rules'] : []), ...(SHOW.waivers ? ['waivers'] : []), ...(SHOW.activityLog ? ['audit'] : [])]).includes(x.id)) as { id: typeof tab; label: string }[]} value={tab} onChange={setTab} />
         {tab === 'club' && <Load q={org}>{(o) => <ClubView club={o} site={branch ?? undefined} canEditClub={can('PATCH /organisation')} onEditClub={() => setF('club')} onLogo={saveLogo} />}</Load>}
+        {tab === 'club' && <Card title="Booking calendar" actions={can('PATCH /branches/:/policy') ? <Btn small onClick={() => setF('ahead')}>Edit</Btn> : undefined}><Load q={policy}>{(d) => <p>{d.policy.bookUntil ? <>{tr('Riders can book up to')} <b>{fmtDate(dayStartIso(String(d.policy.bookUntil)))}</b>.</> : tr('No limit: riders can book any date ahead.')}</p>}</Load></Card>}
         {tab === 'rules' && <Load q={policy}>{(d) => <RulesView policy={d.policy as unknown as Record<string, unknown>} currency={currency} canEdit={can('PATCH /branches/:/policy')} onEdit={() => setF('rules')} />}</Load>}
         {tab === 'arenas' && <Card flex><Load q={arenas}>{(d) => <Table rowKey={(a) => a.id} rows={d.arenas} empty="No arenas yet. Add each arena with its hours, capacity and coach." cols={[{ head: 'Name', cell: (a) => <b>{a.name}</b> }, { head: 'Skill Level', cell: (a) => a.supportedLevels.map(label).join(', '), width: '1.4fr' }, { head: 'Capacity', cell: (a) => a.maxCapacity, width: '0.6fr' }, { head: 'Coach', cell: (a) => (a.coaches.length ? a.coaches.map((x) => x.name).join(', ') : 'Any coach') }, { head: 'Arena Type', cell: (a) => label(a.kind), width: '0.7fr' }, { head: 'Arena Timings', cell: (a) => (a.hours.length ? a.hours.map((x) => `${x.from}–${x.to}`).join(', ') : 'All hours'), width: '1.2fr' }, { head: 'Surface', cell: (a) => a.surface ?? '', width: '0.7fr' }, { head: 'Status', cell: (a) => <Badge value={a.active ? 'active' : 'inactive'} />, width: '0.7fr' }, { head: '', right: true, width: '1.6fr', cell: (a) => <span className="actions">{can('PATCH /arenas/:') && <Btn small onClick={() => setF({ edit: a })}>Edit</Btn>}{can('POST /arenas/:/slot-schedule') && <Btn small onClick={() => setF({ slots: a })}>Timings</Btn>}<More items={[{ label: 'Closures', onClick: () => setF({ closures: a }) }, can('DELETE /arenas/:') && { label: 'Delete', danger: true, onClick: () => setF({ remove: a }) }]} /></span> }]} />}</Load></Card>}
         {tab === 'horses' && <><SkillLevels /><HorseLevels /></>}
@@ -119,6 +120,9 @@ export function Admin({ scope = 'settings' }: { scope?: 'settings' | 'setup' }) 
       {f === 'newBranch' && <FormDialog title="New branch" onClose={() => setF(null)} onDone={() => { toastAfterReload(tr('Branch added')); window.location.reload(); }} initial={{ timeZone: branch?.timeZone ?? 'Asia/Dubai', currency: branch?.currency ?? 'AED' }}
         fields={[{ name: 'name', label: 'Name', type: 'text', required: true }, { name: 'timeZone', label: 'Time zone', type: 'text', required: true }, { name: 'currency', label: 'Currency', type: 'text', required: true }, { name: 'address', label: 'Address', type: 'textarea' }]}
         onSubmit={(v) => post('/branches', { name: v.name, timeZone: v.timeZone, currency: v.currency, ...(v.address ? { address: v.address } : {}) })} />}
+      {f === 'ahead' && <FormDialog done="Booking calendar updated" title="Booking calendar" onClose={() => setF(null)} onDone={done} initial={{ bookUntil: String(policy.data?.policy.bookUntil ?? '') }}
+        fields={[{ name: 'bookUntil', label: 'Riders can book up to', type: 'date', hint: 'Choose any date. Leave it empty for no limit.' }]}
+        onSubmit={(v) => api('PATCH', `/branches/${branchId}/policy`, { bookUntil: v.bookUntil ? String(v.bookUntil) : null })} />}
       {f === 'rules' && <FormDialog done="Booking rules updated" title="Booking rules" onClose={() => setF(null)} onDone={done} initial={ruleInitial(policy.data?.policy ?? {})} fields={ruleFields()} onSubmit={(v) => api('PATCH', `/branches/${branchId}/policy`, ruleBody(v))} />}
       {f === 'newArena' && <FormDialog done="Arena added" title="New arena" onClose={() => setF(null)} onDone={done} initial={{ supportedLevels: [...LEVELS], coachIds: [], active: true }} fields={newArenaFields} onSubmit={(v) => post('/arenas', { branchId, name: v.name, maxCapacity: Number(v.maxCapacity), supportedLevels: v.supportedLevels, ...given({ ...arenaBody(v), hours: (v.hours as Slot[]).filter((x) => x.from && x.to) }), active: v.active === true, coachIds: v.coachIds })} />}
       {typeof f === 'object' && f && 'edit' in f && <FormDialog done="Arena updated" title={`Edit ${f.edit.name}`} onClose={() => setF(null)} onDone={done} initial={{ ...asValues(f.edit, ['kind', 'surface']), active: f.edit.active, name: f.edit.name, maxCapacity: String(f.edit.maxCapacity), supportedLevels: f.edit.supportedLevels, coachIds: f.edit.coaches.map((x) => x.id) }} fields={arenaFields} onSubmit={(v) => api('PATCH', `/arenas/${f.edit.id}`, { name: v.name, maxCapacity: Number(v.maxCapacity), supportedLevels: v.supportedLevels, ...arenaBody(v), coachIds: v.coachIds })} />}

@@ -113,7 +113,7 @@ describe('branch rules (policy)', () => {
     assert.equal(res.body.policy.officeHoldMinutes, 10);
     assert.equal(res.body.policy.lateCancelConsumesClass, true, "a damaged value falls back to the default, here on");
     assert.equal(res.body.policy.requireWaiver, false, "papers are not required by default");
-    assert.equal(res.body.policy.horseMaxSessionsPerDay, 3);
+    assert.equal(res.body.policy.horseMaxSessionsPerDay, null, "no daily limit unless one is set");
     assert.equal(res.body.policy.freeCancelHoursBefore, 48);
     assert.ok(!('bogus' in res.body.policy));
   });

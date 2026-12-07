@@ -12,8 +12,6 @@ import { HORSE_STATUS, RIDE_FORMAT } from '../config/constants.ts';
  * is written only when somebody books the time.
  */
 
-/** How far ahead a time can be booked. */
-export const MONTHS_AHEAD = 12;
 /** Bookings that hold a place, as SQL over the bookings row `b`. */
 const HOLDS = `(b.status IN ('confirmed', 'checked_in', 'completed') OR (b.status = 'pending_office_payment' AND b.hold_expires_at > now()))`;
 const WINDOW = 8 * MS.day; // enough to count a horse's week and its neighbouring days
@@ -26,6 +24,8 @@ export interface FreeTime {
   endsAt: Date;
   arenaId: string;
   arenaName: string;
+  /** The levels the arena is for; empty when it is open to anybody. */
+  arenaLevels: Level[];
   outdoor: boolean;
   coachId: string;
   coachName: string;
@@ -46,8 +46,8 @@ const ageOn = (dob: string, at: number) => {
   return on.getUTCFullYear() - born.getUTCFullYear() - (before ? 1 : 0);
 };
 
-/** An arena for harder levels only is not for this rider. One with no levels set takes anybody. */
-const arenaTakes = (levels: Level[] | null, rider: Level) => !levels?.length || levels.some((l) => LEVEL_ORDER[l] <= LEVEL_ORDER[rider]);
+/** A rider rides only in an arena set for their own level. One with no levels set takes anybody. */
+const arenaTakes = (levels: Level[] | null, rider: Level) => !levels?.length || levels.includes(rider);
 
 const said = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0] ?? '');
 const titled = (level: Level) => level.charAt(0).toUpperCase() + level.slice(1);
@@ -93,6 +93,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
   )).rows as { id: string; name: string; offSite: boolean; maxCapacity: number; levels: Level[] | null; coaches: string[] }[];
   if (!places.length) return [];
 
+  const policy = await loadPolicy(c, q.branchId);
   const wanted = (await c.query(
     `SELECT x.place, x.date, x.start AS "startsAt", x.start + make_interval(mins => $4) AS "endsAt"
        FROM (SELECT a.id AS place, d::date::text AS date, (d::date + h.opens_at + make_interval(mins => k * $4)) AT TIME ZONE br.time_zone AS start
@@ -100,9 +101,9 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
               CROSS JOIN generate_series($2::date, $3::date, interval '1 day') AS d
               CROSS JOIN LATERAL generate_series(0, (extract(epoch FROM h.closes_at - h.opens_at) / 60)::int / $4 - 1) AS k
               WHERE a.id = ANY ($1::uuid[]) AND extract(dow FROM d)::int = ANY (a.slot_weekdays)
-                AND d::date <= (now() AT TIME ZONE br.time_zone)::date + make_interval(months => $5)) x
+                AND ($5::date IS NULL OR d::date <= $5::date)) x
       WHERE x.start > now() ORDER BY x.start, x.place`,
-    [places.map((p) => p.id), q.from, q.to, t.minutes, MONTHS_AHEAD],
+    [places.map((p) => p.id), q.from, q.to, t.minutes, policy.bookUntil],
   )).rows as { place: string; date: string; startsAt: Date; endsAt: Date }[];
   if (!wanted.length) return [];
 
@@ -111,7 +112,6 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
   const range = [new Date(first), new Date(last)];
   const wide = [new Date(first - WINDOW), new Date(last + WINDOW)];
   const tz = (await c.query(`SELECT time_zone FROM branches WHERE id = $1`, [q.branchId])).rows[0].time_zone as string;
-  const policy = await loadPolicy(c, q.branchId);
   const dayKeyOf = dayKeyFor(tz);
 
   // Slots somebody is in. An empty one is as good as not there.
@@ -175,7 +175,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
   const out: FreeTime[] = [];
   for (const [i, w] of wanted.entries()) {
     const place = places.find((p) => p.id === w.place)!;
-    // A rider is offered an arena of their own level or a lower one. An arena for harder levels only is left out.
+    // A rider is offered only the arenas set for their own level.
     if (rider && !arenaTakes(place.levels, rider.level)) continue;
     const at = span(w);
     if (closures.some((k) => k.arenaId === place.id && overlaps(span(k), at))) continue;
@@ -204,7 +204,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
     if (free <= 0) continue;
     const booked = shared?.booked ?? 0;
     out.push({
-      id: shared?.id ?? timeKey(place.id, w.startsAt, t.minutes), date: w.date, startsAt: w.startsAt, endsAt: w.endsAt, arenaId: place.id, arenaName: place.name, outdoor: place.offSite,
+      id: shared?.id ?? timeKey(place.id, w.startsAt, t.minutes), date: w.date, startsAt: w.startsAt, endsAt: w.endsAt, arenaId: place.id, arenaName: place.name, arenaLevels: place.levels ?? [], outdoor: place.offSite,
       coachId, coachName: names.get(coachId) ?? '', capacity: booked + free, booked, places: free,
     });
   }

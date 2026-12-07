@@ -18,9 +18,6 @@ const LIMITS = [
   ['minRestMinutes', 'Rest between sessions (minutes)'],
 ] as const;
 
-/** Left empty, these fall back to the club's own rule rather than to no limit. */
-const clubRule = (key: string) => key.startsWith('maxSessions') || key === 'minRestMinutes';
-
 /** The limits set once for each level of horse. */
 export function HorseLevels() {
   const { can } = useAuth();
@@ -32,7 +29,7 @@ export function HorseLevels() {
       <p className="sub" style={{ marginTop: 0 }}>Set these once. Every horse of a level takes its limits, unless the horse has a different limit of its own. A horse with several levels takes the strictest limit of them.</p>
       <Load q={q}>{(d) => <Table rowKey={(l) => l.level} rows={d.levels} empty="No levels." cols={[
         { head: 'Horse level', cell: (l) => <b>{label(l.level)}</b> }, { head: 'May carry', cell: (l) => l.riderLevels.map(label).join(', '), width: '1.6fr' },
-        ...LIMITS.map(([key, head]) => ({ head, cell: (l: HorseLevel) => l[key] ?? (clubRule(key) ? 'Club rule' : 'No limit') })),
+        ...LIMITS.map(([key, head]) => ({ head, cell: (l: HorseLevel) => l[key] ?? (key === 'minRestMinutes' ? 'No rest' : 'No limit') })),
         { head: '', right: true, width: '0.7fr', cell: (l) => (can('PUT /horse-levels/:') ? <Btn small onClick={() => setEdit(l)}>Edit</Btn> : null) },
       ]} />}</Load>
       {edit && (
@@ -40,7 +37,7 @@ export function HorseLevels() {
           initial={{ riderLevels: edit.riderLevels, ...Object.fromEntries(LIMITS.map(([key]) => [key, edit[key] === null ? '' : String(edit[key])])) }}
           fields={[
             { name: 'riderLevels', label: 'Riders these horses may carry', type: 'checks', options: opts(LEVELS) },
-            ...LIMITS.map(([name, text]) => ({ name, label: text, type: 'number' as const, min: name === 'minRiderAge' || name === 'minRestMinutes' ? 0 : 1, hint: name === 'minRestMinutes' ? 'Empty uses the club rule. 0 means no rest.' : clubRule(name) ? 'Empty uses the club rule.' : 'Empty means no limit.' })),
+            ...LIMITS.map(([name, text]) => ({ name, label: text, type: 'number' as const, min: name === 'minRiderAge' || name === 'minRestMinutes' ? 0 : 1, hint: name === 'minRestMinutes' ? 'Empty means no rest.' : 'Empty means no limit.' })),
           ]}
           onSubmit={(v) => api('PUT', `/horse-levels/${edit.level}`, { branchId, riderLevels: v.riderLevels, ...Object.fromEntries(LIMITS.map(([key]) => [key, numberOrNull(v[key])])) })} />
       )}

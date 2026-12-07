@@ -45,7 +45,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
   const [times, setTimes] = useState<Record<number, string>>({});
   const [chosenType, setType] = useState('');
   /** The free slots of the chosen ride, read for the key they were asked with. */
-  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[]; reason: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[]; reason: string | null; lastDay?: string | null } | null>(null);
   const [shown, setShown] = useState(false);
   const [openDate, setOpenDate] = useState<string | null>(null);
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -67,8 +67,8 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
     if (!key) return undefined;
     let stale = false;
     const pages = Array.from({ length: Math.ceil(HORIZON_DAYS / PAGE_DAYS) }, (_, i) => addDays(start, i * PAGE_DAYS));
-    Promise.all(pages.map((from) => get<{ times: Slot[]; reason?: string | null }>(`/availability${qs({ branchId, rideTypeId: typeId, riderId: rider.id, from, to: addDays(from, PAGE_DAYS - 1) })}`)))
-      .then((r) => { if (!stale) setLoaded({ key, slots: [...new Map(r.flatMap((x) => x.times).map((s) => [s.id, s])).values()], reason: r[0]?.reason ?? null }); })
+    Promise.all(pages.map((from) => get<{ times: Slot[]; reason?: string | null; lastDay?: string | null }>(`/availability${qs({ branchId, rideTypeId: typeId, riderId: rider.id, from, to: addDays(from, PAGE_DAYS - 1) })}`)))
+      .then((r) => { if (!stale) setLoaded({ key, slots: [...new Map(r.flatMap((x) => x.times).map((s) => [s.id, s])).values()], reason: r[0]?.reason ?? null, lastDay: r[0]?.lastDay }); })
       .catch((e: unknown) => { if (!stale) setError(errorText(e)); });
     return () => { stale = true; };
   }, [key, branchId, typeId, rider.id, start]);
@@ -218,7 +218,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
             <div className="field">
               <label>{tr(family ? 'Your dates' : 'Dates to agree with the customer')} ({toBook} {tr('of')} {wanted})</label>
               <div className="bcal-drop">
-                <Months offset={shownMonth} onOffset={setMonth} onPick={(d) => { if (choosable(d)) { setOpenDate(d); setMonth(shownMonth); } }} info={(date) => {
+                <Months offset={shownMonth} onOffset={setMonth} lastDay={loaded?.lastDay} onPick={(d) => { if (choosable(d)) { setOpenDate(d); setMonth(shownMonth); } }} info={(date) => {
                   const mark = marks.get(date);
                   const said = mark?.badge === '?' ? tr('choose a time') : mark?.badge === '×' ? tr('skipped') : mark?.badge;
                   return { badge: mark?.badge, tone: mark?.badge === '?' || mark?.badge === '×' ? 'few' : 'many', on: !!mark && mark.badge !== '×', marked: date === openDate, still: !choosable(date), disabled: !mark, label: `${fmtDate(dayStartIso(date))}${said ? `: ${said}` : ''}` };
