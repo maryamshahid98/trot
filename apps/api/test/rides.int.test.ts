@@ -199,6 +199,19 @@ describe('ride types: the catalogue', () => {
 });
 
 describe('scheduling a ride', () => {
+  test('a renamed ride type renames the rides already on the calendar, and no others', async () => {
+    const typeId = await makeType();
+    const other = await makeType();
+    const ride = await rideId(typeId, { hour: 6 });
+    const untouched = await rideId(other, { hour: 6 });
+    const before = (await occurrence(untouched)).title;
+    const name = uniq('Sunset ride');
+    const res = await patch(`/ride-types/${typeId}`, M.token, { name });
+    assert.equal(res.status, 200, res.text);
+    assert.equal((await occurrence(ride)).title, name);
+    assert.equal((await occurrence(untouched)).title, before);
+  });
+
   test('only reception, manager and owner may schedule; a refused request writes nothing', async () => {
     const t = await makeType();
     const body = { rideTypeId: t, arenaId: await makeArena(), coachId: (await makeAccount({ role: 'coach' })).id, startsAt: at(day, 7) };
