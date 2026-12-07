@@ -2,10 +2,10 @@ import type { Messages } from './en';
 
 /** Sign-in and menu wording in Arabic. A draft for the club to review (BRD open decision OD-09). */
 export const ar: Messages = {
-  appName: 'Trot',
+  appName: 'Saddlio',
   nav: { dashboard: 'لوحة المتابعة', calendar: 'المواعيد', attendance: 'الحضور', bookings: 'الحجوزات', people: 'الأشخاص', horses: 'الخيول', staff: 'الموظفون', arenas: 'الساحات والمستويات', offers: 'الحصص والأسعار', money: 'المالية', progress: 'التقدم', comms: 'الرسائل', reports: 'التقارير', admin: 'الإدارة', security: 'الأمان' },
   login: {
-    title: 'تسجيل الدخول', subtitle: 'للفرسان وأولياء الأمور وموظفي النادي', identifier: 'البريد الإلكتروني', password: 'كلمة المرور', submit: 'دخول', working: 'جار الدخول…', staffOnly: 'هذه البوابة لموظفي النادي. يرجى استخدام تطبيق Trot.',
+    title: 'تسجيل الدخول', subtitle: 'للفرسان وأولياء الأمور وموظفي النادي', identifier: 'البريد الإلكتروني', password: 'كلمة المرور', submit: 'دخول', working: 'جار الدخول…', staffOnly: 'هذه البوابة لموظفي النادي. يرجى استخدام تطبيق Saddlio.',
     failed: 'تعذر تسجيل الدخول. تحقق من بياناتك وحاول مرة أخرى.', tooMany: 'محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.', offline: 'تعذر الاتصال بالخادم.',
     codeTitle: 'أدخل الرمز', codeHelp: 'افتح تطبيق المصادقة وأدخل الرمز المكون من 6 أرقام.', code: 'الرمز', useRecovery: 'فقدت هاتفك؟ استخدم رمز الاسترداد', useApp: 'استخدم رمز التطبيق',
     recoveryCode: 'رمز الاسترداد', verify: 'متابعة', codeFailed: 'الرمز غير صحيح. جرب أحدث رمز.', expired: 'انتهت المهلة. سجل الدخول مرة أخرى.', back: 'البدء من جديد',

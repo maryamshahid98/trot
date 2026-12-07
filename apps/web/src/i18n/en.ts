@@ -1,16 +1,16 @@
 /** All words the person sees. Arabic is added as ar.ts with the same keys, and nothing else has to change. */
 export const en = {
-  appName: 'Trot',
+  appName: 'Saddlio',
   nav: {
     dashboard: 'Dashboard', calendar: 'Slots', attendance: 'Attendance', bookings: 'Bookings', people: 'Riders', horses: 'Horses DB',
     staff: 'Staff', arenas: 'Arena Setup', offers: 'Ride Types and Packages', money: 'Payments', progress: 'Rider progress', comms: 'Communications', reports: 'Reports', admin: 'Equestrian Setup', security: 'Account security',
   },
   login: {
     title: 'Sign in', subtitle: 'For riders, parents and club staff', identifier: 'Email', password: 'Password',
-    submit: 'Sign in', working: 'Signing in…', staffOnly: 'This portal is for club staff. Please use the Trot app.',
+    submit: 'Sign in', working: 'Signing in…', staffOnly: 'This portal is for club staff. Please use the Saddlio app.',
     failed: 'Sign-in failed. Check your details and try again.', tooMany: 'Too many attempts. Wait a minute and try again.',
     offline: 'Cannot reach the server. Check that the API is running.',
-    codeTitle: 'Enter your code', codeHelp: 'Open your authenticator app and enter the 6-digit code for Trot.', code: 'Code', useRecovery: 'Lost your phone? Use a recovery code', useApp: 'Use the app code instead',
+    codeTitle: 'Enter your code', codeHelp: 'Open your authenticator app and enter the 6-digit code for Saddlio.', code: 'Code', useRecovery: 'Lost your phone? Use a recovery code', useApp: 'Use the app code instead',
     recoveryCode: 'Recovery code', verify: 'Continue', codeFailed: 'That code is not right. Try the newest code, or use a recovery code.', expired: 'That took too long. Please sign in again.', back: 'Start again',
   },
   shell: {
