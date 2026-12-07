@@ -16,7 +16,7 @@ import type { Row, Tx } from '../common/sql.ts';
 
 const problem = (message: string, code: string, extra: object = {}) => ({ message, problems: [{ code, message }], ...extra });
 const RECEIPT_COLS = `r.id, r.number, r.amount_minor AS "amountMinor", r.vat_minor AS "vatMinor", r.method, r.issued_at AS "issuedAt",
-  r.rider_id AS "riderId", rd.full_name AS "riderName", r.for_booking_id AS "forBookingId", r.for_rider_package_id AS "forPackageId", (SELECT rp.number FROM rider_packages rp WHERE rp.id = r.for_rider_package_id) AS "packageNumber", r.issued_by AS "issuedBy", r.terminal_ref AS "terminalRef"`;
+  r.rider_id AS "riderId", rd.full_name AS "riderName", r.for_booking_id AS "forBookingId", r.for_rider_package_id AS "forPackageId", coalesce((SELECT rp.number FROM rider_packages rp WHERE rp.id = r.for_rider_package_id), (SELECT b.ride_number FROM bookings b WHERE b.id = r.for_booking_id)) AS "packageNumber", r.issued_by AS "issuedBy", r.terminal_ref AS "terminalRef"`;
 
 @Injectable()
 export class PaymentsService {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDay } from '../common/policy.ts';
 import { DECISIONS, HORSE_SELECTION_MODES, LEVELS, LIMITS, POLICY_BOUNDS, POLICY_FLAGS } from '../config/constants.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 import { isoTime } from '../common/schemas.ts';
@@ -36,7 +37,10 @@ export const UpdateBranch = z
 
 /** Each setting may be sent as a value, or as null to go back to the club default. Anything not listed is refused. */
 const num = (b: { min: number; max: number }) => z.number().int().min(b.min).max(b.max).nullable().optional();
-const policyShape: Record<string, z.ZodTypeAny> = { horseSelection: z.enum(HORSE_SELECTION_MODES).nullable().optional() };
+const policyShape: Record<string, z.ZodTypeAny> = {
+  horseSelection: z.enum(HORSE_SELECTION_MODES).nullable().optional(),
+  bookUntil: z.string().refine(isDay, 'must be a date such as 2027-05-27').nullable().optional(),
+};
 for (const [k, b] of Object.entries(POLICY_BOUNDS)) policyShape[k] = num(b);
 for (const k of POLICY_FLAGS) policyShape[k] = z.boolean().nullable().optional();
 export const UpdatePolicy = z

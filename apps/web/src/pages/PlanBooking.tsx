@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { tr } from '../i18n';
 import { useBranch } from '../lib/branch';
 import { addDays, dayStartIso, fmtDate, fmtTime, isoToLocalInput, todayLocal } from '../lib/format';
-import { ridesCovered, ridesFor } from '../lib/packageRides';
+import { ridesCovered, ridesFor, tooFewRides } from '../lib/packageRides';
 import type { SessionPackage } from '../lib/packageRides';
 import type { RideType, Slot } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
@@ -45,7 +45,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
   const [times, setTimes] = useState<Record<number, string>>({});
   const [chosenType, setType] = useState('');
   /** The free slots of the chosen ride, read for the key they were asked with. */
-  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[] } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[]; reason: string | null; lastDay?: string | null } | null>(null);
   const [shown, setShown] = useState(false);
   const [openDate, setOpenDate] = useState<string | null>(null);
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -60,14 +60,15 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
   const most = type ? ridesCovered(pkg, type) : 0;
   const wanted = Math.min(Math.max(0, Math.floor(Number(wantedText ?? most)) || 0), most);
   const days = Object.keys(times).map(Number).sort();
+  const short = !!type && most === 0;
 
   const key = branchId && typeId ? `${branchId} ${typeId} ${rider.id} ${start}` : '';
   useEffect(() => {
     if (!key) return undefined;
     let stale = false;
     const pages = Array.from({ length: Math.ceil(HORIZON_DAYS / PAGE_DAYS) }, (_, i) => addDays(start, i * PAGE_DAYS));
-    Promise.all(pages.map((from) => get<{ times: Slot[] }>(`/availability${qs({ branchId, rideTypeId: typeId, riderId: rider.id, from, to: addDays(from, PAGE_DAYS - 1) })}`)))
-      .then((r) => { if (!stale) setLoaded({ key, slots: [...new Map(r.flatMap((x) => x.times).map((s) => [s.id, s])).values()] }); })
+    Promise.all(pages.map((from) => get<{ times: Slot[]; reason?: string | null; lastDay?: string | null }>(`/availability${qs({ branchId, rideTypeId: typeId, riderId: rider.id, from, to: addDays(from, PAGE_DAYS - 1) })}`)))
+      .then((r) => { if (!stale) setLoaded({ key, slots: [...new Map(r.flatMap((x) => x.times).map((s) => [s.id, s])).values()], reason: r[0]?.reason ?? null, lastDay: r[0]?.lastDay }); })
       .catch((e: unknown) => { if (!stale) setError(errorText(e)); });
     return () => { stale = true; };
   }, [key, branchId, typeId, rider.id, start]);
@@ -146,7 +147,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
       setBusy(tr('Booking…'));
       try {
         // Booked as one set, so all the coming dates can later be cancelled together.
-        const r = await post<Booked>('/slots/bookings', { slotIds: ids.map((x) => x.id), riderId: rider.id, rideTypeId: typeId, payWith: PAY_WITH.PACKAGE, packageId: pkg.id });
+        const r = await post<Booked>('/slots/bookings', { slotIds: ids.map((x) => x.id), riderId: rider.id, rideTypeId: typeId, payWith: PAY_WITH.PACKAGE, packageId: pkg.id, weekly: true });
         for (const x of r.results) done.push({ when: ids.find((y) => y.id === x.slotId)!.when, text: x.status === 'failed' ? `${tr('not booked')}. ${x.message ?? ''}` : tr('Booked'), ok: x.status !== 'failed' });
       } catch (e) { done.push(...ids.map((x) => ({ when: x.when, text: errorText(e), ok: false }))); }
     }
@@ -175,8 +176,10 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
               {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
           </div>
+          {short && <div className="note" role="alert">{tooFewRides(rides.data?.rideTypes ?? [], pkg, type, family)}</div>}
+          {!short && <>
           {typeId && !slots && !error && <p className="sub" role="status">{tr('Looking…')}</p>}
-          {slots && !slots.length && <div className="note" role="status">{tr(family ? 'No slots for this ride at the moment. Please ask the club.' : 'No slots for this ride. Add opening times and a coach.')}</div>}
+          {slots && !slots.length && <div className="note" role="alert">{loaded?.reason ?? tr(family ? 'No slots for this ride at the moment. Please ask the club.' : 'No slots for this ride. Add opening times and a coach.')}</div>}
           {slots && slots.length > 0 && <>
             <div className="field">
               <label>{tr('Preferred days and time')} *</label>
@@ -215,7 +218,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
             <div className="field">
               <label>{tr(family ? 'Your dates' : 'Dates to agree with the customer')} ({toBook} {tr('of')} {wanted})</label>
               <div className="bcal-drop">
-                <Months offset={shownMonth} onOffset={setMonth} onPick={(d) => { if (choosable(d)) { setOpenDate(d); setMonth(shownMonth); } }} info={(date) => {
+                <Months offset={shownMonth} onOffset={setMonth} lastDay={loaded?.lastDay} onPick={(d) => { if (choosable(d)) { setOpenDate(d); setMonth(shownMonth); } }} info={(date) => {
                   const mark = marks.get(date);
                   const said = mark?.badge === '?' ? tr('choose a time') : mark?.badge === '×' ? tr('skipped') : mark?.badge;
                   return { badge: mark?.badge, tone: mark?.badge === '?' || mark?.badge === '×' ? 'few' : 'many', on: !!mark && mark.badge !== '×', marked: date === openDate, still: !choosable(date), disabled: !mark, label: `${fmtDate(dayStartIso(date))}${said ? `: ${said}` : ''}` };
@@ -240,6 +243,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
             </div>
           )}
           <p className="sub">{tr('A suitable horse is set aside for each booking.')}</p>
+          </>}
           {error && <div className="error" role="alert">{error}</div>}
           <div className="form-actions">
             <Btn onClick={onClose}>Cancel</Btn>

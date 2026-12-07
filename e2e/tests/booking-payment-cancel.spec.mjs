@@ -26,7 +26,7 @@ test('book a ride for a child, to be paid at the office', async ({ page }) => {
   // The date field drops down the calendar: the second date with free times, as today's may be over.
   await dialog.getByRole('button', { name: /^Date/ }).click();
   await dialog.getByRole('button', { name: /free times?$/ }).and(dialog.locator(':enabled')).nth(1).click();
-  await dialog.locator('label').filter({ hasText: data.arenaName }).first().getByRole('checkbox').check();
+  await dialog.locator('.bcal-time').first().click();
   await dialog.getByRole('button', { name: 'Book', exact: true }).click();
 
   await expect(dialog).toContainText('Take the payment now to keep it.');

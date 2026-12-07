@@ -189,10 +189,10 @@ export class BookingsService {
         await c.query(
           `SELECT b.id, b.status, b.pay_with AS "payWith", b.hold_expires_at AS "holdExpiresAt", b.rider_id AS "riderId", r.full_name AS "riderName",
                   o.id AS "occurrenceId", o.title, o.format, lower(o.during) AS "startsAt", upper(o.during) AS "endsAt",
-                  b.number, b.in_review AS "inReview", b.review_note AS "reviewNote", b.series_id AS "seriesId", b.pay_at_session AS "payAtSession", o.price_minor AS "priceMinor",
+                  b.number, b.in_review AS "inReview", b.review_note AS "reviewNote", b.series_id AS "seriesId", b.weekly, b.pay_at_session AS "payAtSession", o.price_minor AS "priceMinor",
                   (SELECT x.number FROM receipts x WHERE x.for_booking_id = b.id ORDER BY x.issued_at DESC LIMIT 1) AS "receiptNumber",
                   b.attendance, o.slot_id AS "slotId", o.ride_type_id AS "rideTypeId",
-                  (SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id) AS "packageNumber",
+                  coalesce((SELECT rp.number FROM rider_packages rp WHERE rp.id = b.rider_package_id), b.ride_number) AS "packageNumber",
                   (SELECT a.name FROM arenas a WHERE a.id = o.arena_id) AS "arenaName",
                   coalesce((SELECT t.name FROM ride_types t WHERE t.id = o.ride_type_id), o.title) AS "rideType"
              FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id
@@ -247,7 +247,7 @@ export class BookingsService {
       const rows = (
         await c.query(
           `SELECT b.id, b.number, b.status, b.attendance, b.pay_with AS "payWith", b.in_review AS "inReview", r.id AS "riderId", r.full_name AS "riderName",
-                  coalesce(r.phone, own.phone, parent.phone) AS mobile, parent.full_name AS "parentName", rp.number AS "packageNumber",
+                  coalesce(r.phone, own.phone, parent.phone) AS mobile, parent.full_name AS "parentName", coalesce(rp.number, b.ride_number) AS "packageNumber",
                   o.id AS "occurrenceId", lower(o.during) AS "startsAt", upper(o.during) AS "endsAt", coalesce(t.name, o.title) AS "rideType", a.name AS "arenaName",
                   count(*) OVER()::int AS total
              FROM bookings b
@@ -261,7 +261,7 @@ export class BookingsService {
             WHERE b.branch_id = $1 AND (b.status <> $2 OR b.hold_expires_at > now())
               AND ($3::timestamptz IS NULL OR lower(o.during) >= $3) AND ($4::timestamptz IS NULL OR lower(o.during) < $4)
               AND ($5::text IS NULL OR unaccent(r.full_name) ILIKE unaccent($5) ESCAPE '\\' OR unaccent(coalesce(parent.full_name, '')) ILIKE unaccent($5) ESCAPE '\\'
-                   OR b.number ILIKE $5 ESCAPE '\\' OR coalesce(rp.number, '') ILIKE $5 ESCAPE '\\'
+                   OR b.number ILIKE $5 ESCAPE '\\' OR coalesce(rp.number, b.ride_number, '') ILIKE $5 ESCAPE '\\'
                    OR ($6::text IS NOT NULL AND (regexp_replace(coalesce(r.phone, own.phone, ''), '\\D', '', 'g') LIKE $6 OR regexp_replace(coalesce(parent.phone, ''), '\\D', '', 'g') LIKE $6)))
             ORDER BY lower(o.during) ${q.order === 'desc' ? 'DESC' : 'ASC'}, b.number
             LIMIT $7 OFFSET $8`,
@@ -282,7 +282,7 @@ export class BookingsService {
       const bookings = (
         await c.query(
           `SELECT b.id, b.status, b.pay_with AS "payWith", b.created_at AS "createdAt", r.id AS "riderId", r.full_name AS "riderName", r.level,
-                  b.source, b.number, b.series_id AS "seriesId", b.in_review AS "inReview", b.pay_at_session AS "payAtSession", b.attendance, b.actual_horse_id AS "horseId", b.lesson_outcome AS "outcome", b.skills_practised AS "skillIds", b.instructor_notes AS "notes", b.hold_expires_at AS "holdExpiresAt", (SELECT i.gross_minor FROM invoices i WHERE i.booking_id = b.id AND i.status = 'issued') AS "owedMinor"
+                  b.source, b.number, b.series_id AS "seriesId", b.weekly, b.in_review AS "inReview", b.pay_at_session AS "payAtSession", b.attendance, b.actual_horse_id AS "horseId", b.lesson_outcome AS "outcome", b.skills_practised AS "skillIds", b.instructor_notes AS "notes", b.hold_expires_at AS "holdExpiresAt", (SELECT i.gross_minor FROM invoices i WHERE i.booking_id = b.id AND i.status = 'issued') AS "owedMinor"
              FROM bookings b JOIN riders r ON r.id = b.rider_id
             WHERE b.occurrence_id = $1 AND b.status = ANY($2::booking_status[]) AND (b.status <> $4 OR b.hold_expires_at > now())
             ORDER BY b.created_at LIMIT $3`,

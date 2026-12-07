@@ -86,6 +86,8 @@ export interface Horse {
   /** This horse's own workload limits, used instead of the club's when set. */
   maxSessionsPerDay?: number;
   maxSessionsPerWeek?: number;
+  /** Minutes of rest between sessions, used instead of the club's when set. 0 means none. */
+  minRestMinutes?: number;
 }
 
 export interface HorseAssignment {

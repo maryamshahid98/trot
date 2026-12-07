@@ -7,8 +7,8 @@ import { BOOKING_STATUS } from '../config/constants.ts';
 export const limitReason = (limit: number): Reason => ({
   code: 'PAY_AT_SESSION_LIMIT' as Reason['code'],
   message: limit
-    ? `You can hold at most ${limit} unpaid date${limit === 1 ? '' : 's'}. Pay for some at the office, or choose to pay now.`
-    : 'Paying at each session is not offered. Choose to pay now.',
+    ? `You can hold at most ${limit} unpaid date${limit === 1 ? '' : 's'}. Pay for some at the office, cancel one, or use a package.`
+    : 'Paying at each session is not offered. Use a package, or ask the club.',
 });
 
 /** How many more unpaid dates this family may take. Counts every rider the account looks after. */

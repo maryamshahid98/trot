@@ -143,7 +143,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="toasts" role="status" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} className={`toast${t.bad ? ' bad' : ''}`}>
-            <span>{t.text}</span>
+            <span className="toast-i" aria-hidden="true">{t.bad ? '!' : '✓'}</span>
+            <span className="toast-t">{t.text}</span>
             <button className="toast-x" aria-label="Dismiss" onClick={() => setItems((a) => a.filter((x) => x.id !== t.id))}>×</button>
           </div>
         ))}

@@ -34,3 +34,11 @@ export function paysFor(types: RideType[], pkg: Pick<SessionPackage, 'defaultRid
     no,
   };
 }
+
+/** Why a package cannot take even one session of this ride, and what to do about it. */
+export function tooFewRides(types: RideType[], pkg: SessionPackage, type: RideType, family: boolean): string {
+  const takes = `${type.name} takes ${type.packageAdjust} ${type.packageAdjust === 1 ? 'ride' : 'rides'} from the package for each session, but ${pkg.balance === 0 ? 'none are' : pkg.balance === 1 ? 'only 1 is' : `only ${pkg.balance} are`} left.`;
+  const fit = ridesFor(types, pkg).filter((t) => ridesCovered(pkg, t) > 0).map((t) => t.name);
+  const other = fit.length ? `choose ${fit.join(' or ')}, ` : '';
+  return `${takes} What you can do: ${other}${family ? 'or ask the club for a new package.' : 'sell a new package, or book this ride on its own and pay for it (Bookings tab, Book sessions).'}`;
+}

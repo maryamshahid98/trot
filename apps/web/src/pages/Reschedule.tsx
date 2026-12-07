@@ -15,14 +15,17 @@ export interface Changeable { slotId?: string | null; rideTypeId?: string | null
 interface Move { bookingId: string; fromStartsAt: string; toStartsAt: string | null; ok: boolean; reasons: { message: string }[] }
 const DAYS = 28;
 
-/** "Only this date, or all of them?" Shown only for a weekly booking. */
-export function ScopeChoice({ value, onChange }: { value: 'one' | 'all'; onChange: (v: 'one' | 'all') => void }) {
+/** "Only this date, or all of them?" Shown for dates booked together, saying how many are still to come. */
+export function ScopeChoice({ seriesId, value, onChange }: { seriesId: string; value: 'one' | 'all'; onChange: (v: 'one' | 'all') => void }) {
+  const q = useQuery<{ bookings: { status: string; startsAt: string }[] }>(`/bookings/series/${seriesId}`);
+  const [openedAt] = useState(() => Date.now());
+  const coming = q.data?.bookings.filter((b) => b.status !== 'cancelled' && Date.parse(b.startsAt) > openedAt).length;
   return (
     <div className="field">
       <label htmlFor="scope">{tr('Which dates?')}</label>
       <Select id="scope" value={value} onChange={(e) => onChange(e.target.value as 'one' | 'all')}>
         <option value="one">{tr('Only this date')}</option>
-        <option value="all">{tr('All upcoming dates of this weekly booking')}</option>
+        <option value="all">{tr('All upcoming dates booked together')}{coming ? ` (${coming})` : ''}</option>
       </Select>
     </div>
   );
@@ -101,7 +104,7 @@ function MoveToDate({ booking, onClose, onDone }: { booking: Changeable; onClose
     <Modal title="Reschedule" onClose={onClose}>
       <div className="form">
         <p className="sub">{booking.riderName} · {booking.title} · {fmtDateTime(booking.startsAt)}</p>
-        {booking.seriesId && <ScopeChoice value={scope} onChange={(v) => { setScope(v); setMoves(null); }} />}
+        {booking.seriesId && <ScopeChoice seriesId={booking.seriesId} value={scope} onChange={(v) => { setScope(v); setMoves(null); }} />}
         <div className="field">
           <label htmlFor="rs-from">{tr('Look from')}</label>
           <DateField id="rs-from" type="date" min={todayLocal()} value={from} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); setTarget(''); setMoves(null); } }} />

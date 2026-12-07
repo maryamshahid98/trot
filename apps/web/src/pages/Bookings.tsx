@@ -14,13 +14,13 @@ import { RiderDialog } from './people/RiderDialog';
 
 interface Row {
   id: string; number: string; status: string; attendance: string | null; payWith: string; inReview: boolean; riderId: string; riderName: string; mobile: string | null;
-  parentName: string | null; packageNumber: string | null; occurrenceId: string; startsAt: string; endsAt: string; rideType: string; arenaName: string | null;
+  parentName: string | null; weekly: boolean; packageNumber: string | null; occurrenceId: string; startsAt: string; endsAt: string; rideType: string; arenaName: string | null;
 }
 type Period = 'upcoming' | 'today' | 'past' | 'all' | 'day';
 const PAGE = 25;
 
 const state = (b: Row) => (
-  <Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />
+  <span><Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />{b.weekly && <><br /><span className="sub">{tr('Weekly')}</span></>}</span>
 );
 const came = (b: Row) => { const a = attendanceOf(b); return a ? label(a) : '—'; };
 

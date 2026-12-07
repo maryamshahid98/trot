@@ -104,6 +104,7 @@ export class SeriesService {
         results.push({ occurrenceId, status: 'failed', message, problems: typeof r === 'string' ? [] : (r.problems ?? []) });
       }
     }
+    await this.db.scoped({ branchIds: user.branchIds, role: user.role }, (c) => c.query(`UPDATE bookings SET weekly = true WHERE series_id = $1`, [seriesId]));
     return { seriesId, results, booked: results.filter((r) => r.status !== 'failed' && r.status !== 'waitlisted').length };
   }
 }

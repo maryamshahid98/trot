@@ -110,7 +110,7 @@ export class BranchesService {
         else stored[k] = b[k];
       }
       const after = effectivePolicy(stored);
-      if (after.horseMaxSessionsPerWeek < after.horseMaxSessionsPerDay) {
+      if (after.horseMaxSessionsPerDay !== null && after.horseMaxSessionsPerWeek !== null && after.horseMaxSessionsPerWeek < after.horseMaxSessionsPerDay) {
         throw new UnprocessableEntityException(problem('The weekly horse limit cannot be lower than the daily limit.', ADMIN_PROBLEM.POLICY_INCONSISTENT));
       }
       await c.query(`UPDATE branches SET policy = $2::jsonb WHERE id = $1`, [id, JSON.stringify(stored)]);

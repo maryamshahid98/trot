@@ -8,8 +8,6 @@ import { Btn, Load } from '../ui/kit';
 
 /** From this many free times a day is shown as having plenty. */
 const PLENTY = 4;
-/** How far ahead a time can be booked, as the server allows. */
-const MONTHS_AHEAD = 12;
 const HEADS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const monthStart = (offset: number) => {
@@ -28,7 +26,9 @@ type Free = Slot & { date: string };
 export interface DayInfo { badge?: ReactNode; tone?: 'many' | 'few'; disabled?: boolean; on?: boolean; marked?: boolean; still?: boolean; label: string }
 
 /** Two months side by side, with arrows to go further. */
-export function Months({ offset, onOffset, info, onPick }: { offset: number; onOffset: (n: number) => void; info: (date: string) => DayInfo; onPick?: (date: string) => void }) {
+export function Months({ offset, onOffset, info, onPick, lastDay }: { offset: number; onOffset: (n: number) => void; info: (date: string) => DayInfo; onPick?: (date: string) => void; lastDay?: string | null }) {
+  // With no last day chosen, the calendar goes on for as long as it is asked.
+  const lastMonth = lastDay ? monthsFromNow(lastDay) : Infinity;
   return (
     <div className="bcal-months">
       {[monthStart(offset), monthStart(offset + 1)].map((m, i) => {
@@ -38,7 +38,7 @@ export function Months({ offset, onOffset, info, onPick }: { offset: number; onO
             <div className="bcal-head">
               {i === 0 ? <Btn small label="Previous month" disabled={offset <= 0} onClick={() => onOffset(offset - 1)}>‹</Btn> : <span />}
               <b>{m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>
-              {i === 1 ? <Btn small label="Next month" disabled={offset >= MONTHS_AHEAD - 1} onClick={() => onOffset(offset + 1)}>›</Btn> : <span />}
+              {i === 1 ? <Btn small label="Next month" disabled={offset + 1 >= lastMonth} onClick={() => onOffset(offset + 1)}>›</Btn> : <span />}
             </div>
             <div className="bcal-grid">
               {HEADS.map((h) => <span key={h} className="bcal-dow">{tr(h)}</span>)}
@@ -65,11 +65,11 @@ interface Ask { branchId: string; rideTypeId: string; riderId: string; hide?: st
 const times = (q: Ask, from: string, to: string) => `/availability${qs({ branchId: q.branchId, rideTypeId: q.rideTypeId, riderId: q.riderId, from, to })}`;
 
 /** The calendar that drops down from the date field: how many times are free on each date (green: several, orange: a few). */
-function Dropdown({ ask, day, picked, onPick }: { ask: Ask; day: string | null; picked: Free[]; onPick: (date: string) => void }) {
+function Dropdown({ ask, day, picked, onPick, ahead }: { ask: Ask; day: string | null; picked: Free[]; onPick: (date: string) => void; ahead?: string | null }) {
   const [offset, setOffset] = useState(() => Math.max(0, day ? monthsFromNow(day) : 0));
   const from = offset === 0 ? todayLocal() : dayText(monthStart(offset));
   const to = dayText(new Date(monthStart(offset + 2).getTime() - 86_400_000));
-  const q = useQuery<{ times: Free[] }>(times(ask, from, to));
+  const q = useQuery<{ times: Free[]; lastDay?: string | null }>(times(ask, from, to));
   const count = new Map<string, number>();
   for (const t of q.data?.times ?? []) if (t.id !== ask.hide) count.set(t.date, (count.get(t.date) ?? 0) + 1);
   // The calendar opens low in a window, under its buttons: bring it into view once it knows what it has to say.
@@ -81,7 +81,7 @@ function Dropdown({ ask, day, picked, onPick }: { ask: Ask; day: string | null; 
       <Load q={q}>{(d) => (d.times.length
         ? <p className="sub">{tr('The figure is the number of free slots: green for several, orange for a few.')}</p>
         : <div className="note">{tr('No free slot in these months. Check the opening times, coach and horses for this ride.')}</div>)}</Load>
-      <Months offset={offset} onOffset={setOffset} onPick={onPick} info={(date) => {
+      <Months offset={offset} onOffset={setOffset} onPick={onPick} lastDay={q.data?.lastDay ?? ahead} info={(date) => {
         const n = count.get(date) ?? 0;
         return {
           badge: n || undefined, tone: n >= PLENTY ? 'many' : 'few', disabled: !n, on: day === date, marked: picked.some((s) => s.date === date),
@@ -102,6 +102,9 @@ export function DateSlots({ branchId, rideTypeId, riderId, picked, full, onToggl
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState<string | null>(null);
   const q = useQuery<{ times: Free[] }>(day ? times(ask, day, day) : null);
+  // Asked at once, so a rider no arena of this ride takes is told before choosing a date.
+  const now = useQuery<{ reason?: string | null; lastDay?: string | null }>(times(ask, todayLocal(), todayLocal()));
+  if (now.data?.reason) return <div className="note" role="alert">{now.data.reason}</div>;
   return (
     // Escape shuts the calendar first, not the whole window.
     <div className="bcal" onKeyDown={(e) => { if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); } }}>
@@ -112,7 +115,7 @@ export function DateSlots({ branchId, rideTypeId, riderId, picked, full, onToggl
           <span aria-hidden="true">📅</span>
         </button>
       </div>
-      {open && <Dropdown ask={ask} day={day} picked={picked as Free[]} onPick={(d) => { setDay(d); setOpen(false); }} />}
+      {open && <Dropdown ask={ask} day={day} picked={picked as Free[]} ahead={now.data?.lastDay} onPick={(d) => { setDay(d); setOpen(false); }} />}
       {day && !open && (
         <Load q={q}>{(d) => {
           const list = d.times.filter((t) => t.id !== hide);
@@ -125,7 +128,7 @@ export function DateSlots({ branchId, rideTypeId, riderId, picked, full, onToggl
                 return (
                   <label key={t.id} className="check bcal-time">
                     <input type="checkbox" checked={on} disabled={!on && full} onChange={() => onToggle(t)} />
-                    <span><b>{fmtTime(t.startsAt)}–{fmtTime(t.endsAt)}</b> · {t.arenaName} · {t.coachName} · {t.capacity - t.booked} {tr('free')}</span>
+                    <span><b>{fmtTime(t.startsAt)}–{fmtTime(t.endsAt)}</b></span>
                   </label>
                 );
               })}

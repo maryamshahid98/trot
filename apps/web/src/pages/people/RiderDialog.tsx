@@ -16,6 +16,7 @@ import { GuardianDialog } from './GuardianDialog';
 import { PreferencesDialog } from '../MessageSettings';
 import { asValues, textOrNull } from '../../lib/form';
 import { errorText } from '../../lib/useApi';
+import { PackCounts } from '../../ui/PackCounts';
 import { qs, useQuery } from '../../lib/useApi';
 import type { PackageType, RideType, RiderDetail } from '../../lib/types';
 import { splitRides } from '../../lib/packageRides';
@@ -49,8 +50,8 @@ interface Progress {
 }
 interface Guardian { accountId: string; fullName: string | null; email: string | null; phone: string | null; loginAllowed: boolean; relationship: string | null; hasAuthority: boolean; isPrimary: boolean; isBilling: boolean; isEmergency: boolean }
 const guardianRoles = (g: Guardian) => [g.hasAuthority ? 'Authority' : null, g.isPrimary ? 'Primary' : null, g.isBilling ? 'Billing' : null, g.isEmergency ? 'Emergency' : null].filter(Boolean).join(', ') || 'None';
-interface Pkg { number: string; levels: string[]; defaultRideTypeId: string | null; id: string; status: string; name: string; balance: number; priceMinor: number; discountMinor: number; purchasedAt: string; validUntil: string | null; totalMinor: number; paidMinor: number; dueMinor: number; ridesTotal: number; ridesUnlocked: number }
-interface Ledger { entries: { id: string; delta: number; reason: string; note: string | null; at: string; riderName: string | null }[]; balance: number }
+interface Pkg { number: string; levels: string[]; defaultRideTypeId: string | null; id: string; status: string; name: string; balance: number; priceMinor: number; discountMinor: number; purchasedAt: string; validUntil: string | null; totalMinor: number; paidMinor: number; dueMinor: number; ridesTotal: number; ridesUnlocked: number; booked: number; used: number }
+interface Ledger { entries: { id: string; delta: number; reason: string; note: string | null; at: string; riderName: string | null; rideType: string | null; startsAt: string | null; bookingNumber: string | null }[]; balance: number }
 type Dlg = null | { book: Pkg } | { plan: Pkg } | 'edit' | 'status' | 'level' | 'doc' | 'addGuardian' | 'sell' | 'sessions' | { attach: Doc } | { view: { name: string; url: string | null } } | { reject: Doc } | { removeG: Guardian } | { editG: Guardian } | { editParent: ParentAccount } | { prefs: Guardian } | { ledger: Pkg } | { adjust: Pkg } | { pstatus: Pkg } | { payPkg: Pkg };
 
 /** How old someone is today, from a date of birth written as 2012-01-18. */
@@ -218,7 +219,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
                       <div className="pack-name"><h3 className="card-title">{k.name}</h3><Badge value={k.status} /></div>
                       <div className="sub">{tr('Rider PackageID')}: {k.number} · {tr('Date')}: {fmtDate(k.purchasedAt)} · {k.validUntil ? `${tr('Valid until')} ${fmtDate(k.validUntil)}` : tr('No expiry')}</div>
                     </div>
-                    <div className="pack-balance"><b>{k.balance}</b><span className="sub">{tr('Balance Rides')}</span></div>
+                    <PackCounts left={k.balance} booked={k.booked} used={k.used} />
                   </header>
                   {rides.data && (
                     <div className="pack-use">
@@ -306,14 +307,22 @@ function LedgerDialog({ pkg, onClose }: { pkg: Pkg; onClose: () => void }) {
   return (
     <Modal title={`History: ${pkg.name}`} onClose={onClose}>
       <Load q={q}>{(l) => (<>
-        <p>Rides left: <b>{l.balance}</b></p>
-        <Table rowKey={(e) => e.id} rows={l.entries} cols={[{ head: 'When', cell: (e) => fmtDate(e.at) }, { head: 'Change', cell: (e) => (e.delta > 0 ? `+${e.delta}` : String(e.delta)), width: '0.6fr' }, { head: 'Why', cell: (e) => label(e.reason) }, { head: 'Rider', cell: (e) => e.riderName ?? '' }, { head: 'Note', cell: (e) => e.note ?? '' }]} />
+        <p className="sub">{pkg.number} · {tr('Rides left')}: <b>{l.balance}</b></p>
+        <Table rowKey={(e) => e.id} rows={[...l.entries].reverse()} empty="No history yet." cols={[
+          { head: 'When', cell: (e) => <span className="nowrap">{fmtDate(e.at)}<br /><span className="sub">{fmtTime(e.at)}</span></span>, width: '1.1fr' },
+          { head: 'Ride', width: '1.6fr', cell: (e) => (e.rideType
+            ? <span><b>{e.rideType}</b><br /><span className="sub">{e.startsAt ? `${fmtDate(e.startsAt)}, ${fmtTime(e.startsAt)}` : ''}{e.bookingNumber ? ` · ${e.bookingNumber}` : ''}</span></span>
+            : <span className="sub">{e.note ?? label(e.reason)}</span>) },
+          { head: 'Rides', width: '0.6fr', cell: (e) => <b className={`ledger-delta ${e.delta > 0 ? 'plus' : 'minus'}`}>{e.delta > 0 ? `+${e.delta}` : `−${Math.abs(e.delta)}`}</b> },
+          { head: 'Why', width: '0.9fr', cell: (e) => label(e.reason) },
+          { head: 'Rider', cell: (e) => e.riderName ?? '—' },
+        ]} />
       </>)}</Load>
     </Modal>
   );
 }
 
-interface HistoryRow { packageNumber: string | null; arena: string | null; rideType: string; number: string; attendance: string | null; outcome: string | null; notes: string | null; actualHorse: string | null; skills: string | null; id: string; status: string; payWith: string; title: string; startsAt: string; horse: string | null; cancelCause: string | null; consumedClass: boolean | null }
+interface HistoryRow { weekly: boolean; packageNumber: string | null; arena: string | null; rideType: string; number: string; attendance: string | null; outcome: string | null; notes: string | null; actualHorse: string | null; skills: string | null; id: string; status: string; payWith: string; title: string; startsAt: string; horse: string | null; cancelCause: string | null; consumedClass: boolean | null }
 
 function History({ riderId }: { riderId: string }) {
   const q = useQuery<{ bookings: HistoryRow[] }>(`/riders/${riderId}/history`);
@@ -325,7 +334,7 @@ function History({ riderId }: { riderId: string }) {
         { head: 'Ride Type', width: '1.3fr', cell: (b) => <span className="nowrap">{b.rideType}{(b.actualHorse ?? b.horse) ? <><br /><span className="sub">{tr('Horse')}: {b.actualHorse ?? b.horse}</span></> : null}</span> },
         { head: 'Arena', cell: (b) => <span className="nowrap">{b.arena ?? '—' }</span>},
         { head: 'Attendance Status', width: '1.4fr', cell: (b) => <span>{attendanceOf(b) ? label(attendanceOf(b)!) : '—'}{b.outcome || b.skills ? <><br /><span className="sub">{[b.outcome, b.skills ? `Skills: ${b.skills}` : null].filter(Boolean).join(' · ')}</span></> : null}{b.notes ? <><br /><span className="sub">{b.notes}</span></> : null}</span> },
-        { head: 'Status', cell: (b) => <span><Badge value={b.status} />{b.cancelCause ? <><br /><span className="sub">{tr('Cancelled by')}: {label(b.cancelCause)}</span></> : null}</span> },
+        { head: 'Status', cell: (b) => <span><Badge value={b.status} />{b.weekly && <><br /><span className="sub">{tr('Weekly')}</span></>}{b.cancelCause ? <><br /><span className="sub">{tr('Cancelled by')}: {label(b.cancelCause)}</span></> : null}</span> },
       ]} />}</Paged>}</Load>
     </Card>
   );
