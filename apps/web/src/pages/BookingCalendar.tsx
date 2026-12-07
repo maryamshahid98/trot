@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { tr } from '../i18n';
 import { dayStartIso, fmtDate, fmtTime, todayLocal } from '../lib/format';
@@ -72,8 +72,15 @@ function Dropdown({ ask, day, picked, onPick }: { ask: Ask; day: string | null; 
   const q = useQuery<{ times: Free[] }>(times(ask, from, to));
   const count = new Map<string, number>();
   for (const t of q.data?.times ?? []) if (t.id !== ask.hide) count.set(t.date, (count.get(t.date) ?? 0) + 1);
+  // The calendar opens low in a window, under its buttons: bring it into view once it knows what it has to say.
+  const box = useRef<HTMLDivElement>(null);
+  const ready = !!q.data;
+  useEffect(() => { if (ready) box.current?.scrollIntoView({ block: 'nearest' }); }, [ready]);
   return (
-    <div className="bcal-drop" role="group" aria-label={tr('Calendar')}>
+    <div ref={box} className="bcal-drop" role="group" aria-label={tr('Calendar')}>
+      <Load q={q}>{(d) => (d.times.length
+        ? <p className="sub">{tr('The figure is the number of free slots: green for several, orange for a few.')}</p>
+        : <div className="note">{tr('No free slot in these months. Check the opening times, coach and horses for this ride.')}</div>)}</Load>
       <Months offset={offset} onOffset={setOffset} onPick={onPick} info={(date) => {
         const n = count.get(date) ?? 0;
         return {
@@ -81,9 +88,6 @@ function Dropdown({ ask, day, picked, onPick }: { ask: Ask; day: string | null; 
           label: `${fmtDate(dayStartIso(date))}: ${n} ${n === 1 ? 'free time' : 'free times'}`,
         };
       }} />
-      <Load q={q}>{(d) => (d.times.length
-        ? <p className="sub">{tr('The figure is the number of free slots: green for several, orange for a few.')}</p>
-        : <div className="note">{tr('No free slot in these months. Check the opening times, coach and horses for this ride.')}</div>)}</Load>
     </div>
   );
 }
