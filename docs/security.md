@@ -16,16 +16,19 @@
 | Errors | One filter shapes all errors. Unexpected errors return a plain message and a request id; the detail is only in the server log. |
 | Headers | nosniff, no framing, no referrer, no caching, HSTS, locked-down CSP, no X-Powered-By. CORS only for listed sites. |
 | History | Ledger, receipts, adjustments and the audit log cannot be edited or deleted. Sign-ins, failures, overrides and password changes are audited. |
+| Rate limits | Counters are kept in Postgres, so the limits hold across any number of API servers. Spoofing `X-Forwarded-For` or `X-Real-IP` does not give a fresh allowance. |
+| Ownership | A customer reaches only their own family's records. Another family's record answers 404, the same as an id that does not exist, so it does not confirm the id is real (`security.int.test.ts`). |
+| Health check | `GET /health` is public and says only `{"status":"ok"}`. No database detail and no schema version. |
+| Dependencies | CI runs `npm audit` on production dependencies and fails on a high-severity finding. |
 
 ## Not yet done (decide before launch)
 
 - **HTTPS** is handled by the host in front of the API (load balancer or reverse proxy). Do not expose port 3000 directly.
 - **Secrets**: JWT_SECRET and the database passwords must come from a secrets store in production. The dev passwords in this repo are for local use only.
-- **Rate limiting is per server process.** With more than one server, move it to Redis.
 - **Access tokens cannot be revoked before they expire** (15 minutes). The live account check covers locked and removed accounts; a stolen token for an active account works until it expires.
 - **No one-time-code (OTP) sign-in for customers yet.** Needs an SMS or WhatsApp provider; this is a club decision.
 - **No email or phone verification.**
 - **Someone who knows a person's email can use up that day's reset guesses**, so the person cannot reset by code until the next day. A manager can still set a staff password.
 - **Database backups and point-in-time recovery**, and a restore drill.
-- **Dependency scanning** (npm audit in CI) and an independent penetration test before the public launch.
+- **An independent penetration test** before the public launch.
 - **Personal data**: the erase job for deleted accounts (30-day grace) is not built yet.
