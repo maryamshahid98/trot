@@ -42,6 +42,7 @@ const RuntimeEnv = z.object({
   JWT_AUDIENCE: text('trot-api'),
   ACCESS_TOKEN_TTL_SECONDS: int(60, 86_400, 15 * 60),
   REFRESH_TOKEN_TTL_DAYS: int(1, 365, 14),
+  IDLE_TIMEOUT_MINUTES: int(0, 10_080, 30), // a sign-in with no activity this long ends; 0 turns it off
 
   MAX_FAILED_LOGINS: int(1, 100, 5),
   LOCKOUT_MINUTES: int(1, 1_440, 15),
@@ -135,6 +136,8 @@ export interface AppConfig {
     audience: string;
     accessTtlSeconds: number;
     refreshTtlDays: number;
+    /** Minutes of no activity after which a sign-in ends (0 = never). */
+    idleMinutes: number;
     cookieSecure: boolean;
     /** The path browsers put in front of the API's addresses, or '' when the API has an address of its own. */
     publicApiPath: string;
@@ -182,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       audience: e.JWT_AUDIENCE,
       accessTtlSeconds: e.ACCESS_TOKEN_TTL_SECONDS,
       refreshTtlDays: e.REFRESH_TOKEN_TTL_DAYS,
+      idleMinutes: e.IDLE_TIMEOUT_MINUTES,
       cookieSecure: e.COOKIE_SECURE,
       publicApiPath: e.PUBLIC_API_PATH,
       mfaRequiredRoles: e.MFA_REQUIRED_ROLES.split(',').map((s) => s.trim()).filter(Boolean),

@@ -135,7 +135,9 @@ export class AuthService {
   async refresh(token: string, userAgent?: string) {
     const outcome = await this.db.tx(async (c) => {
       const row = (
-        await c.query(`SELECT id, account_id, family_id, expires_at <= now() AS expired, used_at, revoked_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`, [hashToken(token)])
+        await c.query(`SELECT id, account_id, family_id, expires_at <= now() AS expired, used_at, revoked_at,
+                ($2::int > 0 AND last_seen_at <= now() - make_interval(mins => $2::int)) AS idle
+           FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`, [hashToken(token), this.config.auth.idleMinutes])
       ).rows[0];
       if (!row || row.revoked_at) return { ok: false as const };
       if (row.used_at) {
@@ -145,6 +147,11 @@ export class AuthService {
         return { ok: false as const };
       }
       if (row.expired) return { ok: false as const };
+      if (row.idle) {
+        // Nobody used this sign-in for too long: it ends, and the person signs in again.
+        await c.query(`UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL`, [row.family_id]);
+        return { ok: false as const };
+      }
       const acct = (await c.query(`SELECT status, login_allowed FROM accounts WHERE id = $1`, [row.account_id])).rows[0];
       if (!acct || acct.status !== ACCOUNT_STATUS.ACTIVE || !acct.login_allowed) return { ok: false as const };
 

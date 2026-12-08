@@ -5,7 +5,7 @@ import type { FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { NotStaffError, useAuth } from '../auth/AuthContext';
-import { PATH, SIGNIN_PHOTO } from '../constants';
+import { PATH, SIGNIN_PHOTO, STORAGE } from '../constants';
 import { t, tr } from '../i18n';
 import { LanguageButton } from '../ui/LanguageButton';
 import { ForgotPassword } from './ForgotPassword';
@@ -36,6 +36,9 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Shown once when the portal signed the person out for being idle.
+  const [idleNotice] = useState(() => sessionStorage.getItem(STORAGE.IDLE_NOTICE) === '1');
+  useEffect(() => { sessionStorage.removeItem(STORAGE.IDLE_NOTICE); }, []);
   const [busy, setBusy] = useState(false);
   const [hasPhoto, setHasPhoto] = useState(false);
   const [forgot, setForgot] = useState(false);
@@ -127,6 +130,7 @@ export function Login() {
       <form className="card" onSubmit={submit} noValidate>
         <Logo size={34} />
         <h1 className="title">{tr('Welcome back')}</h1>
+        {idleNotice && <div className="hint" role="status">{tr('You were signed out after 30 minutes without activity. Please sign in again.')}</div>}
         <span className="sub">{t.login.subtitle}</span>
         <div className="field">
           <label htmlFor="identifier">{t.login.identifier}</label>

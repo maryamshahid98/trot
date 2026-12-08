@@ -192,6 +192,33 @@ describe('ending a sign-in', () => {
   });
 });
 
+describe('idle sign-ins', () => {
+  const idleFor = (accountId: string, minutes: number) => ctx.admin.query(`UPDATE refresh_tokens SET last_seen_at = now() - make_interval(mins => $2::int) WHERE account_id = $1`, [accountId, minutes]);
+
+  test('a sign-in nobody used for 30 minutes ends, for the access token and the refresh token alike', async () => {
+    const who = await staff('reception');
+    const s = (await login(who.email, PASSWORD)).body;
+    assert.equal((await api('GET', '/auth/me', { token: s.accessToken })).status, 200);
+    await idleFor(who.id, 31);
+    assert.equal((await api('GET', '/auth/me', { token: s.accessToken })).status, 401, 'the access token, though it has not expired');
+    assert.equal((await api('POST', '/auth/refresh', { body: { refreshToken: s.refreshToken } })).status, 401, 'the refresh token');
+    assert.equal((await login(who.email, PASSWORD)).status, 200, 'signing in again works');
+  });
+
+  test('a person who was idle for a little under 30 minutes stays signed in, and using it starts the clock again', async () => {
+    const who = await staff('reception');
+    const s = (await login(who.email, PASSWORD)).body;
+    await idleFor(who.id, 25);
+    assert.equal((await api('GET', '/auth/me', { token: s.accessToken })).status, 200);
+    const seen = (await ctx.admin.query(`SELECT bool_or(now() - last_seen_at < interval '1 minute') AS fresh FROM refresh_tokens WHERE account_id = $1 AND used_at IS NULL AND revoked_at IS NULL`, [who.id])).rows[0];
+    assert.equal(seen.fresh, true, 'the request counted as activity');
+    await idleFor(who.id, 20);
+    const r = await api('POST', '/auth/refresh', { body: { refreshToken: s.refreshToken } });
+    assert.equal(r.status, 200, 'a refresh within the limit works');
+    assert.equal((await api('GET', '/auth/me', { token: r.body.accessToken })).status, 200);
+  });
+});
+
 describe('text with control characters', () => {
   test('a lone carriage return or other control character is refused, ordinary line breaks are kept', async () => {
     const who = await staff('reception');

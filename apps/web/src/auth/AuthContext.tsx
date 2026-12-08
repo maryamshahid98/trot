@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react';
 import { get, login as apiLogin, loginWithCode, loginWithGoogle, logout as apiLogout, refreshSession, setSignedOutHandler } from '../api/client';
 import type { SessionUser } from '../api/client';
-import { ROLE, STAFF_ROLES, STORAGE } from '../constants';
+import { IDLE_MINUTES, ROLE, STAFF_ROLES, STORAGE } from '../constants';
 
 export interface Branch { id: string; name: string; timeZone: string; currency: string; active: boolean; address?: string | null; location?: string | null; opensAt?: string | null; closesAt?: string | null; holidays?: string[] }
 /** Screens are built from the base role; the account's own role is kept as "title". */
@@ -116,6 +116,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [open]);
 
   const signOut = useCallback(async () => { await apiLogout(); setUser(null); setBranches([]); setBranch(null); }, []);
+  // Signs the person out after IDLE_MINUTES without a click, key press, touch or scroll in any open tab. The time is shared through
+  // localStorage, so working in one tab keeps the others signed in. Nothing here runs while nobody is signed in.
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    const mark = () => localStorage.setItem(STORAGE.ACTIVITY, String(Date.now()));
+    mark();
+    let last = 0;
+    const onActivity = () => { const now = Date.now(); if (now - last > 10_000) { last = now; mark(); } };
+    const events = ['pointerdown', 'keydown', 'touchstart', 'scroll', 'wheel'] as const;
+    for (const e of events) window.addEventListener(e, onActivity, { passive: true, capture: true });
+    const check = window.setInterval(() => {
+      const seen = Number(localStorage.getItem(STORAGE.ACTIVITY)) || Date.now();
+      if (Date.now() - seen >= IDLE_MINUTES * 60_000) {
+        sessionStorage.setItem(STORAGE.IDLE_NOTICE, '1');
+        void apiLogout().then(() => { setUser(null); setBranches([]); setBranch(null); });
+      }
+    }, 15_000);
+    return () => { for (const e of events) window.removeEventListener(e, onActivity, { capture: true }); window.clearInterval(check); };
+  }, [signedIn]);
+
   const setBranchId = useCallback((id: string) => { localStorage.setItem(STORAGE.BRANCH, id); setBranch(id); }, []);
 
   const value = useMemo(() => ({ user, ready, branches, branchId, setBranchId, signIn, signInWithGoogle, signInWithCode, refreshUser, signOut, can }), [user, ready, branches, branchId, setBranchId, signIn, signInWithGoogle, signInWithCode, refreshUser, signOut, can]);
