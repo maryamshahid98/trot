@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 
-/** The Trot mark: four rounded squares in a diagonal pattern, like the two-beat diagonal gait of a trot. */
+/** The Saddlio mark: four rounded squares in a diagonal pattern, like the two-beat diagonal gait of a trot. */
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">

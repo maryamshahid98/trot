@@ -1,6 +1,6 @@
 # @trot/api
 
-The Trot backend, built with NestJS and PostgreSQL. It runs TypeScript directly with `tsx`, so there is no build step.
+The Saddlio backend, built with NestJS and PostgreSQL. It runs TypeScript directly with `tsx`, so there is no build step.
 
 To set up and run it for the first time, follow [`docs/first-run.md`](../../docs/first-run.md).
 

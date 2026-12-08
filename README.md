@@ -1,6 +1,6 @@
-# Trot
+# Saddlio
 
-Trot is a management system for an equestrian club: classes, riders, horses, packages and payments. It will have an admin
+Saddlio is a management system for an equestrian club: classes, riders, horses, packages and payments. It will have an admin
 web portal, a customer mobile app and a staff mobile app, all sharing one backend. The requirements come from the club's
 BRD (`Equestrian_Club_Management_System_BRD_v2.0`).
 
