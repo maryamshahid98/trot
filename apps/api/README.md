@@ -23,7 +23,7 @@ Run these from `apps/api`.
 
 | Route | Who can use it | What it does |
 |---|---|---|
-| `GET /health` | Anyone | Whether the API and the database are up, and the latest migration. |
+| `GET /health` | Anyone | Whether the API and the database are up. Nothing else is shown. |
 | `POST /auth/login` | Anyone (rate limited) | Email or phone plus password. Returns an access token and a refresh token. The website (header `X-Trot-Client: web`) gets the refresh token only as an HttpOnly, SameSite=Strict cookie on path `/auth`, never in the body. |
 | `POST /auth/refresh` | Anyone (rate limited) | Swaps a refresh token for a new pair. Each refresh token works once. The website sends no body: the cookie is used, and a token in the body is ignored. |
 | `POST /auth/logout` | Anyone (rate limited) | Ends that sign-in. The website sends no body (the cookie is used and cleared). |

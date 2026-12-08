@@ -46,7 +46,7 @@ If something is wrong in a migration, the output shows the file and the error.
 npm start
 ```
 
-Open <http://localhost:3000/health>. You should see `"status":"ok"` and the latest migration name.
+Open <http://localhost:3000/health>. You should see `{"status":"ok"}`. To check the migrations, run `npm --workspace @trot/api run db:migrate`.
 
 To sign in as the demo manager (use the `SEED_PASSWORD` you chose):
 
