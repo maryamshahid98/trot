@@ -65,3 +65,13 @@ test('a coach can change their own password, and the new one works', async ({ pa
   const back = await fetch(`${api}/auth/change-password`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ currentPassword: newPw, newPassword: oldPw }) });
   expect(back.status).toBe(200);
 });
+
+test('the portal signs a person out after 30 minutes without activity, and says why', async ({ page }) => {
+  await page.clock.install();
+  await signIn(page, STAFF.reception);
+  await page.clock.fastForward('29:00');
+  await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+  await page.clock.fastForward('02:00');
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('You were signed out after 30 minutes without activity')).toBeVisible();
+});
