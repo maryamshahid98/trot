@@ -422,3 +422,9 @@ test('CORS lets a listed site send cookies and the website header, and still ref
   assert.equal(evil.headers.get('access-control-allow-origin'), null);
   assert.equal(evil.headers.get('access-control-allow-credentials'), null);
 });
+
+test('the public health check says only that the API is up: no schema version or database detail', async () => {
+  const r = await api('GET', '/health');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { status: 'ok' });
+});

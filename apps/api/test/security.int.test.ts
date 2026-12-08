@@ -2,8 +2,8 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, appConfig, BRANCH, ctx, login, PASSWORD, resetRateLimits, startApp, stopApp } from './helpers.ts';
-import { staff } from './flow-helpers.ts';
-import { readyRider } from './booking-helpers.ts';
+import { customer, directBooking, staff } from './flow-helpers.ts';
+import { balanceOf, makeClass, makePackage, readyRider } from './booking-helpers.ts';
 
 before(startApp);
 after(stopApp);
@@ -95,5 +95,59 @@ describe('daily report', () => {
     assert.equal((await rowsFor(other.token))[0]![5], name);
     assert.equal((await rowsFor(desk.token))[0]![5], name);
     assert.equal((await rowsFor(hand.token))[0]![5], '');
+  });
+});
+
+describe('one family cannot reach another family\'s records by guessing the id', () => {
+  const DAY = 86_400_000;
+  const FUTURE = () => Math.floor(Date.now() / DAY) * DAY + (2600 + Math.floor(Math.random() * 400)) * DAY;
+
+  /** A customer with a ready rider, a package, a confirmed booking that belongs to a weekly series, and an invoice. */
+  async function family() {
+    const who = await customer();
+    const packageId = await makePackage(who.riderId);
+    const occurrence = await makeClass({ startsAt: FUTURE() });
+    const bookingId = await directBooking({ occurrenceId: occurrence, riderId: who.riderId, packageId });
+    const seriesId: string = (await ctx.admin.query(`UPDATE bookings SET series_id = gen_random_uuid() WHERE id = $1 RETURNING series_id`, [bookingId])).rows[0].series_id;
+    return { ...who, packageId, bookingId, seriesId, occurrence };
+  }
+
+  test('rider history, rider account, package ledger, weekly series and reschedule answer 404, the same as for an id that does not exist', async () => {
+    const [a, b] = [await family(), await family()];
+    const elsewhere = await makeClass({ startsAt: FUTURE() });
+    const nothing = '00000000-0000-0000-0000-00000000dead';
+    const reschedule = (id: string, token: string, preview: boolean) =>
+      api('POST', `/bookings/${id}/reschedule${preview ? '/preview' : ''}`, { token, body: { occurrenceId: elsewhere, scope: 'one' } });
+
+    // Each owner can reach their own records, so a 404 below is about ownership and not a broken route.
+    assert.equal((await api('GET', `/riders/${a.riderId}/history`, { token: a.token })).status, 200);
+    assert.equal((await api('GET', `/riders/${a.riderId}/account`, { token: a.token })).status, 200);
+    assert.equal((await api('GET', `/packages/${a.packageId}/ledger`, { token: a.token })).status, 200);
+    assert.equal((await api('GET', `/bookings/series/${a.seriesId}`, { token: a.token })).status, 200);
+    { const own = await reschedule(a.bookingId, a.token, true); assert.equal(own.status, 201, own.text); }
+
+    // The other family gets 404 for every one of them.
+    const stranger: [string, Promise<{ status: number }>][] = [
+      ['GET /riders/:id/history', api('GET', `/riders/${a.riderId}/history`, { token: b.token })],
+      ['GET /riders/:id/account', api('GET', `/riders/${a.riderId}/account`, { token: b.token })],
+      ['GET /riders/:id/packages', api('GET', `/riders/${a.riderId}/packages`, { token: b.token })],
+      ['GET /packages/:id/ledger', api('GET', `/packages/${a.packageId}/ledger`, { token: b.token })],
+      ['GET /bookings/series/:id', api('GET', `/bookings/series/${a.seriesId}`, { token: b.token })],
+      ['POST /bookings/:id/reschedule/preview', reschedule(a.bookingId, b.token, true)],
+      ['POST /bookings/:id/reschedule', reschedule(a.bookingId, b.token, false)],
+      ['POST /bookings/:id/cancel', api('POST', `/bookings/${a.bookingId}/cancel`, { token: b.token, body: {} })],
+    ];
+    for (const [route, call] of stranger) assert.equal((await call).status, 404, `${route} must not show another family's record`);
+
+    // The answer for a stranger is the same as for an id that was never used, so it does not confirm the id is real.
+    const missing = await api('GET', `/packages/${nothing}/ledger`, { token: b.token });
+    const theirs = await api('GET', `/packages/${a.packageId}/ledger`, { token: b.token });
+    assert.equal(theirs.status, missing.status);
+    assert.equal(theirs.body.message, missing.body.message);
+
+    // Nothing changed: the booking is still there, still in its class, and the package still has its balance.
+    const row = (await ctx.admin.query(`SELECT status, occurrence_id FROM bookings WHERE id = $1`, [a.bookingId])).rows[0];
+    assert.deepEqual([row.status, row.occurrence_id], ['confirmed', a.occurrence]);
+    assert.equal(await balanceOf(a.packageId), 4);
   });
 });
