@@ -46,6 +46,21 @@ describe('reset codes', () => {
     /code is (\d{6})/.exec((await ctx.admin.query(`SELECT body FROM notification_outbox WHERE account_id = $1 AND event = 'auth.reset_code' ORDER BY created_at DESC LIMIT 1`, [id])).rows[0].body)![1]!;
   const wrongFor = (code: string) => (code === '000000' ? '111111' : '000000');
 
+  test('a reset cannot go back to one of the last three passwords', async () => {
+    const who = await staff('coach');
+    const resetTo = (code: string, newPassword: string) => api('POST', '/auth/reset', { body: { identifier: who.email, code, newPassword } });
+    const fresh = async () => { await aMinuteLater(who.id); await forgot(who.email); return lastCode(who.id); };
+    const first = await resetTo(await fresh(), 'Reset-password-one-1');
+    assert.equal(first.status, 200);
+    const code = await fresh();
+    const same = await resetTo(code, 'Reset-password-one-1');
+    assert.equal(same.status, 400, 'the password it has now');
+    assert.match(same.text, /last 3/);
+    assert.equal((await resetTo(code, 'Reset-password-two-2')).status, 200, 'the code still worked after the refusal');
+    const again = await resetTo(await fresh(), 'Reset-password-one-1');
+    assert.equal(again.status, 400, 'the previous one');
+  });
+
   test('new codes do not buy unlimited guesses, and refusals are recorded', async () => {
     const who = await staff('manager');
     for (let round = 0; round < 3; round++) {
@@ -149,5 +164,60 @@ describe('one family cannot reach another family\'s records by guessing the id',
     const row = (await ctx.admin.query(`SELECT status, occurrence_id FROM bookings WHERE id = $1`, [a.bookingId])).rows[0];
     assert.deepEqual([row.status, row.occurrence_id], ['confirmed', a.occurrence]);
     assert.equal(await balanceOf(a.packageId), 4);
+  });
+});
+
+// The security test of 9 December 2026.
+describe('ending a sign-in', () => {
+  test('logout and a password change stop the access token at once, not after 15 minutes', async () => {
+    const who = await staff('reception');
+    const s1 = (await login(who.email, PASSWORD)).body;
+    assert.equal((await api('GET', '/auth/me', { token: s1.accessToken })).status, 200);
+    assert.equal((await api('POST', '/auth/logout', { body: { refreshToken: s1.refreshToken } })).status, 200);
+    assert.equal((await api('GET', '/auth/me', { token: s1.accessToken })).status, 401, 'after logout');
+
+    const s2 = (await login(who.email, PASSWORD)).body;
+    const other = (await login(who.email, PASSWORD)).body;
+    const changed = await api('POST', '/auth/change-password', { token: s2.accessToken, body: { currentPassword: PASSWORD, newPassword: 'A-fresh-password-77x' } });
+    assert.equal(changed.status, 200);
+    assert.equal((await api('GET', '/auth/me', { token: other.accessToken })).status, 401, 'other device after a password change');
+  });
+
+  test('a refreshed access token keeps working and the old sign-in token chain stays one session', async () => {
+    const who = await staff('reception');
+    const s = (await login(who.email, PASSWORD)).body;
+    const r = await api('POST', '/auth/refresh', { body: { refreshToken: s.refreshToken } });
+    assert.equal(r.status, 200);
+    assert.equal((await api('GET', '/auth/me', { token: r.body.accessToken })).status, 200);
+  });
+});
+
+describe('text with control characters', () => {
+  test('a lone carriage return or other control character is refused, ordinary line breaks are kept', async () => {
+    const who = await staff('reception');
+    const body = (name: string) => ({ branchId: BRANCH, parent: { name, phone: `+9715${Date.now() % 1e7}${Math.floor(Math.random() * 90 + 10)}`, allowLogin: false }, children: [] });
+    assert.equal((await api('POST', '/riders/families', { token: who.token, body: body('Line1\rSUMMARY:X') })).status, 400);
+    assert.equal((await api('POST', '/riders/families', { token: who.token, body: body('Bell\u0007') })).status, 400);
+  });
+});
+
+describe('error wording', () => {
+  test('an unknown address and broken JSON get short fixed answers', async () => {
+    const nf = await api('GET', '/nothing-here');
+    assert.equal(nf.status, 404);
+    assert.equal(nf.body.message, 'Not found.');
+    const res = await fetch(`${ctx.base}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"identifier":' });
+    assert.equal(res.status, 400);
+    assert.equal(((await res.json()) as { message: string }).message, 'The request body is not valid JSON.');
+  });
+});
+
+describe('broken unicode', () => {
+  test('half an emoji (a lone surrogate) is refused with 400, never a 500', async () => {
+    const who = await staff('manager');
+    const fine = await api('POST', '/skills', { token: who.token, body: { branchId: BRANCH, forLevel: 'beginner', name: 'ok ' + Date.now(), sortOrder: 1 } });
+    assert.equal(fine.status, 201, 'control: the same request with clean text is accepted');
+    const r = await api('POST', '/skills', { token: who.token, body: { branchId: BRANCH, forLevel: 'beginner', name: 'ok \ud800', sortOrder: 1 } });
+    assert.equal(r.status, 400, r.text);
   });
 });

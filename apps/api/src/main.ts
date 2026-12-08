@@ -13,6 +13,13 @@ async function bootstrap() {
   app.enableShutdownHooks(); // on SIGTERM / SIGINT, close the database pool and finish cleanly
   configureApp(app);
   const { port } = app.get<AppConfig>(APP_CONFIG);
+  // Slow-connection ("slowloris") protection when the API is reached without a proxy in front: a client that never finishes its headers or its
+  // body, or sits idle, is cut off instead of holding a connection for ever. Generous enough for a 5 MB upload on a slow phone connection.
+  const server = app.getHttpServer();
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 120_000;
+  server.keepAliveTimeout = 5_000;
+  server.connectionsCheckingInterval = 5_000;
   await app.listen(port);
   new Logger('Bootstrap').log(`Saddlio API listening on port ${port}`);
 }

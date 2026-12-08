@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import type pg from 'pg';
 import type { AuthUser } from '../auth/decorators.ts';
 import { hashPassword } from '../auth/password.ts';
+import { refuseReusedPassword, rememberPassword } from '../auth/password-history.ts';
 import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import { parse } from '../common/validate.ts';
@@ -260,6 +261,8 @@ export class AccountsService {
       this.outranks(user, t);
       this.notDeleted(t);
       this.requireStaff(t);
+      await refuseReusedPassword(c, id, b.newPassword);
+      await rememberPassword(c, id);
       await c.query(`UPDATE accounts SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [id, hash]);
       await this.revokeSessions(c, id);
       await writeAudit(c, user, t.branchId, AUDIT.ACCOUNT_PASSWORD_RESET, ENTITY.ACCOUNT, id, {}); // never the password

@@ -33,10 +33,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const r = exception.getResponse();
       body = typeof r === 'string' ? { message: r } : { ...(r as Record<string, unknown>) };
       delete body.statusCode;
+      // The default wording repeats the address as the host saw it (including internal rewrites). Say only what is needed.
+      // Wording from the JSON parser ("Unexpected end of JSON input" and the like) says nothing a caller needs.
+      if (status === 400 && !body.problems && typeof body.message === 'string' && /JSON/.test(body.message)) body = { message: 'The request body is not valid JSON.', error: 'Bad Request' };
+      if (status === 404 && typeof body.message === 'string' && body.message.startsWith('Cannot ')) body = { message: 'Not found.', error: 'Not Found' };
     } else if (isClientError(exception)) {
       // Errors raised by the body parser (bad JSON, body too large).
       status = exception.status;
       body = { message: status === 413 ? 'The request body is too large.' : 'The request body is not valid.' };
+      if (status === 400 && (exception as { type?: string }).type === 'entity.parse.failed') body = { message: 'The request body is not valid JSON.' };
     } else {
       this.log.error(`[${requestId}] unexpected error`, exception instanceof Error ? exception.stack : String(exception));
     }

@@ -11,12 +11,12 @@ interface Setup { secret: string; otpauthUrl: string }
 
 /** Two-step sign-in: set it up with an authenticator app, keep recovery codes, turn it off (unless the club requires it). */
 export function Security() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, signOut } = useAuth();
   const toast = useToast();
   const status = useQuery<MfaStatus>('/auth/mfa');
   const [setup, setSetup] = useState<Setup | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [dialog, setDialog] = useState<'off' | 'codes' | null>(null);
+  const [dialog, setDialog] = useState<'off' | 'codes' | 'password' | null>(null);
   const forced = user?.mfaEnrollmentRequired === true;
 
   const start = async () => {
@@ -31,13 +31,17 @@ export function Security() {
 
   return (
     <>
-      <PageHead title="Account security" sub="Two-step sign-in" />
+      <PageHead title="Account security" sub="Password and two-step sign-in" />
       <div className="page">
         {forced && (
           <Card title="Set this up to continue">
             <p>Your role must use two-step sign-in. Until it is set up, nothing else in the portal is available to you.</p>
           </Card>
         )}
+        <Card title="Password">
+          <p className="sub">Choose a new password that you do not use anywhere else. Changing it signs you out on every device, so you sign in again with the new one.</p>
+          <div className="actions"><Btn onClick={() => setDialog('password')}>Change password</Btn></div>
+        </Card>
         <Load q={status}>{(s) => (
           <>
             <Card title="Two-step sign-in with an authenticator app">
@@ -61,6 +65,19 @@ export function Security() {
         )}</Load>
         {codes && <RecoveryCodes codes={codes} onClose={() => setCodes(null)} />}
       </div>
+      {dialog === 'password' && (
+        <FormDialog title="Change password" submit="Change password" onClose={() => setDialog(null)}
+          onDone={() => { setDialog(null); void signOut().then(() => toast('Password changed. Please sign in with the new password.')); }}
+          fields={[
+            { name: 'currentPassword', label: 'Current password', type: 'password', required: true },
+            { name: 'newPassword', label: 'New password', type: 'password', required: true, hint: 'At least 10 characters, not an easy one to guess, and not one of your last 3 passwords.' },
+            { name: 'confirm', label: 'New password again', type: 'password', required: true },
+          ]}
+          onSubmit={async (v) => {
+            if (v.newPassword !== v.confirm) throw new Error('The two new passwords are not the same.');
+            await post('/auth/change-password', { currentPassword: v.currentPassword, newPassword: v.newPassword });
+          }} />
+      )}
       {dialog === 'off' && (
         <FormDialog done="Two-step sign-in turned off" title="Turn off two-step sign-in" submit="Turn off" onClose={() => setDialog(null)} onDone={() => { setDialog(null); status.reload(); void refreshUser(); toast('Two-step sign-in is off'); }}
           fields={[{ name: 'password', label: 'Your password', type: 'password', required: true }, { name: 'code', label: 'A code from the app (or a recovery code)', type: 'text', required: true }]}

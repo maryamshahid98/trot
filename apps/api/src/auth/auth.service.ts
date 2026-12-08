@@ -10,6 +10,7 @@ import type { AppConfig } from '../config/env.ts';
 import { DbService } from '../db/db.service.ts';
 import type { AuthUser } from './decorators.ts';
 import { dummyHash, hashPassword, verifyPassword } from './password.ts';
+import { refuseReusedPassword, rememberPassword } from './password-history.ts';
 import { hashToken, TokenService } from './tokens.ts';
 
 // One message for every sign-in failure, so the answer never reveals which accounts exist or are locked.
@@ -38,12 +39,12 @@ export class AuthService {
 
   private async newRefresh(c: pg.PoolClient, accountId: string, familyId: string | null, userAgent?: string) {
     const t = this.tokens.newRefreshToken();
-    await c.query(
+    const ins = await c.query(
       `INSERT INTO refresh_tokens (account_id, family_id, token_hash, expires_at, user_agent)
-       VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, now() + make_interval(days => $4::int), $5)`,
+       VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, now() + make_interval(days => $4::int), $5) RETURNING family_id`,
       [accountId, familyId, t.hash, this.config.auth.refreshTtlDays, (userAgent ?? '').slice(0, LIMITS.userAgentMax)],
     );
-    return t.token;
+    return { token: t.token, familyId: ins.rows[0].family_id as string };
   }
 
   /** Counts a wrong password (or a wrong code) against the account, and locks it after too many. */
@@ -119,11 +120,11 @@ export class AuthService {
     return this.db.tx(async (c) => {
       await c.query('UPDATE accounts SET failed_logins = 0, locked_until = NULL WHERE id = $1', [a.id]);
       const branches = await c.query(`SELECT branch_id::text AS id FROM account_branches WHERE account_id = $1`, [a.id]);
-      const refreshToken = await this.newRefresh(c, a.id, null, userAgent);
+      const session = await this.newRefresh(c, a.id, null, userAgent);
       await this.audit(c, a.id, AUDIT.LOGIN);
       return {
-        accessToken: await this.tokens.signAccess(a.id),
-        refreshToken,
+        accessToken: await this.tokens.signAccess(a.id, session.familyId),
+        refreshToken: session.token,
         expiresIn: accessTtlSeconds,
         user: { id: a.id, role: a.role, fullName: a.full_name, locale: a.locale, theme: a.theme, branchIds: branches.rows.map((b: { id: string }) => b.id) },
       };
@@ -149,10 +150,10 @@ export class AuthService {
 
       await c.query(`UPDATE refresh_tokens SET used_at = now() WHERE id = $1`, [row.id]);
       const refreshToken = await this.newRefresh(c, row.account_id, row.family_id, userAgent);
-      return { ok: true as const, accountId: row.account_id as string, refreshToken };
+      return { ok: true as const, accountId: row.account_id as string, familyId: row.family_id as string, refreshToken: refreshToken.token };
     });
     if (!outcome.ok) throw invalidSession();
-    return { accessToken: await this.tokens.signAccess(outcome.accountId), refreshToken: outcome.refreshToken, expiresIn: this.config.auth.accessTtlSeconds };
+    return { accessToken: await this.tokens.signAccess(outcome.accountId, outcome.familyId), refreshToken: outcome.refreshToken, expiresIn: this.config.auth.accessTtlSeconds };
   }
 
   /** Ends the sign-in this token belongs to. Always answers the same, whether or not the token was known. */
@@ -170,8 +171,10 @@ export class AuthService {
     if (!row?.password_hash || !(await verifyPassword(input.currentPassword, row.password_hash))) {
       throw new BadRequestException({ message: 'The current password is not correct.', problems: [{ field: 'currentPassword', message: 'is not correct' }] });
     }
+    await refuseReusedPassword(this.db, user.id, input.newPassword);
     const hash = await hashPassword(input.newPassword);
     await this.db.tx(async (c) => {
+      await rememberPassword(c, user.id);
       await c.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [user.id, hash]);
       // Every other device is signed out.
       await c.query('UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL', [user.id]);

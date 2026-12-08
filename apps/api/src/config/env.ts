@@ -107,6 +107,7 @@ const RuntimeEnv = z.object({
   PACKAGE_EXPIRY_NOTICE_DAYS: int(1, 60, 7),
   DOCUMENT_EXPIRY_NOTICE_DAYS: int(1, 90, 14),
 }).superRefine((e, ctx) => {
+  if (e.NODE_ENV === 'production' && !e.COOKIE_SECURE) ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'must be true in production, so the sign-in cookie never travels over plain http' });
   const roles = e.MFA_REQUIRED_ROLES.split(',').map((s) => s.trim()).filter(Boolean);
   const unknown = roles.filter((r) => !(ROLES as readonly string[]).includes(r));
   if (unknown.length) ctx.addIssue({ code: 'custom', path: ['MFA_REQUIRED_ROLES'], message: `has unknown roles: ${unknown.join(', ')}. Use any of: ${ROLES.join(', ')}` });

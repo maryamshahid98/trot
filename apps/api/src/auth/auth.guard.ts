@@ -32,8 +32,9 @@ export class AuthGuard implements CanActivate {
     if (typeof header !== 'string' || !header.startsWith(BEARER_PREFIX)) throw new UnauthorizedException('Sign in first.');
 
     let accountId: string;
+    let sessionId: string;
     try {
-      accountId = await this.tokens.verifyAccess(header.slice(BEARER_PREFIX.length).trim());
+      ({ accountId, sessionId } = await this.tokens.verifyAccess(header.slice(BEARER_PREFIX.length).trim()));
     } catch {
       throw new UnauthorizedException('Your session is not valid. Please sign in again.');
     }
@@ -43,8 +44,9 @@ export class AuthGuard implements CanActivate {
               coalesce((SELECT true FROM account_mfa m WHERE m.account_id = a.id AND m.confirmed_at IS NOT NULL), false) AS mfa_enabled,
               COALESCE(array_agg(ab.branch_id::text) FILTER (WHERE ab.branch_id IS NOT NULL), '{}') AS branch_ids
          FROM accounts a LEFT JOIN account_branches ab ON ab.account_id = a.id
-        WHERE a.id = $1 GROUP BY a.id`,
-      [accountId],
+        WHERE a.id = $1 AND EXISTS (SELECT 1 FROM refresh_tokens s WHERE s.family_id = $2 AND s.account_id = a.id AND s.revoked_at IS NULL AND s.expires_at > now())
+        GROUP BY a.id`,
+      [accountId, sessionId],
     );
     const a = r.rows[0];
     if (!a || a.status !== ACCOUNT_STATUS.ACTIVE || !a.login_allowed) throw new UnauthorizedException('Your session is not valid. Please sign in again.');
