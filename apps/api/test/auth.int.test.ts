@@ -151,10 +151,14 @@ test('a valid token shows who I am and my branches', async () => {
 
 test('forged tokens are refused: wrong key, "alg none", expired, wrong audience, wrong issuer, not an id', async () => {
   const a = await makeAccount({ role: 'owner' });
-  const good = () => new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(a.id).setIssuer('trot').setAudience('trot-api').setIssuedAt().setExpirationTime('10m');
+  await login(a.email, PASSWORD); // a real sign-in: an access token must name one
+  const sid = (await ctx.admin.query('SELECT family_id FROM refresh_tokens WHERE account_id = $1 LIMIT 1', [a.id])).rows[0].family_id as string;
+  const good = () => new SignJWT({ sid }).setProtectedHeader({ alg: 'HS256' }).setSubject(a.id).setIssuer('trot').setAudience('trot-api').setIssuedAt().setExpirationTime('10m');
 
   assert.equal((await api('GET', '/auth/me', { token: await good().sign(secret()) })).status, 200, 'control: a correctly built token is accepted');
   assert.equal((await api('GET', '/auth/me', { token: await good().sign(new TextEncoder().encode('x'.repeat(40))) })).status, 401, 'wrong key');
+  const noSession = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(a.id).setIssuer('trot').setAudience('trot-api').setIssuedAt().setExpirationTime('10m').sign(secret());
+  assert.equal((await api('GET', '/auth/me', { token: noSession })).status, 401, 'no sign-in named');
   const none = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: a.id, iss: 'trot', aud: 'trot-api', exp: nowS() + 600 })}.`;
   assert.equal((await api('GET', '/auth/me', { token: none })).status, 401, 'alg none');
   const expired = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(a.id).setIssuer('trot').setAudience('trot-api').setIssuedAt(nowS() - 3600).setExpirationTime(nowS() - 60).sign(secret());
@@ -266,6 +270,30 @@ test('change password: wrong current, weak new, same as old, and then success si
   assert.equal((await login(a.email, PASSWORD)).status, 401, 'old password no longer works');
   assert.equal((await login(a.email, 'New-password-123')).status, 200);
   assert.equal((await api('POST', '/auth/refresh', { body: { refreshToken: otherDevice } })).status, 401, 'other devices are signed out');
+});
+
+test('change password: cannot go back to one of the last three passwords', async () => {
+  const a = await makeAccount({ role: 'manager' });
+  const pws = [PASSWORD, 'Second-password-2', 'Third-password-3', 'Fourth-password-4'];
+  const change = async (from: string, to: string) => api('POST', '/auth/change-password', { token: (await login(a.email, from)).body.accessToken, body: { currentPassword: from, newPassword: to } });
+  assert.equal((await change(pws[0]!, pws[1]!)).status, 200);
+  assert.equal((await change(pws[1]!, pws[2]!)).status, 200);
+  // Now: current is the third, and the first two are the ones it replaced.
+  for (const old of [pws[0]!, pws[1]!]) {
+    const r = await change(pws[2]!, old);
+    assert.equal(r.status, 400, 'a recent password is refused');
+    assert.match(r.text, /last 3/);
+  }
+  assert.equal((await login(a.email, pws[2]!)).status, 200, 'a refused change leaves the password as it was');
+  assert.equal((await change(pws[2]!, pws[3]!)).status, 200);
+  // The fourth is current; the third and second were replaced; the first has dropped out of the last three.
+  assert.equal((await change(pws[3]!, pws[2]!)).status, 400);
+  assert.equal((await change(pws[3]!, pws[1]!)).status, 400);
+  assert.equal((await change(pws[3]!, pws[0]!)).status, 200, 'older than the last three is allowed again');
+  const stored = (await ctx.admin.query('SELECT count(*)::int AS n FROM password_history WHERE account_id = $1', [a.id])).rows[0].n;
+  assert.equal(stored, 2, 'only the replaced ones that still count are kept');
+  const plain = await ctx.admin.query('SELECT 1 FROM password_history WHERE account_id = $1 AND password_hash NOT LIKE $2', [a.id, 'scrypt$%']);
+  assert.equal(plain.rowCount, 0, 'only hashes are stored');
 });
 
 // ---------- general hardening ----------

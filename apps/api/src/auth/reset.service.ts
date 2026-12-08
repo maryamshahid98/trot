@@ -8,6 +8,7 @@ import { RateLimiter } from '../common/rate-limiter.ts';
 import { DbService } from '../db/db.service.ts';
 import { queueForAccounts } from '../notifications/outbox.ts';
 import { hashPassword } from './password.ts';
+import { refuseReusedPassword, rememberPassword } from './password-history.ts';
 
 const MINUTES = 10;
 const MAX_GUESSES = 5;
@@ -86,6 +87,8 @@ export class ResetService {
         await c.query(`INSERT INTO audit_log (actor_account_id, action, entity, entity_id, detail) VALUES ($1,$2,$3,$4,$5)`, [a.id, AUDIT.RESET_CODE_REFUSED, ENTITY.ACCOUNT, a.id, JSON.stringify({ dayLimit: !within })]);
         return false; // committed, so the guess is counted
       }
+      await refuseReusedPassword(c, a.id, newPassword); // the code was right, so saying why is safe; it stays usable
+      await rememberPassword(c, a.id);
       await c.query(`UPDATE accounts SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [a.id, hash]);
       await c.query(`UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL`, [a.id]);
       await c.query(`DELETE FROM password_resets WHERE account_id = $1`, [a.id]);

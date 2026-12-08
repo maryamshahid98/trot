@@ -2,7 +2,9 @@
 export interface CalendarEntry { id: string; number: string; title: string; riderName: string; place: string; startsAt: Date; endsAt: Date; pending: boolean }
 
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-const text = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+// A lone CR also ends a line in many calendar apps, so every CR/LF form becomes a visible \n and other control characters are dropped.
+// eslint-disable-next-line no-control-regex
+const text = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/([,;])/g, '\\$1');
 
 /** Lines longer than 75 bytes are continued on the next line, never splitting a character. */
 function fold(line: string): string {

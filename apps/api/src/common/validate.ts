@@ -19,13 +19,16 @@ function plain(i: Issue): string {
  * Where a NUL character (0x00) is hiding in the input, as a field path, or null. PostgreSQL cannot store it, so it would otherwise reach the
  * database and come back as a 500. It is never part of a real name, note or search. Very deep nesting is refused the same way.
  */
+// Also refused: other control characters (they can break lines in calendar files, emails and logs). Tab and line breaks (LF, CR+LF) stay allowed for notes.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|\r(?!\n)|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/; // the last two: half of an emoji, which no database can store
 function findNul(v: unknown, path: string, depth = 0): string | null {
-  if (typeof v === 'string') return v.includes('\u0000') ? path : null;
+  if (typeof v === 'string') return CONTROL.test(v) ? path : null;
   if (v === null || typeof v !== 'object') return null;
   if (depth > 32) return path;
   for (const [k, x] of Object.entries(v)) {
     const here = path ? `${path}.${k}` : k;
-    if (k.includes('\u0000')) return here;
+    if (CONTROL.test(k)) return here;
     const hit = findNul(x, here, depth + 1);
     if (hit !== null) return hit;
   }

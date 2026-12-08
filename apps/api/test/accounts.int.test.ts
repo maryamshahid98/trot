@@ -254,6 +254,7 @@ describe('locking, unlocking and passwords', () => {
     assert.equal((await api('POST', '/auth/refresh', { body: { refreshToken: session.body.refreshToken } })).status, 401);
     const log = (await ctx.admin.query(`SELECT detail::text AS d FROM audit_log WHERE entity_id = $1 AND action = 'account.password_reset'`, [coach.id])).rows[0].d;
     assert.ok(!log.includes(NEW_PW));
+    assert.equal((await post(`/accounts/${coach.id}/reset-password`, manager.token, { newPassword: NEW_PW })).status, 400, 'the password it already has cannot be set again');
     assert.equal((await post(`/accounts/${coach.id}/reset-password`, manager.token, { newPassword: 'short' })).status, 400);
     assert.equal((await post(`/accounts/${manager.id}/reset-password`, manager.token, { newPassword: NEW_PW })).status, 403);
     assert.equal((await post(`/accounts/${(await customer()).id}/reset-password`, manager.token, { newPassword: NEW_PW })).status, 422);

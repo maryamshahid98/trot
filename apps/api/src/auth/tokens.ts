@@ -15,10 +15,10 @@ export class TokenService {
     this.key = new TextEncoder().encode(config.auth.jwtSecret); // already checked: at least 32 characters
   }
 
-  /** Short-lived access token. It carries only the account id; role and branches are read from the database on every request. */
-  signAccess(accountId: string): Promise<string> {
+  /** Short-lived access token. It carries only the account id and the sign-in (session) it belongs to, so logout and password change end it at once; role and branches are read from the database on every request. */
+  signAccess(accountId: string, sessionId: string): Promise<string> {
     const { issuer, audience, accessTtlSeconds } = this.config.auth;
-    return new SignJWT({})
+    return new SignJWT({ sid: sessionId })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(accountId)
       .setIssuer(issuer)
@@ -30,11 +30,12 @@ export class TokenService {
   }
 
   /** Returns the account id, or throws. The algorithm is pinned, so "alg: none" and other tricks fail. */
-  async verifyAccess(token: string): Promise<string> {
+  async verifyAccess(token: string): Promise<{ accountId: string; sessionId: string }> {
     const { issuer, audience } = this.config.auth;
     const { payload } = await jwtVerify(token, this.key, { issuer, audience, algorithms: ['HS256'] });
     if (typeof payload.sub !== 'string' || !UUID_RE.test(payload.sub)) throw new Error('bad subject');
-    return payload.sub;
+    if (typeof payload.sid !== 'string' || !UUID_RE.test(payload.sid)) throw new Error('no session');
+    return { accountId: payload.sub, sessionId: payload.sid };
   }
 
   /**

@@ -141,6 +141,9 @@ export const AUDIT = {
 } as const;
 
 /** Input and output limits. */
+/** A new password cannot be one of the account's last this-many (the current one and the ones it replaced). */
+export const PASSWORD_HISTORY = 3;
+
 export const LIMITS = {
   identifierMin: 3,
   identifierMax: 254,
