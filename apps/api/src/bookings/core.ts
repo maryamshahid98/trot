@@ -1,8 +1,8 @@
 // The database steps that bookings, the waitlist and attendance all share.
 // They are plain functions that take the caller's transaction, so each caller decides what happens as one unit.
 // Rule: the caller must already hold a lock on the class row (see lockOccurrence) before using the counting helpers.
-import { checkEligibility, MS, spotsLeft } from '@trot/domain';
-import type { Booking, Occurrence, Policy, Reason, Rider } from '@trot/domain';
+import { checkEligibility, MS, spotsLeft } from '@saddlio/domain';
+import type { Booking, Occurrence, Policy, Reason, Rider } from '@saddlio/domain';
 import { dayKeyFor, epochMs } from '../common/sql.ts';
 import type { Row, Tx } from '../common/sql.ts';
 import { writeAudit } from '../common/audit.ts';

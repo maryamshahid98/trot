@@ -115,7 +115,7 @@ export function Load<T>({ q, children }: { q: { data: T | null; error: string | 
 }
 
 // ---------- messages ----------
-const NEXT_TOAST = 'trot.toast';
+const NEXT_TOAST = 'saddlio.toast';
 /** For a save that reloads the page: the message is shown by the page that comes back. */
 export const toastAfterReload = (text: string) => sessionStorage.setItem(NEXT_TOAST, text);
 interface Toast { id: number; text: string; bad: boolean }

@@ -7,8 +7,8 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { canOverride, MS, RecurrenceError, validateOccurrence, weeklySlots } from '@trot/domain';
-import type { Blackout, Occurrence, Reason } from '@trot/domain';
+import { canOverride, MS, RecurrenceError, validateOccurrence, weeklySlots } from '@saddlio/domain';
+import type { Blackout, Occurrence, Reason } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { fitsSlots, slotsSql, slotsText } from '../common/hours.ts';
 import type { Slot } from '../common/hours.ts';

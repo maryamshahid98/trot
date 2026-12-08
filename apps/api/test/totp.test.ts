@@ -57,8 +57,8 @@ test('anything that is not six digits is refused without error', () => {
 });
 
 test('the address for an authenticator app names the issuer and the account, safely', () => {
-  const url = otpauthUrl('ABCDEFGH', 'maha@example.test', 'Trot Club');
-  assert.equal(url, 'otpauth://totp/Trot%20Club:maha%40example.test?secret=ABCDEFGH&issuer=Trot%20Club&algorithm=SHA1&digits=6&period=30');
+  const url = otpauthUrl('ABCDEFGH', 'maha@example.test', 'Saddlio Club');
+  assert.equal(url, 'otpauth://totp/Saddlio%20Club:maha%40example.test?secret=ABCDEFGH&issuer=Saddlio%20Club&algorithm=SHA1&digits=6&period=30');
 });
 
 test('the secret is stored encrypted: not readable without the key, not changeable, different every time', () => {

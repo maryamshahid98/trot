@@ -18,7 +18,7 @@ await build({
     name: 'libraries-stay-outside',
     setup(b) {
       // Everything imported by name is left to Node, except our own workspace package, which is TypeScript source.
-      b.onResolve({ filter: /^[^./]/ }, (a) => (a.path === '@trot/domain' || path.isAbsolute(a.path) ? undefined : { external: true }));
+      b.onResolve({ filter: /^[^./]/ }, (a) => (a.path === '@saddlio/domain' || path.isAbsolute(a.path) ? undefined : { external: true }));
     },
   }],
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { decideNoShow, documentReasons, MS } from '@trot/domain';
+import { decideNoShow, documentReasons, MS } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { loadPolicy } from '../common/policy.ts';
 import { writeAudit } from '../common/audit.ts';

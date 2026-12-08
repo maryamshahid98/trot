@@ -134,9 +134,9 @@ test('messages: email is logged and SMS is off by default; sending real email ne
   const msg = messageOf(() => loadConfig(withEnv({ NOTIFY_EMAIL: 'smtp' })));
   assert.match(msg, /SMTP_HOST/);
   assert.match(msg, /EMAIL_FROM/);
-  const ok = loadConfig(withEnv({ NOTIFY_EMAIL: 'smtp', SMTP_HOST: 'smtp.example.invalid', EMAIL_FROM: 'Trot <no-reply@club.example>', SMTP_PORT: '465', SMTP_SECURE: 'true', SMTP_USER: 'u', SMTP_PASS: 'p' }));
+  const ok = loadConfig(withEnv({ NOTIFY_EMAIL: 'smtp', SMTP_HOST: 'smtp.example.invalid', EMAIL_FROM: 'Saddlio <no-reply@club.example>', SMTP_PORT: '465', SMTP_SECURE: 'true', SMTP_USER: 'u', SMTP_PASS: 'p' }));
   assert.deepEqual(ok.notifications.smtp, { host: 'smtp.example.invalid', port: 465, secure: true, user: 'u', pass: 'p' });
-  assert.equal(ok.notifications.from, 'Trot <no-reply@club.example>');
+  assert.equal(ok.notifications.from, 'Saddlio <no-reply@club.example>');
   assert.match(messageOf(() => loadConfig(withEnv({ NOTIFY_EMAIL: 'carrier-pigeon' }))), /NOTIFY_EMAIL/);
   assert.match(messageOf(() => loadConfig(withEnv({ REMINDER_HOURS: '0' }))), /REMINDER_HOURS/);
 });

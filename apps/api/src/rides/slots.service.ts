@@ -1,7 +1,7 @@
 import { OWNS_RIDER } from '../common/audit.ts';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, HttpException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { MS } from '@trot/domain';
+import { MS } from '@saddlio/domain';
 import { z } from 'zod';
 import type { AuthUser } from '../auth/decorators.ts';
 import { AttendanceService } from '../bookings/attendance.service.ts';

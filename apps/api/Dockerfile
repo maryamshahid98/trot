@@ -11,7 +11,7 @@ COPY package.json package-lock.json ./
 COPY packages/domain/package.json packages/domain/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
-RUN npm ci --omit=dev --workspace @trot/api
+RUN npm ci --omit=dev --workspace @saddlio/api
 
 # ---- 2. The image that runs ----
 FROM node:22-slim

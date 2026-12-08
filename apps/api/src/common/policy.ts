@@ -1,5 +1,5 @@
-import { DEFAULT_POLICY } from '@trot/domain';
-import type { Policy } from '@trot/domain';
+import { DEFAULT_POLICY } from '@saddlio/domain';
+import type { Policy } from '@saddlio/domain';
 import type { Tx } from '../bookings/core.ts';
 import { HORSE_SELECTION_MODES, POLICY_BOUNDS, POLICY_FLAGS } from '../config/constants.ts';
 

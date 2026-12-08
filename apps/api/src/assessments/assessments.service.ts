@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { checkAssessment, levelAfterApproval, nextLevel } from '@trot/domain';
-import type { Level, Recommendation } from '@trot/domain';
+import { checkAssessment, levelAfterApproval, nextLevel } from '@saddlio/domain';
+import type { Level, Recommendation } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
 import { pgErrorCode } from '../common/errors.ts';

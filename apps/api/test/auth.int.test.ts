@@ -303,9 +303,9 @@ test('CORS preflight: every method and header the website really uses is allowed
   const ask = (origin: string, method: string, headers: string) =>
     api('OPTIONS', '/documents/x/file', { headers: { origin, 'access-control-request-method': method, 'access-control-request-headers': headers } });
   for (const [method, headers] of [
-    ['GET', 'authorization,x-trot-client'], ['POST', 'authorization,content-type,x-trot-client'], ['PATCH', 'authorization,content-type'], ['DELETE', 'authorization'],
-    ['PUT', 'authorization,content-type,x-trot-client'], // assessments, notification preferences, account branches
-    ['PUT', 'authorization,content-type,x-file-name,x-trot-client'], // a document file upload
+    ['GET', 'authorization,x-saddlio-client'], ['POST', 'authorization,content-type,x-saddlio-client'], ['PATCH', 'authorization,content-type'], ['DELETE', 'authorization'],
+    ['PUT', 'authorization,content-type,x-saddlio-client'], // assessments, notification preferences, account branches
+    ['PUT', 'authorization,content-type,x-file-name,x-saddlio-client'], // a document file upload
   ] as const) {
     const r = await ask('http://localhost:5173', method, headers);
     assert.ok(r.status === 204 || r.status === 200, `${method} ${headers}: ${r.status}`);
@@ -325,7 +325,7 @@ test('unknown routes are a clean 404 and the health route is open', async () => 
 });
 
 // ---------- the website's refresh token lives in a cookie scripts cannot read ----------
-const WEB = { 'x-trot-client': 'web' };
+const WEB = { 'x-saddlio-client': 'web' };
 const setCookie = (r: { headers: Headers }) => r.headers.get('set-cookie') ?? '';
 const cookieToken = (r: { headers: Headers }) => /trot_refresh=([^;]*)/.exec(setCookie(r))?.[1];
 const webLogin = (email: string) => api('POST', '/auth/login', { body: { identifier: email, password: PASSWORD }, headers: WEB });
@@ -411,13 +411,13 @@ test('web logout clears the cookie, ends the sign-in, and always answers the sam
 
 test('CORS lets a listed site send cookies and the website header, and still refuses unlisted sites', async () => {
   const pre = await api('OPTIONS', '/auth/refresh', {
-    headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,x-trot-client' },
+    headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,x-saddlio-client' },
   });
   assert.ok(pre.status < 300);
   assert.equal(pre.headers.get('access-control-allow-credentials'), 'true');
-  assert.match(pre.headers.get('access-control-allow-headers') ?? '', /x-trot-client/i);
+  assert.match(pre.headers.get('access-control-allow-headers') ?? '', /x-saddlio-client/i);
   const evil = await api('OPTIONS', '/auth/refresh', {
-    headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-trot-client' },
+    headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-saddlio-client' },
   });
   assert.equal(evil.headers.get('access-control-allow-origin'), null);
   assert.equal(evil.headers.get('access-control-allow-credentials'), null);

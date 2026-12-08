@@ -46,9 +46,9 @@ export const SHOW: Record<
 export const LOCALE = { EN: 'en', AR: 'ar' } as const;
 export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
 
-export const STORAGE = { THEME: 'trot.theme', LOCALE: 'trot.locale', BRANCH: 'trot.branch' } as const;
+export const STORAGE = { THEME: 'saddlio.theme', LOCALE: 'saddlio.locale', BRANCH: 'saddlio.branch' } as const;
 /** Tells the API this is the website, so the refresh token travels only in a cookie that scripts cannot read. */
-export const CLIENT_HEADER = { name: 'X-Trot-Client', value: 'web' } as const;
+export const CLIENT_HEADER = { name: 'X-Saddlio-Client', value: 'web' } as const;
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 export const SIGNIN_PHOTO = '/images/signin-horse.jpg';
 export const HTTP = { UNAUTHORIZED: 401 } as const;

@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { MS } from '@trot/domain';
+import { MS } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { branchFor } from '../common/branch.ts';
 import { epochMs } from '../common/sql.ts';

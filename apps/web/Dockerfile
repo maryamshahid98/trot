@@ -9,12 +9,12 @@ COPY package.json package-lock.json ./
 COPY packages/domain/package.json packages/domain/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
-RUN npm ci --workspace @trot/web
+RUN npm ci --workspace @saddlio/web
 COPY apps/web ./apps/web
 ARG VITE_API_URL
 RUN test -n "$VITE_API_URL" || (echo "ERROR: set --build-arg VITE_API_URL=https://your-api-address (without it the site would call http://localhost:3000)" >&2; exit 1)
 ENV VITE_API_URL=$VITE_API_URL
-RUN npm --workspace @trot/web run build
+RUN npm --workspace @saddlio/web run build
 
 # ---- 2. Serve it ----
 # The "unprivileged" nginx runs as a normal user and listens on 8080.

@@ -187,8 +187,8 @@ describe('signing in with the second step', () => {
 
   test('the website gets its refresh token as a cookie and never in the body, like an ordinary sign-in', async () => {
     const p = await protectedPerson();
-    const first = await signIn(p.email, PASSWORD, { 'x-trot-client': 'web' });
-    const done = await verify({ mfaToken: first.body.mfaToken, code: codeFor(p.secret) }, { 'x-trot-client': 'web' });
+    const first = await signIn(p.email, PASSWORD, { 'x-saddlio-client': 'web' });
+    const done = await verify({ mfaToken: first.body.mfaToken, code: codeFor(p.secret) }, { 'x-saddlio-client': 'web' });
     assert.equal(done.status, 200, done.text);
     assert.equal(done.body.refreshToken, undefined);
     assert.match(done.headers.get('set-cookie') ?? '', /trot_refresh=.+HttpOnly/i);

@@ -16,8 +16,8 @@ in a committed file), then create the tables and the demo accounts:
 export ADMIN_DATABASE_URL='<the owner connection address>?sslmode=require'
 export APP_DB_PASSWORD='<a new long password>'
 export SEED_PASSWORD='<a new password for the demo accounts>'
-npm --workspace @trot/api run db:migrate
-npm --workspace @trot/api run db:seed
+npm --workspace @saddlio/api run db:migrate
+npm --workspace @saddlio/api run db:seed
 ```
 
 The API must connect as the limited `trot_app` role that the migration creates, **not** as the owner, or the branch
