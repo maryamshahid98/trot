@@ -43,7 +43,7 @@ as a one-off job, not inside the running API:
 ```
 docker run --rm \
   -e ADMIN_DATABASE_URL=postgres://<superuser>:<password>@<host>:5432/<database> \
-  trot-api npm --workspace @trot/api run db:migrate
+  trot-api npm --workspace @saddlio/api run db:migrate
 ```
 
 - Create the `trot_app` role's password yourself (`ALTER ROLE trot_app PASSWORD '...';`) and leave `APP_DB_PASSWORD`
@@ -140,7 +140,7 @@ health check on it. Point your load balancer at the same address. It is exempt f
 ```
 # .env needs JWT_SECRET and APP_DB_PASSWORD, and CORS_ORIGINS=http://localhost:8080
 docker compose --profile app up --build -d
-docker compose --profile app run --rm api npm --workspace @trot/api run db:migrate
+docker compose --profile app run --rm api npm --workspace @saddlio/api run db:migrate
 curl http://localhost:3000/health     # the API
 # the portal: http://localhost:8080
 ```
@@ -171,7 +171,7 @@ docker run -p 8080:8080 trot-web
   addresses such as `/calendar` to the app so refreshing works. `GET /healthz` answers `ok` for a load balancer.
 - The fonts are part of the site, so nothing is loaded from a third party.
 
-You can also skip the image: `npm --workspace @trot/web run build`, then upload `apps/web/dist` to any static host. That host
+You can also skip the image: `npm --workspace @saddlio/web run build`, then upload `apps/web/dist` to any static host. That host
 must send unknown addresses to `index.html` and should set the same headers.
 
 ## What is not included

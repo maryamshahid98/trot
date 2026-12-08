@@ -1,5 +1,5 @@
 // "Pay at each session" holds a place without money, so a family may only have so many of those at once.
-import type { Reason } from '@trot/domain';
+import type { Reason } from '@saddlio/domain';
 import { OWNS_RIDER } from '../common/audit.ts';
 import type { Tx } from '../common/sql.ts';
 import { BOOKING_STATUS } from '../config/constants.ts';

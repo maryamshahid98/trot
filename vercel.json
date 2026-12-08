@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "VITE_API_URL=/api npm --workspace @trot/web run build && node scripts/build-vercel-api.mjs",
+  "buildCommand": "VITE_API_URL=/api npm --workspace @saddlio/web run build && node scripts/build-vercel-api.mjs",
   "outputDirectory": "apps/web/dist",
   "regions": [
     "sin1"

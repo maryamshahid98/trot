@@ -1,6 +1,6 @@
 // "In review": a family books before the club has checked the rider's papers. The place is held while staff look.
-import { MS } from '@trot/domain';
-import type { Reason } from '@trot/domain';
+import { MS } from '@saddlio/domain';
+import type { Reason } from '@saddlio/domain';
 import type { Tx } from '../common/sql.ts';
 import { queueForAccounts } from '../notifications/outbox.ts';
 import { DOC_KIND, DOC_STATUS, RIDER_STATUS, ROLE } from '../config/constants.ts';

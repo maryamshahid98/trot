@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { decideCancellation, place, spotsLeft } from '@trot/domain';
+import { decideCancellation, place, spotsLeft } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
 import { epochMs } from '../common/sql.ts';

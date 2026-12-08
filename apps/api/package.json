@@ -1,5 +1,5 @@
 {
-  "name": "@trot/api",
+  "name": "@saddlio/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -24,7 +24,7 @@
     "@nestjs/common": "^11.2.11",
     "@nestjs/core": "^11.2.11",
     "@nestjs/platform-express": "^11.2.11",
-    "@trot/domain": "*",
+    "@saddlio/domain": "*",
     "express": "^5.2.1",
     "jose": "^5.9.0",
     "nodemailer": "^10.6.1",

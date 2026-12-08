@@ -1,4 +1,4 @@
-# @trot/api
+# @saddlio/api
 
 The Saddlio backend, built with NestJS and PostgreSQL. It runs TypeScript directly with `tsx`, so there is no build step.
 
@@ -24,7 +24,7 @@ Run these from `apps/api`.
 | Route | Who can use it | What it does |
 |---|---|---|
 | `GET /health` | Anyone | Whether the API and the database are up. Nothing else is shown. |
-| `POST /auth/login` | Anyone (rate limited) | Email or phone plus password. Returns an access token and a refresh token. The website (header `X-Trot-Client: web`) gets the refresh token only as an HttpOnly, SameSite=Strict cookie on path `/auth`, never in the body. |
+| `POST /auth/login` | Anyone (rate limited) | Email or phone plus password. Returns an access token and a refresh token. The website (header `X-Saddlio-Client: web`) gets the refresh token only as an HttpOnly, SameSite=Strict cookie on path `/auth`, never in the body. |
 | `POST /auth/refresh` | Anyone (rate limited) | Swaps a refresh token for a new pair. Each refresh token works once. The website sends no body: the cookie is used, and a token in the body is ignored. |
 | `POST /auth/logout` | Anyone (rate limited) | Ends that sign-in. The website sends no body (the cookie is used and cleared). |
 | `GET /auth/me` | Signed in | Who you are and which branches you work in. |
@@ -108,7 +108,7 @@ setting and its default.
 - The branch a request acts on comes from the signed-in account, never from what the caller claims.
 - Branch data is only read or written through `db.scoped({ branchIds, role }, fn)`. A plain `db.query` sees no branch data, on purpose.
 - Every request body and query is checked with zod (`parse(schema, input)`) before anything else happens.
-- Decisions come from `@trot/domain`. The database only guards against races and bugs.
+- Decisions come from `@saddlio/domain`. The database only guards against races and bugs.
 - Settings and fixed rules never appear as literals in the code. A setting goes in `config/env.ts`, a fixed rule or limit in
   `config/constants.ts`. Only `config/env.ts` reads `process.env`, and everything else injects `APP_CONFIG`.
 - Services list their dependencies with an explicit `@Inject(...)`, because `tsx` doesn't emit the type information Nest

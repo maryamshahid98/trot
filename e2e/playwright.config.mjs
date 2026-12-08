@@ -19,6 +19,6 @@ export default defineConfig({
   },
   webServer: [
     { command: 'node e2e/start-api.mjs', cwd: ROOT, url: `${API_URL}/health`, timeout: 180_000, reuseExistingServer: false },
-    { command: `npm --workspace @trot/web run dev -- --port ${WEB_PORT}`, cwd: ROOT, url: WEB_URL, timeout: 60_000, reuseExistingServer: false },
+    { command: `npm --workspace @saddlio/web run dev -- --port ${WEB_PORT}`, cwd: ROOT, url: WEB_URL, timeout: 60_000, reuseExistingServer: false },
   ],
 });

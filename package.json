@@ -6,11 +6,11 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm --workspace @trot/domain test",
-    "test:api": "npm --workspace @trot/api test",
+    "test": "npm --workspace @saddlio/domain test",
+    "test:api": "npm --workspace @saddlio/api test",
     "test:all": "npm run test && npm run test:api",
     "test:e2e": "playwright test --config e2e/playwright.config.mjs",
-    "typecheck": "npm --workspace @trot/domain run typecheck && npm --workspace @trot/api run typecheck && npm --workspace @trot/web run typecheck",
+    "typecheck": "npm --workspace @saddlio/domain run typecheck && npm --workspace @saddlio/api run typecheck && npm --workspace @saddlio/web run typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

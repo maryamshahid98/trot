@@ -1,4 +1,4 @@
-import { isFreeTrial } from '@trot/domain';
+import { isFreeTrial } from '@saddlio/domain';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/decorators.ts';
 import { writeAudit } from '../common/audit.ts';

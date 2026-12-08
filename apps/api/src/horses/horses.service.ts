@@ -1,6 +1,6 @@
 import { applyHorseLevels } from './horse-levels.service.ts';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { MS } from '@trot/domain';
+import { MS } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';

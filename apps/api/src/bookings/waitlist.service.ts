@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { canAccept, isFreeTrial } from '@trot/domain';
-import type { WaitlistEntry } from '@trot/domain';
+import { canAccept, isFreeTrial } from '@saddlio/domain';
+import type { WaitlistEntry } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
 import { loadPolicy } from '../common/policy.ts';

@@ -1,5 +1,5 @@
 import { ConflictException, HttpException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { spotsLeft } from '@trot/domain';
+import { spotsLeft } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';
 import { loadPolicy } from '../common/policy.ts';

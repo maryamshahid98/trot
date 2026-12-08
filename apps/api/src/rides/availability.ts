@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
-import { checkHorse, LEVEL_ORDER, MS } from '@trot/domain';
-import type { Horse, Level, Occurrence } from '@trot/domain';
+import { checkHorse, LEVEL_ORDER, MS } from '@saddlio/domain';
+import type { Horse, Level, Occurrence } from '@saddlio/domain';
 import { loadPolicy } from '../common/policy.ts';
 import { dayKeyFor } from '../common/sql.ts';
 import type { Tx } from '../common/sql.ts';

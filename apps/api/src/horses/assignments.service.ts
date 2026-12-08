@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { checkHorse, MS } from '@trot/domain';
-import type { Horse, Level, Occurrence, Reason } from '@trot/domain';
+import { checkHorse, MS } from '@saddlio/domain';
+import type { Horse, Level, Occurrence, Reason } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { lockOccurrence, LIVE, toOccurrence } from '../bookings/core.ts';
 import type { Tx } from '../bookings/core.ts';

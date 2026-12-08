@@ -235,14 +235,14 @@ export const SCRYPT = { N: 16384, R: 8, P: 1, keyLength: 64, saltBytes: 16 } as 
 export const CONTENT_SECURITY_POLICY = "default-src 'none'; frame-ancestors 'none'";
 // Every method the API uses. A method missing here is blocked by the BROWSER before the request is sent (tools like curl do not notice).
 export const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
-export const CORS_HEADERS = ['authorization', 'content-type', 'x-trot-client', 'x-file-name'];
+export const CORS_HEADERS = ['authorization', 'content-type', 'x-saddlio-client', 'x-file-name'];
 
 /**
  * The website keeps its refresh token in a cookie that scripts cannot read. It says it is the website with this header,
  * which a page on another site cannot send (the browser would first ask the API, and the API only allows listed sites).
  * The mobile apps leave the header out and keep using the token in the request and response body.
  */
-export const CLIENT_HEADER = 'x-trot-client';
+export const CLIENT_HEADER = 'x-saddlio-client';
 export const CLIENT_WEB = 'web';
 export const REFRESH_COOKIE = {
   name: 'trot_refresh',
@@ -421,7 +421,7 @@ export const ADMIN_PROBLEM = {
   CLOSURE_IN_PAST: 'CLOSURE_IN_PAST',
 } as const;
 
-/** Policy settings a manager may change, with the range each may take. Mirrors Policy in @trot/domain. */
+/** Policy settings a manager may change, with the range each may take. Mirrors Policy in @saddlio/domain. */
 export const POLICY_BOUNDS = {
   freeCancelHoursBefore: { min: 0, max: 720 },
   officeHoldMinutes: { min: 1, max: 1440 },

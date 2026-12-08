@@ -2,5 +2,5 @@
 import { execSync } from 'node:child_process';
 import { ROOT } from './env.mjs';
 
-execSync('npm --workspace @trot/api run db:test-setup', { cwd: ROOT, stdio: 'inherit' });
-execSync('npm --workspace @trot/api run start', { cwd: ROOT, stdio: 'inherit' });
+execSync('npm --workspace @saddlio/api run db:test-setup', { cwd: ROOT, stdio: 'inherit' });
+execSync('npm --workspace @saddlio/api run start', { cwd: ROOT, stdio: 'inherit' });

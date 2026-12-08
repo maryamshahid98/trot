@@ -23,7 +23,7 @@ test('the scheduled job runs only for the scheduler', async () => {
 test('under /api the sign-in cookie is limited to the sign-in addresses the browser sees', async () => {
   const a = await makeAccount({ role: 'reception' });
   const r = await fetch(`${ctx.base}/auth/login`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-trot-client': 'web' }, body: JSON.stringify({ identifier: a.email, password: PASSWORD }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-saddlio-client': 'web' }, body: JSON.stringify({ identifier: a.email, password: PASSWORD }),
   });
   assert.equal(r.status, 200, await r.clone().text());
   const cookie = r.headers.get('set-cookie') ?? '';

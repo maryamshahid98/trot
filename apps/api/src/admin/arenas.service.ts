@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { MS } from '@trot/domain';
+import { MS } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import type { Tx } from '../bookings/core.ts';
 import { writeAudit } from '../common/audit.ts';

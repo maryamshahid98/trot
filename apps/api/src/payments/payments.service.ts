@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { canConfirmUnpaid } from '@trot/domain';
+import { canConfirmUnpaid } from '@saddlio/domain';
 import type { AuthUser } from '../auth/decorators.ts';
 import { lockOccurrence } from '../bookings/core.ts';
 import { OWNS_RIDER, writeAudit } from '../common/audit.ts';

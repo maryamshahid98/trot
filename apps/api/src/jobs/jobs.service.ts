@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import type pg from 'pg';
-import { MS } from '@trot/domain';
+import { MS } from '@saddlio/domain';
 import { expireStaleHolds, lockOccurrence, promoteWaitlist, toOccurrence } from '../bookings/core.ts';
 import { writeAudit } from '../common/audit.ts';
 import { loadPolicy } from '../common/policy.ts';
