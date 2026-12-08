@@ -1,4 +1,4 @@
-# Trot web portal image: the built site served by nginx. Build from the REPOSITORY ROOT:
+# Saddlio web portal image: the built site served by nginx. Build from the REPOSITORY ROOT:
 #   docker build -f apps/web/Dockerfile --build-arg VITE_API_URL=https://api.example.com -t trot-web .
 # VITE_API_URL is baked into the site when it is built, so it is required. It must be the address people's browsers use to reach the API.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-How Trot is put together, and the rule for deciding where new work goes. Read this before adding a feature.
+How Saddlio is put together, and the rule for deciding where new work goes. Read this before adding a feature.
 
 ## The method
 
@@ -22,7 +22,7 @@ For a new component, answer four questions. Does it need to be shown in the UI? 
 | Storage | Postgres. Uploaded files on local disk or S3                      |
 | MCP     | None yet                                                          |
 
-**Decision, 8 December 2026: keep this stack.** The client has no stack constraint. A move to .NET, RabbitMQ or Elasticsearch would cost weeks and buy nothing, because Trot is mostly booking transactions and not data ingestion or monitoring. Revisit only if a client or team constraint appears, or if the two open additions below become necessary.
+**Decision, 8 December 2026: keep this stack.** The client has no stack constraint. A move to .NET, RabbitMQ or Elasticsearch would cost weeks and buy nothing, because Saddlio is mostly booking transactions and not data ingestion or monitoring. Revisit only if a client or team constraint appears, or if the two open additions below become necessary.
 
 ## Components
 

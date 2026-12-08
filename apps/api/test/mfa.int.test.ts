@@ -50,7 +50,7 @@ describe('setting it up', () => {
     const setup = await api('POST', '/auth/mfa/setup', { token: p.token, body: {} });
     assert.equal(setup.status, 200, setup.text);
     assert.match(setup.body.secret, /^[A-Z2-7]{32}$/);
-    assert.match(setup.body.otpauthUrl, /^otpauth:\/\/totp\/Trot:.+\?secret=.+&issuer=Trot&algorithm=SHA1&digits=6&period=30$/);
+    assert.match(setup.body.otpauthUrl, /^otpauth:\/\/totp\/Saddlio:.+\?secret=.+&issuer=Saddlio&algorithm=SHA1&digits=6&period=30$/);
     assert.equal((await api('GET', '/auth/mfa', { token: p.token })).body.setupStarted, true);
     assert.equal((await signIn(p.email)).body.mfaRequired, undefined, 'a started set-up does not change signing in');
     const bad = await api('POST', '/auth/mfa/enable', { token: p.token, body: { code: wrongCode(setup.body.secret) } });

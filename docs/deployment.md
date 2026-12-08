@@ -1,4 +1,4 @@
-# Deploying Trot
+# Deploying Saddlio
 
 Two images: the API (`apps/api/Dockerfile`) and the staff web portal (`apps/web/Dockerfile`). The API section comes first; the web portal is [further down](#deploying-the-web-portal).
 

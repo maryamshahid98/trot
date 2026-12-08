@@ -1,7 +1,7 @@
 import { CLIENT_HEADER, CLIENT_WEB, REFRESH_COOKIE } from '../config/constants.ts';
 import type { ApiRequest, ApiResponse } from '../common/http.ts';
 
-/** True when the request comes from the Trot website, which keeps its refresh token in a cookie. */
+/** True when the request comes from the Saddlio website, which keeps its refresh token in a cookie. */
 export const isWebClient = (req: ApiRequest): boolean => req.headers?.[CLIENT_HEADER] === CLIENT_WEB;
 
 /** Reads one cookie from the request without needing a cookie library. */

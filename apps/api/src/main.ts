@@ -14,7 +14,7 @@ async function bootstrap() {
   configureApp(app);
   const { port } = app.get<AppConfig>(APP_CONFIG);
   await app.listen(port);
-  new Logger('Bootstrap').log(`Trot API listening on port ${port}`);
+  new Logger('Bootstrap').log(`Saddlio API listening on port ${port}`);
 }
 
 bootstrap().catch((e) => {

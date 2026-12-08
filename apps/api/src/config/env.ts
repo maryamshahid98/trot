@@ -81,7 +81,7 @@ const RuntimeEnv = z.object({
   MFA_REQUIRED_ROLES: z.preprocess(blankIsUnset, z.string().default('')),
   // Encrypts the authenticator secrets in the database. Blank = derived from JWT_SECRET (then changing JWT_SECRET makes everyone set it up again).
   MFA_ENCRYPTION_KEY: optionalText(32),
-  MFA_ISSUER: text('Trot'), // the name an authenticator app shows
+  MFA_ISSUER: text('Saddlio'), // the name an authenticator app shows
   // "Sign in with Google" for customers. Blank = the button is not offered. The ID comes from the Google Cloud console.
   GOOGLE_CLIENT_ID: optionalText(10),
   // The web app's address, written into the welcome email. Blank = the first of CORS_ORIGINS, or no link.
@@ -101,7 +101,7 @@ const RuntimeEnv = z.object({
   SMTP_SECURE: flag(false), // true for a connection that starts encrypted (usually port 465)
   SMTP_USER: optionalText(1),
   SMTP_PASS: optionalText(1),
-  EMAIL_FROM: optionalText(3), // for example: Trot Club <no-reply@club.example>
+  EMAIL_FROM: optionalText(3), // for example: Saddlio Club <no-reply@club.example>
   REMINDER_HOURS: int(1, 168, 24), // a class reminder goes out when the class is this many hours away
   LOW_BALANCE_CLASSES: int(1, 20, 2), // warn when a package has this many classes or fewer left
   PACKAGE_EXPIRY_NOTICE_DAYS: int(1, 60, 7),

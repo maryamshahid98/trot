@@ -21,7 +21,7 @@ function fold(line: string): string {
 }
 
 export function calendarFile(entries: readonly CalendarEntry[], now = new Date()): string {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Trot//Bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Saddlio//Bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
   for (const e of entries) {
     lines.push(
       'BEGIN:VEVENT', `UID:booking-${e.id}@trot`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(e.startsAt)}`, `DTEND:${stamp(e.endsAt)}`,

@@ -1,4 +1,4 @@
-# Trot API image. Build from the REPOSITORY ROOT (the API needs packages/domain and db/):
+# Saddlio API image. Build from the REPOSITORY ROOT (the API needs packages/domain and db/):
 #   docker build -f apps/api/Dockerfile -t trot-api .
 #
 # The API is TypeScript run directly by tsx, so there is no compile step and no dist folder.
