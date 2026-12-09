@@ -44,12 +44,14 @@ export function Months({ offset, onOffset, info, onPick, lastDay }: { offset: nu
           const date = dayText(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), n)));
           const d = info(date);
           const on = !!d.on;
-          const free = d.badge !== undefined && !d.disabled;
+          const word = typeof d.badge === 'string';
+          const free = d.badge !== undefined && !d.disabled && !word;
           return (
             <View key={date} style={{ width: '14.2857%', height: 50, alignItems: 'center', justifyContent: 'center' }}>
               <Pressable disabled={d.disabled} onPress={() => onPick?.(date)} accessibilityRole="button" accessibilityLabel={d.label} accessibilityState={{ selected: on, disabled: d.disabled }}
                 style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? color.pillOn : 'transparent', borderWidth: d.marked && !on ? 1.5 : 0, borderColor: color.accent }}>
-                <Text style={{ fontSize: 15.5, fontFamily: free || on ? font.semi : font.body, color: on ? color.pillOnInk : d.disabled ? color.fieldLine : color.ink }}>{n}</Text>
+                <Text style={{ fontSize: word ? 13.5 : 15.5, lineHeight: word ? 16 : undefined, fontFamily: free || on || word ? font.semi : font.body, color: on ? color.pillOnInk : d.disabled ? color.fieldLine : color.ink }}>{n}</Text>
+                {word && <Text style={{ fontSize: 10, lineHeight: 12, fontFamily: font.semi, color: on ? color.pillOnInk : d.tone === 'few' ? color.warnFg : color.goodFg }}>{d.badge}</Text>}
                 {free && <View style={{ position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: on ? color.pillOnInk : d.tone === 'few' ? color.accent : color.primary }} />}
               </Pressable>
             </View>

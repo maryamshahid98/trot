@@ -8,6 +8,7 @@
     "@react-navigation/bottom-tabs": "^7.22.1",
     "@react-navigation/native": "^7.5.3",
     "@react-navigation/native-stack": "^7.21.2",
+    "eslint-config-expo": "~58.0.4",
     "expo": "~58.1.2",
     "expo-blur": "~58.0.6",
     "expo-font": "~58.0.12",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.39.5",
     "typescript": "~6.0.3"
   },
   "scripts": {

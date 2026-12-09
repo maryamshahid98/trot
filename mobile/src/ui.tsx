@@ -7,17 +7,18 @@ import { useAuth } from './auth';
 import { goTo } from './nav/ref';
 import { fmtDayNum, fmtMonth, fmtWeekday } from './format';
 import type { When } from './format';
+import { tr } from './i18n';
 import { Icon, ICON } from './Icon';
 import { color, font, onScheme, radius, space } from './theme';
 import type { Query } from './useQuery';
 
 /** Text in the app's own font and colour. Use this instead of react-native's Text. */
-export const Text = ({ style, ...p }: TextProps) => <RNText maxFontSizeMultiplier={1.2} {...p} style={[{ fontFamily: font.body, color: color.ink }, style]} />;
+export const Text = ({ style, ...p }: TextProps) => <RNText maxFontSizeMultiplier={1.5} {...p} style={[{ fontFamily: font.body, color: color.ink }, style]} />;
 
 /** Pill buttons as on the web: the one main action is coral with Fraunces type, the rest are white with a hairline edge. */
 export function Btn({ title, onPress, kind = 'plain', disabled, small, onDark }: { title: string; onPress: () => void; kind?: 'primary' | 'danger' | 'plain' | 'dark'; disabled?: boolean; small?: boolean; onDark?: boolean }) {
   const bg = kind === 'primary' ? color.accent : kind === 'dark' ? color.pillOn : kind === 'danger' ? color.badBg : onDark ? 'rgba(255,255,255,0.16)' : color.alt;
-  const fg = kind === 'primary' ? '#FFFFFF' : kind === 'dark' ? color.pillOnInk : kind === 'danger' ? color.badFg : onDark ? '#FFFFFF' : color.ink;
+  const fg = kind === 'primary' ? color.accentInk : kind === 'dark' ? color.pillOnInk : kind === 'danger' ? color.badFg : onDark ? '#FFFFFF' : color.ink;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [s.btn, small ? s.btnSmall : s.btnBig, { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 }]}>
@@ -90,8 +91,8 @@ export function Header({ kicker, title, sub, back }: { kicker?: string; title: s
   return (
     <View style={{ gap: 14, paddingTop: space.s }}>
       {back ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => goTo('Home')} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
-          <Icon d={ICON.left} size={20} tint={color.accent} /><Text style={{ color: color.accent, fontFamily: font.semi, fontSize: 16 }}>Home</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('Back')} onPress={() => goTo('Home')} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+          <Icon d={ICON.left} size={20} tint={color.accent} /><Text style={{ color: color.accentText, fontFamily: font.semi, fontSize: 16 }}>{tr('Home')}</Text>
         </Pressable>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
@@ -101,8 +102,8 @@ export function Header({ kicker, title, sub, back }: { kicker?: string; title: s
           {sub ? <Text style={{ color: color.onBgSub, fontSize: 15.5 }}>{sub}</Text> : null}
         </View>
         {!back && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Account" onPress={() => goTo('Account')} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', marginTop: 4 }}>
-            <Text style={{ fontFamily: font.semi, fontSize: 14.5, letterSpacing: 0.5, color: color.accent }}>{initials(user?.fullName ?? '?')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('Account')} onPress={() => goTo('Account')} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', marginTop: 4 }}>
+            <Text style={{ fontFamily: font.semi, fontSize: 14.5, letterSpacing: 0.5, color: color.accentText }}>{initials(user?.fullName ?? '?')}</Text>
           </Pressable>
         )}
       </View>
@@ -198,7 +199,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       <Animated.View style={{ flex: 1, backgroundColor: color.bg, opacity: t, transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: space.l, paddingTop: Math.max(top, 24) + 10, paddingBottom: 8 }}>
           <Text style={{ flex: 1, fontFamily: font.displayBold, fontSize: 26, letterSpacing: -0.7 }} numberOfLines={2}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.close} size={20} tint={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('Close')} onPress={onClose} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.close} size={20} tint={color.ink} /></Pressable>
         </View>
         {/* The keyboard lifts the form on both phones, so the field you type in is never hidden. */}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -224,7 +225,7 @@ export function Success({ ok = true, title, sub, onDone, children }: { ok?: bool
             {sub ? <Text style={{ color: color.muted, fontSize: 16, textAlign: 'center', lineHeight: 23 }}>{sub}</Text> : null}
           </Animated.View>
           {children ? <Animated.View style={[{ gap: 8 }, rise]}>{children}</Animated.View> : null}
-          <Animated.View style={rise}><Btn kind="primary" title="Done" onPress={onDone} /></Animated.View>
+          <Animated.View style={rise}><Btn kind="primary" title={tr('Done')} onPress={onDone} /></Animated.View>
         </ScrollView>
       </View>
     </Modal>
@@ -252,7 +253,7 @@ export function Popup({ onClose, children }: { onClose: () => void; children: Re
   return (
     <Modal transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <Animated.View style={{ flex: 1, opacity: t, backgroundColor: 'rgba(10,14,12,0.55)' }}>
-        <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable accessibilityLabel={tr('Close')} style={StyleSheet.absoluteFill} onPress={close} />
       </Animated.View>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
         <Animated.View style={{ width: '100%', maxWidth: 420, maxHeight: '86%', borderRadius: 32, backgroundColor: color.card, overflow: 'hidden', opacity: t, transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }) }, { translateY: t.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }}>
@@ -327,7 +328,7 @@ export function RiderFilter({ riders, value, onChange }: { riders: { id: string;
         const on = value === r.id;
         return (
           <Pressable key={r.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(r.id)} style={{ height: 40, paddingHorizontal: 18, borderRadius: 999, justifyContent: 'center', backgroundColor: on ? color.pillOn : color.card }}>
-            <Text style={{ color: on ? color.pillOnInk : color.ink, fontFamily: font.semi, fontSize: 14 }}>{r.fullName === 'All' && r.id === 'all' ? 'All' : r.fullName.split(' ')[0]}</Text>
+            <Text style={{ color: on ? color.pillOnInk : color.ink, fontFamily: font.semi, fontSize: 14 }}>{r.id === 'all' ? tr('All') : r.fullName.split(' ')[0]}</Text>
           </Pressable>
         );
       })}

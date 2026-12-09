@@ -35,7 +35,7 @@ export function FloatingBar({ state, navigation }: BottomTabBarProps) {
                   <View key={r.key} style={{ flex: 1, height: 72, alignItems: 'center', justifyContent: 'center' }}>
                     <Pressable accessibilityRole="button" accessibilityLabel={tr(look.label)} onPress={go}
                       style={[{ width: 50, height: 50, borderRadius: 25, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }, lift(0.9)]}>
-                      <Icon d={look.icon} size={24} tint="#FFFFFF" />
+                      <Icon d={look.icon} size={24} tint={color.accentInk} />
                     </Pressable>
                   </View>
                 );
@@ -44,7 +44,7 @@ export function FloatingBar({ state, navigation }: BottomTabBarProps) {
               return (
                 <Pressable key={r.key} accessibilityRole="button" accessibilityLabel={tr(look.label)} accessibilityState={{ selected: focused }} onPress={go} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, height: 72 }}>
                   <Icon d={look.icon} size={23} tint={tint} />
-                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 10.5, fontFamily: focused ? font.semi : font.medium, color: tint, maxWidth: '96%' }}>{tr(look.label)}</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 10.5, fontFamily: focused ? font.semi : font.medium, color: focused ? color.accentText : color.muted, maxWidth: '96%' }}>{tr(look.label)}</Text>
                 </Pressable>
               );
             })}

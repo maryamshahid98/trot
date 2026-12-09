@@ -2,7 +2,7 @@ import { Appearance } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 type Palette = {
-  bg: string; ink: string; card: string; muted: string; line: string; field: string; fieldLine: string; accent: string; accentInk: string; primary: string; onPrimary: string; rail: string; alt: string; link: string;
+  bg: string; ink: string; card: string; muted: string; line: string; field: string; fieldLine: string; accent: string; accentInk: string; primary: string; onPrimary: string; rail: string; alt: string; link: string; accentText: string;
   pillOn: string; pillOnInk: string; pillOnSub: string; danger: string; goodBg: string; goodFg: string; warnBg: string; warnFg: string; badBg: string; badFg: string;
   onBg: string; onBgSub: string; sheet: string; glass: string; glassEdge: string; glassTint: 'light' | 'dark'; heroA: string; heroB: string; bgA: string; bgB: string; orb: string; orb2: string; shadow: string;
 };
@@ -10,7 +10,7 @@ type Palette = {
 const LIGHT: Palette = {
   bg: '#F6F1E7', sheet: '#F6F1E7', onBg: '#1B1A17', onBgSub: '#5E5A50',
   ink: '#1B1A17', card: '#FFFFFF', muted: '#5E5A50', line: '#E6DECC', field: '#F6F1E7', fieldLine: '#CFC6B2',
-  accent: '#D2693A', accentInk: '#FFFFFF', primary: '#1F5C45', onPrimary: '#FFFFFF', rail: '#14241D', alt: '#F1EADB', link: '#1F5C45',
+  accent: '#D2693A', accentInk: '#201005', accentText: '#B4501F', primary: '#1F5C45', onPrimary: '#FFFFFF', rail: '#14241D', alt: '#F1EADB', link: '#1F5C45',
   pillOn: '#14241D', pillOnInk: '#FFFFFF', pillOnSub: '#C9D3CD',
   danger: '#C62828', goodBg: '#E1F0E6', goodFg: '#1F5C45', warnBg: '#FBE4D8', warnFg: '#8A2E14', badBg: '#FFD9D1', badFg: '#8A1C10',
   glass: 'rgba(255,255,255,0.80)', glassEdge: 'rgba(255,255,255,0.95)', glassTint: 'light', heroA: '#14241D', heroB: '#1F5C45', bgA: '#F6F1E7', bgB: '#F6F1E7', orb: 'rgba(0,0,0,0)', orb2: 'rgba(0,0,0,0)', shadow: '#3B2A14',
@@ -18,7 +18,7 @@ const LIGHT: Palette = {
 const DARK: Palette = {
   bg: '#111714', sheet: '#111714', onBg: '#F3EFE6', onBgSub: '#A9B3AC',
   ink: '#F3EFE6', card: '#18211C', muted: '#A9B3AC', line: '#2A352F', field: '#0F1411', fieldLine: '#3B4640',
-  accent: '#E58455', accentInk: '#FFFFFF', primary: '#2A8260', onPrimary: '#FFFFFF', rail: '#1E2B24', alt: '#222E27', link: '#7FD1AA',
+  accent: '#E58455', accentInk: '#201005', accentText: '#E58455', primary: '#2A8260', onPrimary: '#FFFFFF', rail: '#1E2B24', alt: '#222E27', link: '#7FD1AA',
   pillOn: '#F3EFE6', pillOnInk: '#111714', pillOnSub: '#3B433E',
   danger: '#FF8A80', goodBg: '#16301F', goodFg: '#8FD9A8', warnBg: '#3A1E12', warnFg: '#F0A27C', badBg: '#4A1B12', badFg: '#FFB4AA',
   glass: 'rgba(24,33,28,0.80)', glassEdge: 'rgba(255,255,255,0.09)', glassTint: 'dark', heroA: '#1B3A2F', heroB: '#2A8260', bgA: '#111714', bgB: '#111714', orb: 'rgba(0,0,0,0)', orb2: 'rgba(0,0,0,0)', shadow: '#000000',

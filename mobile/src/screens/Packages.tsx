@@ -42,6 +42,7 @@ function Details({ rider, pkg, rideTypes, onPlan, onClose }: { rider: Mine; pkg:
       </View>
       <Counts pkg={pkg} big />
       <View style={{ backgroundColor: color.card, borderRadius: 20, paddingHorizontal: 18 }}>
+        <Fact name={tr('Package')} value={pkg.number} />
         <Fact name={tr('Valid until')} value={pkg.validUntil ? fmtDate(pkg.validUntil) : tr('No expiry')} />
         <Fact name={pkg.dueMinor > 0 ? tr('Balance due') : tr('Paid')} value={money(pkg.dueMinor > 0 ? pkg.dueMinor : pkg.totalMinor, branch?.currency)} last />
       </View>
@@ -52,7 +53,7 @@ function Details({ rider, pkg, rideTypes, onPlan, onClose }: { rider: Mine; pkg:
             {covered.map((t) => (
               <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, backgroundColor: color.alt }}>
                 <Text style={{ fontSize: 14 }}>{t.name}</Text>
-                {t.packageAdjust > 1 ? <Text style={{ fontSize: 12.5, color: color.accent, fontFamily: font.semi }}>×{t.packageAdjust}</Text> : null}
+                {t.packageAdjust > 1 ? <Text style={{ fontSize: 12.5, color: color.accentText, fontFamily: font.semi }}>×{t.packageAdjust}</Text> : null}
               </View>
             ))}
           </View>
@@ -87,7 +88,7 @@ function RiderPacks({ rider, onOpen }: { rider: Mine; onOpen: (p: Pack) => void 
                   <Text style={{ fontFamily: font.displayBold, fontSize: 30, lineHeight: 34, color: low ? color.danger : color.ink }}>{k.balance}</Text>
                   <Text style={{ color: color.muted, fontSize: 14 }}>{tr('rides left')}</Text>
                 </View>
-                <Text style={{ color: color.accent, fontSize: 13, fontFamily: font.semi }} numberOfLines={1}>{k.validUntil ? `${tr('Valid until')} ${fmtDate(k.validUntil)}` : tr('No expiry')}</Text>
+                <Text style={{ color: color.accentText, fontSize: 13, fontFamily: font.semi }} numberOfLines={1}>{k.validUntil ? `${tr('Valid until')} ${fmtDate(k.validUntil)}` : tr('No expiry')}</Text>
               </View>
             </Pressable>
           );

@@ -26,7 +26,7 @@ export function Home() {
   const q = useQuery<{ bookings: Booking[] }>('/bookings/mine');
   const types = useQuery<{ rideTypes: RideType[] }>(branch ? `/ride-types${qs({ branchId: branch.id })}` : null);
   const riders = useQuery<{ riders: Mine[] }>('/riders/mine');
-  const [now] = useState(() => Date.now());
+  const now = q.at;
   const first = user?.fullName?.split(' ')[0] ?? '';
   const upcoming = (q.data?.bookings ?? []).filter((b) => isUpcoming(b, now)).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   // Everyone in the family who rides at the very next time, so two riders at the same hour share one card.
@@ -43,7 +43,7 @@ export function Home() {
           <Text style={{ fontFamily: font.displayBold, fontSize: 24, lineHeight: 30, color: '#FFFFFF' }}>{tr('No ride booked yet')}</Text>
           <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 15 }}>{tr('Pick a day and a time, and we will keep a horse for you.')}</Text>
           <Pressable accessibilityRole="button" onPress={() => goTo('Book')} style={{ alignSelf: 'flex-start', height: 46, paddingHorizontal: 22, borderRadius: 23, backgroundColor: color.accent, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Icon d={ICON.plus} size={18} tint="#FFFFFF" /><Text style={{ color: '#FFFFFF', fontFamily: font.semi, fontSize: 15 }}>{tr('Book a ride')}</Text>
+            <Icon d={ICON.plus} size={18} tint={color.accentInk} /><Text style={{ color: color.accentInk, fontFamily: font.semi, fontSize: 15 }}>{tr('Book a ride')}</Text>
           </Pressable>
         </View>
       )}</Load>
@@ -54,24 +54,12 @@ export function Home() {
           {wide
             ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
             {rides.map((t) => (
-              <Pressable key={t.id} accessibilityRole="button" accessibilityLabel={t.name} onPress={() => goTo('Book', { typeId: t.id })} style={{ width: cardW, borderRadius: 26, padding: 16, gap: 18, backgroundColor: color.card }}>
-                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: color.alt, alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.horse} size={20} tint={color.accent} /></View>
-                <View style={{ gap: 3 }}>
-                  <Text style={{ fontFamily: font.display, fontSize: 16.5, lineHeight: 21, letterSpacing: -0.3 }} numberOfLines={2}>{t.name}</Text>
-                  <Text style={{ color: color.muted, fontSize: 13 }}>{t.durationMinutes} min · {money(t.finalPriceMinor, branch?.currency)}</Text>
-                </View>
-              </Pressable>
+              <RideCard key={t.id} t={t} w={cardW} currency={branch?.currency} />
             ))}
             </View>
             : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}>
             {rides.map((t) => (
-              <Pressable key={t.id} accessibilityRole="button" accessibilityLabel={t.name} onPress={() => goTo('Book', { typeId: t.id })} style={{ width: cardW, borderRadius: 26, padding: 16, gap: 18, backgroundColor: color.card }}>
-                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: color.alt, alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.horse} size={20} tint={color.accent} /></View>
-                <View style={{ gap: 3 }}>
-                  <Text style={{ fontFamily: font.display, fontSize: 16.5, lineHeight: 21, letterSpacing: -0.3 }} numberOfLines={2}>{t.name}</Text>
-                  <Text style={{ color: color.muted, fontSize: 13 }}>{t.durationMinutes} min · {money(t.finalPriceMinor, branch?.currency)}</Text>
-                </View>
-              </Pressable>
+              <RideCard key={t.id} t={t} w={cardW} currency={branch?.currency} />
             ))}
             </ScrollView>}
         </View>
@@ -136,7 +124,7 @@ function Hero({ b, now, count }: { b: Booking; now: number; count: number }) {
           <View style={{ height: 30, paddingHorizontal: 14, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.16)', justifyContent: 'center' }}>
             <Text style={{ color: '#FFFFFF', fontFamily: font.semi, fontSize: 12.5, letterSpacing: 0.4 }}>{count > 1 ? tr('NEXT RIDES') : tr('NEXT RIDE')}</Text>
           </View>
-          <Text style={{ color: '#F0B493', fontFamily: font.semi, fontSize: 14 }}>{tr(untilText(b.startsAt, now))}</Text>
+          <Text style={{ color: '#F0B493', fontFamily: font.semi, fontSize: 14 }}>{untilText(b.startsAt, now)}</Text>
         </View>
         <View style={{ gap: 4 }}>
           <Text style={{ fontFamily: font.displayBold, fontSize: 56, lineHeight: 60, letterSpacing: -2, color: '#FFFFFF' }}>{fmtTime(b.startsAt)}</Text>
@@ -158,3 +146,16 @@ function Hero({ b, now, count }: { b: Booking; now: number; count: number }) {
 const Meta = ({ icon, text }: { icon: string; text: string }) => (
   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon d={icon} size={15} tint="rgba(255,255,255,0.72)" /><Text style={{ color: 'rgba(255,255,255,0.88)', fontSize: 13.5 }}>{text}</Text></View>
 );
+
+/** One ride you can book: tap it to open Book with that ride chosen. */
+function RideCard({ t, w, currency }: { t: RideType; w: number; currency?: string }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t.name} onPress={() => goTo('Book', { typeId: t.id })} style={{ width: w, borderRadius: 26, padding: 16, gap: 18, backgroundColor: color.card }}>
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: color.alt, alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.horse} size={20} tint={color.accent} /></View>
+      <View style={{ gap: 3 }}>
+        <Text style={{ fontFamily: font.display, fontSize: 16.5, lineHeight: 21, letterSpacing: -0.3 }} numberOfLines={2}>{t.name}</Text>
+        <Text style={{ color: color.muted, fontSize: 13 }}>{t.durationMinutes} min · {money(t.finalPriceMinor, currency)}</Text>
+      </View>
+    </Pressable>
+  );
+}

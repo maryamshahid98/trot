@@ -29,7 +29,7 @@ export function MyBookings() {
   const [shown, setShown] = useState(12);
   const [drop, setDrop] = useState<Booking | null>(null);
   const [move, setMove] = useState<Booking | null>(null);
-  const [now] = useState(() => Date.now());
+  const now = q.at;
   const upcoming = (b: Booking) => isUpcoming(b, now);
   const changeable = (b: Booking) => b.status !== BOOKING_STATUS.CHECKED_IN && Date.parse(b.startsAt) > now;
   const paid = (b: Booking) => b.inReview ? tr('Nothing to pay until approved') : b.payWith === PAY_WITH.PACKAGE ? tr('Package') : b.receiptNumber ? `${tr('Paid')} · ${tr('receipt')} ${b.receiptNumber}` : !b.priceMinor ? tr('Free') : `${tr('Due')} ${money(b.priceMinor, branch?.currency)}`;
@@ -57,7 +57,7 @@ export function MyBookings() {
             <FadeIn key={b.id}><View style={{ backgroundColor: color.card, borderRadius: 26, padding: 18, gap: 14 }}>
               <View style={{ flexDirection: 'row', gap: 14 }}>
                 <View style={{ width: 56, paddingVertical: 8, borderRadius: 18, backgroundColor: color.alt, alignItems: 'center' }}>
-                  <Text style={{ fontSize: 10.5, fontFamily: font.semi, color: color.accent, textTransform: 'uppercase', letterSpacing: 0.6 }}>{fmtWeekday(b.startsAt)}</Text>
+                  <Text style={{ fontSize: 10.5, fontFamily: font.semi, color: color.accentText, textTransform: 'uppercase', letterSpacing: 0.6 }}>{fmtWeekday(b.startsAt)}</Text>
                   <Text style={{ fontFamily: font.displayBold, fontSize: 26, lineHeight: 30, letterSpacing: -0.5 }}>{fmtDayNum(b.startsAt)}</Text>
                   <Text style={{ fontSize: 10.5, color: color.muted, textTransform: 'uppercase', fontFamily: font.semi }}>{fmtMonth(b.startsAt)}</Text>
                 </View>

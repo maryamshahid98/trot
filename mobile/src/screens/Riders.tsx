@@ -63,7 +63,7 @@ export function RiderInfo({ rider, onClose }: { rider: Mine; onClose: () => void
   return (
     <Popup onClose={onClose}>
       <View style={{ alignItems: 'center', gap: 8 }}>
-        <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#FFFFFF', fontFamily: font.displayBold, fontSize: 26 }}>{initials(rider.fullName)}</Text></View>
+        <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: color.accentInk, fontFamily: font.displayBold, fontSize: 26 }}>{initials(rider.fullName)}</Text></View>
         <Text style={{ fontFamily: font.displayBold, fontSize: 24, letterSpacing: -0.6, textAlign: 'center' }}>{rider.fullName}</Text>
       </View>
       {waiting(rider) && <Text style={{ color: color.warnFg, backgroundColor: color.warnBg, padding: 14, borderRadius: 18, fontSize: 14, lineHeight: 20 }}>{tr('The club is checking this rider. Booking opens once it is approved.')}</Text>}

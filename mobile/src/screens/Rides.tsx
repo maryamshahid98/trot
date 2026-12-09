@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { tr } from '../i18n';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { errorText, post } from '../api';
 import { useAuth } from '../auth';
 import { BOOKING_STATUS, OCCURRENCE_STATUS, attendanceOf } from '../constants';
@@ -8,7 +8,6 @@ import { addDays, dayEndIso, dayStartIso, fmtDay, fmtTime, todayLocal } from '..
 import { PAGE, color, font, radius, space } from '../theme';
 import type { Occurrence, RosterBooking } from '../types';
 import { qs, useQuery } from '../useQuery';
-import { Pressable } from 'react-native';
 import { ICON } from '../Icon';
 import { Avatar, Badge, Btn, Empty, ErrorText, Header, Load, Row, Sub, Text } from '../ui';
 

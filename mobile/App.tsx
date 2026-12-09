@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, Text as RNText, View } from 'react-native';
 import { useFonts } from 'expo-font';
@@ -21,6 +21,7 @@ import { FloatingBar } from './src/nav/FloatingBar';
 import { navRef } from './src/nav/ref';
 import { Home } from './src/screens/Home';
 import { ThemeProvider } from './src/themeContext';
+import { tr } from './src/i18n';
 
 import { LogoMark } from './src/Logo';
 import { APP_NAME } from './src/config';
@@ -98,17 +99,20 @@ function Splash() {
 }
 
 /** If a screen ever fails to draw, the person sees a calm page with a button, not a closed app. */
-class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+class Guard extends Component<{ children: ReactNode }, { failed: boolean; attempt: number }> {
+  state = { failed: false, attempt: 0 };
   static getDerivedStateFromError() { return { failed: true }; }
+  // The cause is written to the log, so a crash can be found and fixed.
+  componentDidCatch(error: Error, info: { componentStack?: string | null }) { console.error('Screen failed to draw:', error, info.componentStack); }
   render() {
-    if (!this.state.failed) return this.props.children;
+    // "Try again" draws the app from the start (a new key), so the same broken state is not kept.
+    if (!this.state.failed) return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>;
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 14, backgroundColor: '#F6F1E7' }}>
-        <RNText style={{ fontSize: 22, fontWeight: '700', color: '#1B1A17', textAlign: 'center' }}>Something went wrong</RNText>
-        <RNText style={{ fontSize: 15, color: '#5E5A50', textAlign: 'center' }}>Please try again. If it keeps happening, tell the club.</RNText>
-        <Pressable accessibilityRole="button" onPress={() => this.setState({ failed: false })} style={{ height: 50, paddingHorizontal: 28, borderRadius: 25, backgroundColor: '#D2693A', alignItems: 'center', justifyContent: 'center' }}>
-          <RNText style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}>Try again</RNText>
+        <RNText style={{ fontSize: 22, fontWeight: '700', color: '#1B1A17', textAlign: 'center' }}>{tr('Something went wrong')}</RNText>
+        <RNText style={{ fontSize: 15, color: '#5E5A50', textAlign: 'center' }}>{tr('Please try again. If it keeps happening, tell the club.')}</RNText>
+        <Pressable accessibilityRole="button" onPress={() => this.setState((st) => ({ failed: false, attempt: st.attempt + 1 }))} style={{ height: 50, paddingHorizontal: 28, borderRadius: 25, backgroundColor: '#D2693A', alignItems: 'center', justifyContent: 'center' }}>
+          <RNText style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}>{tr('Try again')}</RNText>
         </Pressable>
       </View>
     );

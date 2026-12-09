@@ -230,9 +230,9 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
           <StartField value={start} onChange={(d) => { setStart(d); reset(); }} />
           <Block title={tr('Number of sessions')} hint={`${tr('This package covers')} ${most}`} delay={180}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.alt, borderRadius: 999, padding: 6 }}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Fewer" disabled={wanted <= 1} onPress={() => { setCount(wanted - 1); reset(); }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', opacity: wanted <= 1 ? 0.35 : 1 }}><Text style={{ fontSize: 24, lineHeight: 28 }}>−</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('Fewer')} disabled={wanted <= 1} onPress={() => { setCount(wanted - 1); reset(); }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', opacity: wanted <= 1 ? 0.35 : 1 }}><Text style={{ fontSize: 24, lineHeight: 28 }}>−</Text></Pressable>
               <Text style={{ fontFamily: font.displayBold, fontSize: 28 }}>{wanted}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="More" disabled={wanted >= most} onPress={() => { setCount(wanted + 1); reset(); }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', opacity: wanted >= most ? 0.35 : 1 }}><Text style={{ fontSize: 24, lineHeight: 28 }}>+</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('More')} disabled={wanted >= most} onPress={() => { setCount(wanted + 1); reset(); }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', opacity: wanted >= most ? 0.35 : 1 }}><Text style={{ fontSize: 24, lineHeight: 28 }}>+</Text></Pressable>
             </View>
           </Block>
           {problem && !shown && (

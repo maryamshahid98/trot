@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { tr } from '../i18n';
 import { ScrollView, View } from 'react-native';
 import { errorText, post } from '../api';
@@ -24,10 +24,16 @@ export function Book() {
   const types = useQuery<{ rideTypes: RideType[] }>(branch ? `/ride-types${qs({ branchId: branch.id })}` : null);
   const [rider, setRider] = useState<Mine | null>(null);
   const [typeId, setTypeId] = useState<string | null>(null);
-  // The home screen can open this with a ride already chosen.
-  const wanted = (useRoute().params as { typeId?: string } | undefined)?.typeId;
-  useEffect(() => { if (wanted) { setTypeId(wanted); setChosen([]); } }, [wanted]);
   const [chosen, setChosen] = useState<Free[]>([]);
+  // The home screen can open this with a ride already chosen; it is used once, so choosing the same ride again later works too.
+  const wanted = (useRoute().params as { typeId?: string } | undefined)?.typeId;
+  const nav = useNavigation();
+  useEffect(() => {
+    if (!wanted) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTypeId(wanted); setChosen([]);
+    nav.setParams({ typeId: undefined } as never);
+  }, [wanted, nav]);
   // 'office' for paying at the club, a package's id to use that package, or nothing yet (the package that runs out first is used).
   const [payChoice, setPayChoice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

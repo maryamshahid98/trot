@@ -47,7 +47,7 @@ export function Account() {
       <Header title={tr('Account')} back={role !== 'coach'} />
       <View style={{ backgroundColor: color.card, borderRadius: 22, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
         <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: '#FFFFFF', fontFamily: font.displayBold, fontSize: 24, letterSpacing: 1 }}>{initials(user?.fullName ?? '?')}</Text>
+          <Text style={{ color: color.accentInk, fontFamily: font.displayBold, fontSize: 24, letterSpacing: 1 }}>{initials(user?.fullName ?? '?')}</Text>
         </View>
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={{ fontFamily: font.display, fontSize: 20, letterSpacing: -0.3 }} numberOfLines={1}>{user?.fullName ?? tr('Signed in')}</Text>

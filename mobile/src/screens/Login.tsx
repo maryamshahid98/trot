@@ -74,7 +74,7 @@ export function Login() {
             <ErrorText>{error}</ErrorText>
             <Pressable accessibilityRole="button" accessibilityLabel={mfa ? tr('Verify') : tr('Sign in')} disabled={busy || !ready} onPress={() => void go()}
               style={{ height: 56, borderRadius: 28, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center', opacity: busy || !ready ? 0.45 : 1, marginTop: 4 }}>
-              <Text style={{ color: '#FFFFFF', fontFamily: font.semi, fontSize: 17 }}>{busy ? tr('One moment…') : mfa ? tr('Verify') : tr('Sign in')}</Text>
+              <Text style={{ color: color.accentInk, fontFamily: font.semi, fontSize: 17 }}>{busy ? tr('One moment…') : mfa ? tr('Verify') : tr('Sign in')}</Text>
             </Pressable>
             {mfa ? <Pressable accessibilityRole="button" onPress={() => { setMfa(null); setCode(''); setError(null); }} style={{ alignSelf: 'center', padding: 6 }}><Text style={{ color: color.muted, fontFamily: font.semi }}>{tr('Back')}</Text></Pressable> : null}
           </View>
