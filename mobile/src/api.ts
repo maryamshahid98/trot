@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { API_URL, CLIENT_HEADER } from './config';
+import { API_URL, CLIENT_HEADER, isLocalServer } from './config';
 
 export interface Problem { field: string; message: string }
 export class ApiError extends Error {
@@ -49,6 +49,8 @@ export function refreshSession(): Promise<boolean> {
 }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // A released app never sends a password or a token over plain http (only a development build may talk to a local server).
+  if (!__DEV__ && !isLocalServer && !API_URL.startsWith('https://')) throw new ApiError(0, 'This app is not set up with a secure address. Please contact the club.', []);
   let res = await raw(method, path, body);
   if (res.status === 401 && accessToken && (await refreshSession())) res = await raw(method, path, body);
   if (res.status === 401 && accessToken) { accessToken = null; onSignedOut(); }

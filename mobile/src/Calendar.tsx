@@ -1,7 +1,8 @@
 import { Pressable, View } from 'react-native';
 import { tr } from './i18n';
+import { Icon, ICON } from './Icon';
 import { dayStartIso, fmtDate, todayLocal } from './format';
-import { color, font, radius, space } from './theme';
+import { color, font, space } from './theme';
 import { Text } from './ui';
 
 const HEADS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -22,7 +23,7 @@ export const monthsFromNow = (date: string) => {
 /** What a date shows: a small figure under it, and whether it can be chosen. */
 export interface DayInfo { badge?: string | number; tone?: 'many' | 'few'; disabled?: boolean; on?: boolean; marked?: boolean; still?: boolean; label: string }
 
-/** One month at a time, with arrows either side of its name: two months stacked are too tall for a phone. */
+/** One month at a time, with arrows either side of its name. A day with free times has a small dot; the chosen day is filled. */
 export function Months({ offset, onOffset, info, onPick, lastDay }: { offset: number; onOffset: (n: number) => void; info: (date: string) => DayInfo; onPick?: (date: string) => void; lastDay?: string | null }) {
   const lastMonth = lastDay ? monthsFromNow(lastDay) : Infinity;
   const m = monthStart(offset);
@@ -30,25 +31,26 @@ export function Months({ offset, onOffset, info, onPick, lastDay }: { offset: nu
   const lead = (m.getUTCDay() + 6) % 7;
   const cells: (number | null)[] = [...Array.from({ length: lead }, () => null), ...Array.from({ length: days }, (_, x) => x + 1)];
   return (
-    <View style={{ gap: space.s }}>
+    <View style={{ gap: space.m }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Arrow label="Previous month" text="‹" disabled={offset <= 0} onPress={() => onOffset(offset - 1)} />
-        <Text style={{ fontFamily: font.display, fontSize: 18 }}>{m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</Text>
-        <Arrow label="Next month" text="›" disabled={offset >= lastMonth} onPress={() => onOffset(offset + 1)} />
+        <Arrow label="Previous month" icon={ICON.left} disabled={offset <= 0} onPress={() => onOffset(offset - 1)} />
+        <Text style={{ fontFamily: font.display, fontSize: 17, letterSpacing: -0.3 }}>{m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</Text>
+        <Arrow label="Next month" icon={ICON.right} disabled={offset >= lastMonth} onPress={() => onOffset(offset + 1)} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {HEADS.map((h) => <View key={h} style={{ width: '14.2857%', alignItems: 'center', paddingVertical: 6 }}><Text style={{ color: color.muted, fontSize: 12, fontFamily: font.semi }}>{tr(h).slice(0, 2)}</Text></View>)}
+        {HEADS.map((h) => <View key={h} style={{ width: '14.2857%', alignItems: 'center', paddingBottom: 8 }}><Text style={{ color: color.muted, fontSize: 11.5, fontFamily: font.semi, textTransform: 'uppercase', letterSpacing: 0.5 }}>{tr(h).slice(0, 2)}</Text></View>)}
         {cells.map((n, x) => {
-          if (n === null) return <View key={`g${x}`} style={{ width: '14.2857%', height: 58 }} />;
+          if (n === null) return <View key={`g${x}`} style={{ width: '14.2857%', height: 50 }} />;
           const date = dayText(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), n)));
           const d = info(date);
-          const dark = !!d.on;
+          const on = !!d.on;
+          const free = d.badge !== undefined && !d.disabled;
           return (
-            <View key={date} style={{ width: '14.2857%', height: 58, padding: 2 }}>
-              <Pressable disabled={d.disabled} onPress={() => onPick?.(date)} accessibilityRole="button" accessibilityLabel={d.label} accessibilityState={{ selected: dark, disabled: d.disabled }}
-                style={{ flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: dark ? color.pillOn : d.badge !== undefined ? color.field : 'transparent', borderWidth: d.marked ? 2 : 0, borderColor: color.accent }}>
-                <Text style={{ fontSize: 16, fontFamily: font.semi, color: d.disabled ? color.fieldLine : dark ? color.pillOnInk : color.ink }}>{n}</Text>
-                {d.badge !== undefined && <Text style={{ fontSize: 11, fontFamily: font.semi, color: dark ? color.pillOnInk : d.tone === 'few' ? color.warnFg : color.goodFg }}>{d.badge}</Text>}
+            <View key={date} style={{ width: '14.2857%', height: 50, alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable disabled={d.disabled} onPress={() => onPick?.(date)} accessibilityRole="button" accessibilityLabel={d.label} accessibilityState={{ selected: on, disabled: d.disabled }}
+                style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? color.pillOn : 'transparent', borderWidth: d.marked && !on ? 1.5 : 0, borderColor: color.accent }}>
+                <Text style={{ fontSize: 15.5, fontFamily: free || on ? font.semi : font.body, color: on ? color.pillOnInk : d.disabled ? color.fieldLine : color.ink }}>{n}</Text>
+                {free && <View style={{ position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: on ? color.pillOnInk : d.tone === 'few' ? color.accent : color.primary }} />}
               </Pressable>
             </View>
           );
@@ -57,11 +59,11 @@ export function Months({ offset, onOffset, info, onPick, lastDay }: { offset: nu
     </View>
   );
 }
-function Arrow({ text, label, disabled, onPress }: { text: string; label: string; disabled: boolean; onPress: () => void }) {
+function Arrow({ icon, label, disabled, onPress }: { icon: string; label: string; disabled: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
-      style={{ width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: color.card, borderWidth: 1, borderColor: color.line, opacity: disabled ? 0.35 : 1 }}>
-      <Text style={{ fontSize: 20, lineHeight: 24 }}>{text}</Text>
+      style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: color.alt, opacity: disabled ? 0.35 : 1 }}>
+      <Icon d={icon} size={18} />
     </Pressable>
   );
 }
