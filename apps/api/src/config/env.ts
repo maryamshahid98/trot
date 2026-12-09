@@ -33,6 +33,12 @@ const RuntimeEnv = z.object({
   DB_IDLE_TIMEOUT_MS: int(1_000, 3_600_000, 30_000),
   DB_STATEMENT_TIMEOUT_MS: int(100, 600_000, 15_000), // a query that runs longer than this is cancelled
   DB_SSL: flag(false),
+
+  // What the API writes to its log. error < warn < log < debug < verbose: "log" (the default) shows one line per request plus warnings and errors.
+  // The format is "json" (one JSON object per line, for a log service such as Vercel's) in production and "text" (readable) elsewhere.
+  LOG_LEVEL: z.preprocess(blankIsUnset, z.enum(['error', 'warn', 'log', 'debug', 'verbose']).default('log')),
+  LOG_FORMAT: z.preprocess(blankIsUnset, z.enum(['text', 'json']).optional()),
+
   COOKIE_SECURE: flag(false), // set to true wherever the site runs on https (always in production): the cookie then never travels over plain http
 
   JWT_SECRET: z
@@ -149,6 +155,7 @@ export interface AppConfig {
     maxFailedLogins: number;
     lockoutMinutes: number;
   };
+  logging: { level: 'error' | 'warn' | 'log' | 'debug' | 'verbose'; json: boolean };
   rateLimit: { authMax: number; generalMax: number; windowMs: number; keyPrefix: string };
   http: { webUrl: string | null; corsOrigins: string[]; trustProxy: number; hstsMaxAgeSeconds: number };
   jobs: { intervalSeconds: number; cronSecret: string | null };
@@ -196,6 +203,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       maxFailedLogins: e.MAX_FAILED_LOGINS,
       lockoutMinutes: e.LOCKOUT_MINUTES,
     },
+    logging: { level: e.LOG_LEVEL, json: (e.LOG_FORMAT ?? (e.NODE_ENV === 'production' ? 'json' : 'text')) === 'json' },
     rateLimit: { authMax: e.AUTH_RATE_LIMIT, generalMax: e.GENERAL_RATE_LIMIT, windowMs: e.RATE_LIMIT_WINDOW_SECONDS * 1_000, keyPrefix: e.RATE_LIMIT_KEY_PREFIX },
     http: {
       corsOrigins: e.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),

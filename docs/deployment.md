@@ -28,6 +28,7 @@ Never bake these into the image and never commit them. Give them to the containe
 | `MFA_REQUIRED_ROLES` | `owner,manager` at least. Those people set up two-step sign-in at their next sign-in. |
 | `CORS_ORIGINS` | The exact website address(es), for example `https://portal.example.com`. |
 | `DB_SSL` | `true` when the database requires TLS. |
+| `LOG_LEVEL` / `LOG_FORMAT` | Optional. Production logs are one JSON object per line. Every request has an id (`X-Request-Id`, and `requestId` in error bodies): search the log for it to see the request line and, for a 500, the stack and database error code. Errors in the web portal (a crashed screen, an uncaught script error, a failed API call) are sent to `POST /client-logs` and appear in the same log with the source `Browser`. |
 | `GENERAL_RATE_LIMIT`, `AUTH_RATE_LIMIT`, `RATE_LIMIT_WINDOW_SECONDS` | Defaults are 600 requests and 20 sign-in attempts per address per 60 seconds. Raise them if many users share one address (an office network). |
 | `RATE_LIMIT_KEY_PREFIX` | Only if two environments share one database. |
 | `JOBS_INTERVAL_SECONDS` | Default 60. Safe on every copy: a database lock lets only one run at a time. |
