@@ -15,8 +15,6 @@ export function useQuery<T>(path: string | null): Query<T> {
   const wasFocused = useRef(focused);
   useEffect(() => { if (focused && !wasFocused.current) setTick((n) => n + 1); wasFocused.current = focused; }, [focused]);
   useEffect(() => {
-    // Nothing to load yet (the path waits for something else): show nothing, not a spinner.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!path) { setData(null); setLoading(false); return; }
     let live = true;
     setLoading(true); setError(null);

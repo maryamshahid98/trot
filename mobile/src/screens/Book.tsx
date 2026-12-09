@@ -30,7 +30,6 @@ export function Book() {
   const nav = useNavigation();
   useEffect(() => {
     if (!wanted) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setTypeId(wanted); setChosen([]);
     nav.setParams({ typeId: undefined } as never);
   }, [wanted, nav]);
