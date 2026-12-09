@@ -74,7 +74,7 @@ export function Horses() {
 
   return (
     <>
-      <PageHead title="Horses DB" sub={`${branch?.name ?? ''} · ${total} ${tr('horses')} · ${horses.data?.workingToday ?? 0} ${tr('working today')}`} actions={<>
+      <PageHead title="Horses" sub={`${branch?.name ?? ''} · ${total} ${tr('horses')} · ${horses.data?.workingToday ?? 0} ${tr('working today')}`} actions={<>
         <Tabs tabs={[{ id: 'all', label: 'All', count: total }, { id: 'available', label: 'Available', count: counts.available ?? 0 }, { id: 'resting', label: 'Resting', count: counts.resting ?? 0 }, { id: 'unavailable', label: 'Not available', count: total - (counts.available ?? 0) - (counts.resting ?? 0) }, ...(SHOW.incidents ? [{ id: 'incidents' as const, label: 'Incidents' }] : [])]} value={filter} onChange={(f) => { setFilter(f); setOffset(0); setIOffset(0); }} />
         {tab === 'horses' && can('POST /horses') ? <Btn kind="primary" onClick={() => setForm('new')}>New horse</Btn> : tab === 'incidents' && can('POST /incidents') ? <Btn kind="primary" onClick={() => setForm('incident')}>Report incident</Btn> : null}
       </>} />

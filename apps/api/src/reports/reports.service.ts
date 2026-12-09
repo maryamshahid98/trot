@@ -202,8 +202,11 @@ export class ReportsService {
     const branches = q.branchId ? [q.branchId] : user.branchIds;
     const rows = (
       await this.db.query(
-        `SELECT l.id::text AS id, ${epochMs('l.at')} AS at, l.actor_account_id AS "actorId", a.full_name AS "actorName", l.branch_id AS "branchId", l.action, l.entity, l.entity_id AS "entityId", l.detail, l.source
+        `SELECT l.id::text AS id, ${epochMs('l.at')} AS at, l.actor_account_id AS "actorId", a.full_name AS "actorName", l.branch_id AS "branchId", l.action, l.entity, l.entity_id AS "entityId", l.detail, l.source,
+                -- Who the row is about, when it is about a person: their name today.
+                t.full_name AS "entityName"
            FROM audit_log l LEFT JOIN accounts a ON a.id = l.actor_account_id
+           LEFT JOIN accounts t ON l.entity = 'account' AND t.id = (CASE WHEN l.entity = 'account' THEN l.entity_id::uuid END)
           WHERE l.branch_id = ANY($1::uuid[]) AND ($2::text IS NULL OR l.action = $2) AND ($3::text IS NULL OR l.entity = $3) AND ($4::text IS NULL OR l.entity_id = $4)
             AND ($5::uuid IS NULL OR l.actor_account_id = $5) AND ($6::timestamptz IS NULL OR l.at >= $6) AND ($7::timestamptz IS NULL OR l.at < $7) AND ($8::bigint IS NULL OR l.id < $8)
           ORDER BY l.id DESC LIMIT $9`,

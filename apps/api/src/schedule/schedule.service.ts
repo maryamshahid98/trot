@@ -291,7 +291,8 @@ export class ScheduleService {
           if (old[k] !== next[k]) changes[k] = { from: old[k], to: next[k] };
         }
         await writeAudit(c, user, o.branchId, publish ? 'occurrence.publish' : 'occurrence.update', ENTITY.OCCURRENCE, id, { changes, overridden: r.overridden, reason: override?.reason ?? null });
-        const material = relocated || next.coachId !== o.coachId;
+        // Riders are told when the time or the arena changes, not when only the coach does: they do not choose a coach when they book.
+        const material = relocated;
         if (material) {
           for (const riderId of booked) await queueForRider(c, riderId, { event: 'class.changed', branchId: o.branchId, occurrenceId: id, dedupeKey: `occurrence:${id}:changed:${Date.now()}:${riderId}`, data: {} });
         }

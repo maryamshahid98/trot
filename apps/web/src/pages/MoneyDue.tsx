@@ -32,11 +32,11 @@ export function MoneyDue({ view, branchId, currency }: { view: 'unpaid' | 'refun
       <Load q={q}>{(d) => view === 'unpaid' ? (
         <>
           <p>{tr('Still to collect')}: <b>{money(d.unpaidMinor, currency)}</b></p>
-          <Paged rows={d.unpaid}>{(shown) => <Table rowKey={(x) => x.bookingId} rows={shown} empty="Nothing is waiting to be paid." cols={[
+          <div className="due-block"><Paged rows={d.unpaid}>{(shown) => <Table rowKey={(x) => x.bookingId} rows={shown} empty="Nothing is waiting to be paid." cols={[
             { head: 'Rider', cell: (x) => <b>{x.riderName}</b> }, { head: 'Ride', cell: (x) => <span>{x.title}<br /><span className="sub">{fmtDateTime(x.startsAt)}</span></span>, width: '1.4fr' },
             { head: 'Amount', cell: (x) => money(x.priceMinor, currency) }, { head: 'Status', cell: (x) => <Badge value={x.status} /> }, { head: 'Pay', cell: when, width: '1.3fr' },
             { head: '', right: true, cell: (x) => (can('POST /bookings/:/payment') ? <Btn small kind="primary" onClick={() => setPay(x)}>Take payment</Btn> : null) },
-          ]} />}</Paged>
+          ]} />}</Paged></div>
           {d.packages.length > 0 && <>
             <p>{tr('Package installments due')}: <b>{money(d.packagesMinor, currency)}</b></p>
             <Paged rows={d.packages}>{(shown) => <Table rowKey={(x) => x.packageId} rows={shown} empty="No installments are due." cols={[
