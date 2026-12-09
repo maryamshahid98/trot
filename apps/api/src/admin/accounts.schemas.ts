@@ -31,6 +31,7 @@ export const UpdateAccount = z
   .refine((v) => Object.keys(v).length > 0, 'send at least one field to change');
 export const SetRole = z.object({ role: z.enum(ASSIGNABLE_ROLES), reason: reason.optional() });
 export const SetStatus = z.object({ status: z.enum(SETTABLE_ACCOUNT_STATUSES), reason: reason.optional() });
+export const RemoveAccount = z.object({ reason: reason.optional() });
 export const ResetPassword = z.object({ newPassword: password });
 export const SetBranches = z.object({ branchIds });
 

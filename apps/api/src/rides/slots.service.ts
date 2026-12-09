@@ -329,11 +329,12 @@ export class SlotsService {
         if (relocated) {
           for (const r of rides) await this.horses.reassignFor(c, r.id, booked.filter((x) => x.occurrenceId === r.id).map((x) => x.riderId), user);
         }
-        if (relocated || coachId !== s.coachId) {
+        // Riders are told when the time or the place changes, not when only the coach does.
+        if (relocated) {
           for (const x of booked) await queueForRider(c, x.riderId, { event: 'class.changed', branchId: s.branchId, occurrenceId: x.occurrenceId, dedupeKey: `occurrence:${x.occurrenceId}:changed:${Date.now()}:${x.riderId}`, data: {} });
         }
         await writeAudit(c, user, s.branchId, 'slots.change', 'slot', id, { from: { startsAt: s.startsAt, arenaId: s.arenaId, coachId: s.coachId, capacity: s.capacity }, to: { startsAt, arenaId, coachId, capacity } });
-        return { id, ridersTold: relocated || coachId !== s.coachId ? booked.length : 0 };
+        return { id, ridersTold: relocated ? booked.length : 0 };
       });
     } catch (e: unknown) {
       if (pgErrorCode(e) === PG_ERROR.EXCLUSION_VIOLATION) throw new ConflictException({ message: 'The coach or the arena is already taken at that time.', problems: [{ code: 'CLASH', message: 'The coach or the arena is already taken at that time.' }] });

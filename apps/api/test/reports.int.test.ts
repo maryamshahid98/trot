@@ -174,6 +174,18 @@ describe('audit log', () => {
     assert.equal((await get(`/audit-log?branchId=${other}`, manager.token)).status, 403);
   });
 
+  test('a row about a person names that person, and a row about anything else does not', async () => {
+    const { branch, manager } = await world();
+    const coach = await makeAccount({ role: 'coach', branchIds: [branch] });
+    await ctx.admin.query(`UPDATE accounts SET full_name = 'Musa shykh' WHERE id = $1`, [coach.id]);
+    await ctx.admin.query(`INSERT INTO audit_log (actor_account_id, branch_id, action, entity, entity_id, detail) VALUES ($1,$2,'account.update','account',$3,'{}'), ($1,$2,'test.other','thing',$3,'{}')`, [manager.id, branch, coach.id]);
+    const res = await get('/audit-log', manager.token);
+    assert.equal(res.status, 200);
+    const byAction = Object.fromEntries(res.body.entries.map((e: Json) => [e.action, e.entityName ?? null]));
+    assert.equal(byAction['account.update'], 'Musa shykh');
+    assert.equal(byAction['test.other'], null);
+  });
+
   test('filters by action, entity, entity id and person, and pages with a cursor', async () => {
     const { branch, manager } = await world();
     await seedAudit(branch, manager.id, 5, 'test.page');

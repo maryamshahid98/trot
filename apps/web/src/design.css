@@ -89,6 +89,9 @@
 .field textarea { border-radius: 20px; padding: 12px 18px }
 .field input, .field select { background: var(--card); border: 1px solid var(--line) }
 .filters input, .filters select { background: var(--card); border: 1px solid var(--line) }
+.filters .check { flex: none; gap: 8px; padding: 0 4px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none }
+.filters .check input[type='checkbox'] { flex: none; width: 16px; height: 16px; min-width: 0; margin: 0; padding: 0; border-radius: 4px; accent-color: var(--primary); cursor: pointer }
+.filters .check input[type='checkbox']:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px }
 .field input:focus, .field select:focus, .field textarea:focus, .filters input:focus, .filters select:focus { outline: 2px solid var(--primary); outline-offset: 1px }
 .search:focus-within { outline: 2px solid var(--primary) }
 .field label { color: var(--muted) }
@@ -96,6 +99,9 @@
 a, .link-btn { color: var(--link) }
 
 /* ---------- the pager ---------- */
+/* A list followed by more content on the same card: its page bar stays in place instead of overlapping what comes next. */
+.due-block { margin-bottom: 28px }
+.due-block .pager { position: static; margin-bottom: 0 }
 .pager { border-radius: 0 0 var(--radius-card) var(--radius-card); margin-inline: -24px; margin-bottom: -24px; padding-inline: 24px }
 .pg { border-radius: var(--radius-pill) }
 .pg.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary) }

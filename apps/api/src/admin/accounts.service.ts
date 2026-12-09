@@ -8,7 +8,7 @@ import { branchFor } from '../common/branch.ts';
 import { parse } from '../common/validate.ts';
 import { ACCOUNT_STATUS, ADMIN_PROBLEM, AUDIT, ENTITY, OCCURRENCE_STATUS, PG_ERROR, ROLE, ROLE_RANK } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
-import { CreateAccount, CreateCustomer, IdParam, ListAccounts, SearchCustomers, ResetPassword, SetBranches, SetRole, SetStatus, UpdateAccount } from './accounts.schemas.ts';
+import { CreateAccount, CreateCustomer, IdParam, ListAccounts, RemoveAccount, SearchCustomers, ResetPassword, SetBranches, SetRole, SetStatus, UpdateAccount } from './accounts.schemas.ts';
 import { pgConstraint, pgErrorCode } from '../common/errors.ts';
 import { assertEmailFree } from '../riders/email-in-use.ts';
 
@@ -77,7 +77,7 @@ export class AccountsService {
     const q = parse(ListAccounts, query);
     if (q.branchId && !user.branchIds.includes(q.branchId)) throw new ForbiddenException('You do not work in that branch.');
     const branches = q.branchId ? [q.branchId] : user.branchIds;
-    const where = `${VISIBLE} ${q.staff === 'true' ? "AND a.role <> 'customer'" : ''} AND ($2::account_role IS NULL OR a.role = $2) AND ($3::text IS NULL OR a.status = $3)
+    const where = `${VISIBLE} ${q.staff === 'true' ? "AND a.role <> 'customer'" : ''} AND ($2::account_role IS NULL OR a.role = $2) AND ($3::text IS NULL OR a.status = $3) AND ($3::text IS NOT NULL OR a.status <> 'deleted')
         AND ($4::text IS NULL OR unaccent(a.full_name) ILIKE unaccent($4) ESCAPE '\\' OR unaccent(a.email) ILIKE unaccent($4) ESCAPE '\\' OR unaccent(a.phone) ILIKE unaccent($4) ESCAPE '\\')`;
     const params = [branches, q.role ?? null, q.status ?? null, q.q ? likePattern(q.q) : null];
     const total = Number((await this.db.query(`SELECT count(*) AS n FROM accounts a WHERE ${where}`, params)).rows[0].n);
@@ -174,8 +174,12 @@ export class AccountsService {
           params.push(b[key]);
           sets.push(`${columns[key]} = $${params.length}`);
         }
+        const before = (await c.query(`SELECT full_name AS "fullName", email, phone, locale FROM accounts WHERE id = $1`, [id])).rows[0] as Record<string, unknown>;
         await c.query(`UPDATE accounts SET ${sets.join(', ')} WHERE id = $1`, params);
-        await writeAudit(c, user, t.branchId, AUDIT.ACCOUNT_UPDATE, ENTITY.ACCOUNT, id, { fields: Object.keys(b) });
+        // What really changed, with the old and the new value, so the log can answer "who renamed whom, and from what".
+        const changes: Record<string, { from: unknown; to: unknown }> = {};
+        for (const key of Object.keys(columns)) if (key in b && b[key] !== before[key]) changes[key] = { from: before[key] ?? null, to: b[key] ?? null };
+        await writeAudit(c, user, t.branchId, AUDIT.ACCOUNT_UPDATE, ENTITY.ACCOUNT, id, { changes });
       });
     } catch (e) {
       this.conflictFrom(e);
@@ -216,6 +220,96 @@ export class AccountsService {
       if (b.status === ACCOUNT_STATUS.LOCKED) await this.revokeSessions(c, id);
       await writeAudit(c, user, t.branchId, AUDIT.ACCOUNT_STATUS, ENTITY.ACCOUNT, id, { from: t.status, to: b.status, reason: b.reason ?? null });
       return { id, status: b.status };
+    });
+  }
+
+  /**
+   * What stops a coach being removed: the sessions still ahead of them, with how many riders are booked in each.
+   * A ride that sits in a slot is listed once, by its slot, because the slot is what is moved or cancelled.
+   */
+  async upcoming(rawId: string, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    return this.db.tx(async (c) => {
+      const t = await this.target(c, id, user);
+      this.requireStaff(t);
+      const rows = (
+        await this.db.withAccountBranches(c, id, () =>
+          c.query(
+            `WITH mine AS (
+               SELECT coalesce(o.slot_id, o.id) AS key, (o.slot_id IS NOT NULL) AS in_slot, o.title, o.arena_id, a.name AS arena, o.during
+                 FROM occurrences o LEFT JOIN arenas a ON a.id = o.arena_id
+                WHERE o.coach_id = $1 AND o.status <> $2 AND upper(o.during) > now()),
+             g AS (
+               SELECT key, bool_or(in_slot) AS in_slot, arena_id, min(title) AS title, min(arena) AS arena, min(lower(during)) AS starts, max(upper(during)) AS ends
+                 FROM mine GROUP BY key, arena_id)
+             SELECT g.key AS id, g.in_slot AS "inSlot", g.title, g.arena AS "arenaName",
+                    (extract(epoch FROM g.starts) * 1000)::float8 AS "startsAt", (extract(epoch FROM g.ends) * 1000)::float8 AS "endsAt",
+                    (SELECT count(*) FROM bookings b JOIN occurrences x ON x.id = b.occurrence_id
+                      WHERE coalesce(x.slot_id, x.id) = g.key AND b.status IN ('pending_office_payment','confirmed','checked_in'))::int AS booked,
+                    -- Only coaches who work in this arena and are not already teaching then.
+                    ARRAY(SELECT k.id::text FROM arena_coaches ac JOIN accounts k ON k.id = ac.coach_id AND k.status = 'active' AND k.id <> $1
+                           WHERE ac.arena_id = g.arena_id
+                             AND NOT EXISTS (SELECT 1 FROM occurrences y WHERE y.coach_id = k.id AND y.status <> $2 AND y.during && tstzrange(g.starts, g.ends))
+                           ORDER BY k.full_name) AS "coachIds"
+               FROM g ORDER BY g.starts LIMIT 201`,
+            [id, OCCURRENCE_STATUS.CANCELLED],
+          ),
+        )
+      ).rows;
+      // The arenas they will be taken off when removed, and whether nobody else would be left there.
+      const arenas = (
+        await this.db.withAccountBranches(c, id, () =>
+          c.query(
+            `SELECT a.name, NOT EXISTS (SELECT 1 FROM arena_coaches o JOIN accounts k ON k.id = o.coach_id AND k.status = 'active' WHERE o.arena_id = a.id AND o.coach_id <> $1) AS alone
+               FROM arena_coaches ac JOIN arenas a ON a.id = ac.arena_id WHERE ac.coach_id = $1 AND a.removed_at IS NULL ORDER BY a.name`,
+            [id],
+          ),
+        )
+      ).rows;
+      // One more than the cap is read, only to know whether the list was cut short.
+      return { items: rows.slice(0, 200), more: rows.length > 200, arenas };
+    });
+  }
+
+  /**
+   * Removing a staff member is a soft delete: the account and its history stay (receipts, attendance, the audit log keep the name),
+   * but they cannot sign in, and they are left out of the lists and pickers. The email stays theirs, so nobody else can take it.
+   */
+  async remove(rawId: string, body: unknown, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    const b = parse(RemoveAccount, body ?? {});
+    return this.db.tx(async (c) => {
+      const t = await this.target(c, id, user);
+      this.outranks(user, t);
+      this.requireStaff(t);
+      if (t.status === ACCOUNT_STATUS.DELETED) throw new ConflictException(problem('This person is already removed.', ADMIN_PROBLEM.SAME_VALUE));
+      if (t.role === ROLE.COACH && (await this.coachBusy(c, id))) {
+        throw new ConflictException(problem('This coach still has classes ahead. Move or cancel them first.', ADMIN_PROBLEM.COACH_HAS_CLASSES));
+      }
+      await c.query(`UPDATE accounts SET status = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [id, ACCOUNT_STATUS.DELETED]);
+      // Look again now the account is closed, so a class added while this ran is not missed.
+      if (t.role === ROLE.COACH && (await this.coachBusy(c, id))) {
+        throw new ConflictException(problem('This coach still has classes ahead. Move or cancel them first.', ADMIN_PROBLEM.COACH_HAS_CLASSES));
+      }
+      await this.revokeSessions(c, id);
+      // They stop being a coach of any arena, so no arena list, picker or free time still counts them. Restoring does not put them back.
+      const arenas = (await this.db.withAccountBranches(c, id, () => c.query(`DELETE FROM arena_coaches WHERE coach_id = $1 RETURNING arena_id`, [id]))).rows.map((r) => r.arena_id as string);
+      await writeAudit(c, user, t.branchId, AUDIT.ACCOUNT_STATUS, ENTITY.ACCOUNT, id, { from: t.status, to: ACCOUNT_STATUS.DELETED, reason: b.reason ?? null, ...(arenas.length ? { leftArenas: arenas } : {}) });
+      return { id, status: ACCOUNT_STATUS.DELETED };
+    });
+  }
+
+  /** Brings a removed staff member back, active again with the same role and history. */
+  async restore(rawId: string, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    return this.db.tx(async (c) => {
+      const t = await this.target(c, id, user);
+      this.outranks(user, t);
+      this.requireStaff(t);
+      if (t.status !== ACCOUNT_STATUS.DELETED) throw new ConflictException(problem('This person is not removed.', ADMIN_PROBLEM.SAME_VALUE));
+      await c.query(`UPDATE accounts SET status = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [id, ACCOUNT_STATUS.ACTIVE]);
+      await writeAudit(c, user, t.branchId, AUDIT.ACCOUNT_STATUS, ENTITY.ACCOUNT, id, { from: t.status, to: ACCOUNT_STATUS.ACTIVE, reason: 'restored' });
+      return { id, status: ACCOUNT_STATUS.ACTIVE };
     });
   }
 
