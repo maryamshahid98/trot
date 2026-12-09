@@ -13,6 +13,7 @@ These open the website in a real browser and click through it the way a person w
 | Book a ride for a child, pay at the office | Book is disabled until a ride is chosen; the place is held |
 | Take the payment | A receipt shows the amount and VAT; nothing is left to collect; the booking is Confirmed |
 | Cancel and refund | The refund is recorded and the booking is Cancelled |
+| A script error in the browser | The portal reports it to the API, which writes it to the server log |
 
 Everything else on the website is **not** covered by these tests. Test it by hand.
 

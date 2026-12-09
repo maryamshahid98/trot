@@ -15,3 +15,9 @@ export const pgConstraint = (e: unknown): string | undefined => {
 };
 
 export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The table a database error is about, when Postgres says. */
+export const pgTable = (e: unknown): string | undefined => {
+  const t = field(e, 'table');
+  return typeof t === 'string' ? t : undefined;
+};

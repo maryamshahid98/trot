@@ -1,6 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
-import { randomUUID } from 'node:crypto';
 import { AuthGuard } from './auth/auth.guard.ts';
 import { AuthModule } from './auth/auth.module.ts';
 import { BookingsModule } from './bookings/bookings.module.ts';
@@ -19,13 +18,14 @@ import { CommonModule } from './common/common.module.ts';
 import { GeneralRateLimitGuard } from './common/general-rate-limit.guard.ts';
 import { ConfigModule } from './config/config.module.ts';
 import { DbModule } from './db/db.module.ts';
+import { ClientLogsController } from './client-logs/client-logs.controller.ts';
 import { HealthController } from './health/health.controller.ts';
 import { ScheduleModule } from './schedule/schedule.module.ts';
-import type { ApiRequest, ApiResponse } from './common/http.ts';
+import { requestLogging } from './common/logging.ts';
 
 @Module({
   imports: [ConfigModule, DbModule, CommonModule, AuthModule, ScheduleModule, BookingsModule, RidersModule, PaymentsModule, HorsesModule, AdminModule, JobsModule, ReportsModule, IncidentsModule, RidesModule, NotificationsModule, AssessmentsModule],
-  controllers: [HealthController],
+  controllers: [HealthController, ClientLogsController],
   providers: [
     // Guards run in this order: first the per-address ceiling, then the sign-in check.
     { provide: APP_GUARD, useClass: GeneralRateLimitGuard },
@@ -36,12 +36,6 @@ import type { ApiRequest, ApiResponse } from './common/http.ts';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer
-      .apply((req: ApiRequest, res: ApiResponse, next: () => void) => {
-        req.id = randomUUID();
-        res.setHeader('X-Request-Id', req.id);
-        next();
-      })
-      .forRoutes('*');
+    consumer.apply(requestLogging).forRoutes('*'); // request id + one log line per request
   }
 }
