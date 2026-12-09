@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useAuth } from '../auth/AuthContext';
+import { ROLE } from '../constants';
 import { tr } from '../i18n';
 import { dayStartIso, fmtDate, fmtTime, todayLocal } from '../lib/format';
 import type { Slot } from '../lib/types';
@@ -66,6 +68,7 @@ const times = (q: Ask, from: string, to: string) => `/availability${qs({ branchI
 
 /** The calendar that drops down from the date field: how many times are free on each date (green: several, orange: a few). */
 function Dropdown({ ask, day, picked, onPick, ahead }: { ask: Ask; day: string | null; picked: Free[]; onPick: (date: string) => void; ahead?: string | null }) {
+  const { user } = useAuth();
   const [offset, setOffset] = useState(() => Math.max(0, day ? monthsFromNow(day) : 0));
   const from = offset === 0 ? todayLocal() : dayText(monthStart(offset));
   const to = dayText(new Date(monthStart(offset + 2).getTime() - 86_400_000));
@@ -80,7 +83,7 @@ function Dropdown({ ask, day, picked, onPick, ahead }: { ask: Ask; day: string |
     <div ref={box} className="bcal-drop" role="group" aria-label={tr('Calendar')}>
       <Load q={q}>{(d) => (d.times.length
         ? <p className="sub">{tr('The figure is the number of free slots: green for several, orange for a few.')}</p>
-        : <div className="note">{tr('No free slot in these months. Check the opening times, coach and horses for this ride.')}</div>)}</Load>
+        : <div className="note">{user?.role === ROLE.CUSTOMER ? tr('No times are free in these months. Please try other months, or contact the club.') : tr('No times are free in these months. Check that a horse, a coach and opening hours are set up for this ride.')}</div>)}</Load>
       <Months offset={offset} onOffset={setOffset} onPick={onPick} lastDay={q.data?.lastDay ?? ahead} info={(date) => {
         const n = count.get(date) ?? 0;
         return {
