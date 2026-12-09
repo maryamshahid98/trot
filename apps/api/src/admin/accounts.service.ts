@@ -251,7 +251,7 @@ export class AccountsService {
                            WHERE ac.arena_id = g.arena_id
                              AND NOT EXISTS (SELECT 1 FROM occurrences y WHERE y.coach_id = k.id AND y.status <> $2 AND y.during && tstzrange(g.starts, g.ends))
                            ORDER BY k.full_name) AS "coachIds"
-               FROM g ORDER BY g.starts LIMIT 200`,
+               FROM g ORDER BY g.starts LIMIT 201`,
             [id, OCCURRENCE_STATUS.CANCELLED],
           ),
         )
@@ -266,7 +266,8 @@ export class AccountsService {
           ),
         )
       ).rows;
-      return { items: rows, arenas };
+      // One more than the cap is read, only to know whether the list was cut short.
+      return { items: rows.slice(0, 200), more: rows.length > 200, arenas };
     });
   }
 
@@ -286,6 +287,10 @@ export class AccountsService {
         throw new ConflictException(problem('This coach still has classes ahead. Move or cancel them first.', ADMIN_PROBLEM.COACH_HAS_CLASSES));
       }
       await c.query(`UPDATE accounts SET status = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [id, ACCOUNT_STATUS.DELETED]);
+      // Look again now the account is closed, so a class added while this ran is not missed.
+      if (t.role === ROLE.COACH && (await this.coachBusy(c, id))) {
+        throw new ConflictException(problem('This coach still has classes ahead. Move or cancel them first.', ADMIN_PROBLEM.COACH_HAS_CLASSES));
+      }
       await this.revokeSessions(c, id);
       // They stop being a coach of any arena, so no arena list, picker or free time still counts them. Restoring does not put them back.
       const arenas = (await this.db.withAccountBranches(c, id, () => c.query(`DELETE FROM arena_coaches WHERE coach_id = $1 RETURNING arena_id`, [id]))).rows.map((r) => r.arena_id as string);

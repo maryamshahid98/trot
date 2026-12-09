@@ -19,7 +19,7 @@ interface Person { id: string; fullName: string; role: string }
 export function RemoveStaffDialog({ person, onClose, onDone }: { person: Person; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const isCoach = person.role === 'coach';
-  const left = useQuery<{ items: Item[]; arenas: { name: string; alone: boolean }[] }>(isCoach ? `/accounts/${person.id}/upcoming` : null);
+  const left = useQuery<{ items: Item[]; more?: boolean; arenas: { name: string; alone: boolean }[] }>(isCoach ? `/accounts/${person.id}/upcoming` : null);
   const coaches = useStaff('coach');
   const names = new Map((coaches.data?.staff ?? []).map((s) => [s.id, s.fullName]));
   const [chosen, setChosen] = useState<Record<string, string>>({});
@@ -63,7 +63,7 @@ export function RemoveStaffDialog({ person, onClose, onDone }: { person: Person;
         {isCoach && (
           <Load q={left}>{(d) => (d.items.length ? (
             <>
-              <div className="note" role="alert">{`${d.items.length} ${tr('sessions are still ahead for this coach. Give each one to another coach, or cancel it. Then you can remove them.')}`}</div>
+              <div className="note" role="alert">{`${d.items.length}${d.more ? '+' : ''} ${tr('sessions are still ahead for this coach. Give each one to another coach, or cancel it. Then you can remove them.')}`}</div>
               <Table rowKey={(i) => i.id} rows={d.items} cols={[
                 { head: 'When', cell: (i) => <span className="nowrap">{fmtDateTime(i.startsAt)}</span>, width: '1.2fr' },
                 { head: 'Session', cell: (i) => <span><b>{i.title}</b>{i.arenaName ? <><br /><span className="sub">{i.arenaName}</span></> : null}</span>, width: '1.2fr' },
