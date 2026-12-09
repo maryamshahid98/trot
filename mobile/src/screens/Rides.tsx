@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { tr } from '../i18n';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { errorText, post } from '../api';
 import { useAuth } from '../auth';
 import { BOOKING_STATUS, OCCURRENCE_STATUS, attendanceOf } from '../constants';
 import { addDays, dayEndIso, dayStartIso, fmtDay, fmtTime, todayLocal } from '../format';
-import { color, font, radius, space } from '../theme';
+import { PAGE, color, font, radius, space } from '../theme';
 import type { Occurrence, RosterBooking } from '../types';
 import { qs, useQuery } from '../useQuery';
-import { Pressable } from 'react-native';
 import { ICON } from '../Icon';
 import { Avatar, Badge, Btn, Empty, ErrorText, Header, Load, Row, Sub, Text } from '../ui';
 
@@ -24,14 +23,14 @@ export function Rides() {
   const rides = useQuery<Occurrence[]>(branch ? `/schedule${qs({ branchId: branch.id, from: dayStartIso(day), to: dayEndIso(day), kind: 'ride' })}` : null);
   const closed = day < addDays(todayLocal(), -COACH_DAYS);
   return (
-    <ScrollView contentContainerStyle={{ padding: space.l, gap: space.m }} refreshControl={<RefreshControl refreshing={rides.loading} onRefresh={rides.reload} />}>
+    <ScrollView contentContainerStyle={PAGE} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={rides.loading} onRefresh={rides.reload} />}>
       <Header kicker={day === todayLocal() ? tr('Today') : undefined} title={tr('My rides')} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.card, borderRadius: radius.pill, padding: 6 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={tr('‹ Before')} onPress={() => setDay(addDays(day, -1))} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.field, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 22, lineHeight: 26 }}>‹</Text></Pressable>
         <Text style={{ fontFamily: font.display, fontSize: 17 }}>{fmtDay(`${day}T12:00:00Z`)}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={tr('After ›')} onPress={() => setDay(addDays(day, 1))} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.field, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 22, lineHeight: 26 }}>›</Text></Pressable>
       </View>
-      {closed && <Sub>{tr('Attendance for this day is closed. Ask a manager to change it.')}</Sub>}
+      {closed && <Sub style={{ color: color.onBgSub }}>{tr('Attendance for this day is closed. Ask a manager to change it.')}</Sub>}
       <Load q={rides}>{(list) => {
         const shown = list.filter((o) => o.status !== OCCURRENCE_STATUS.CANCELLED && o.status !== OCCURRENCE_STATUS.DRAFT).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
         return shown.length ? <>{shown.map((o) => <Ride key={o.id} ride={o} closed={closed || day > todayLocal()} />)}</> : <Empty icon={ICON.horse}>{tr('No rides on this day.')}</Empty>;

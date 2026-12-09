@@ -12,7 +12,7 @@ import type { SessionPackage } from '../packageRides';
 import { color, font, radius, space } from '../theme';
 import type { Free, Mine, RideType } from '../types';
 import { qs, useQuery } from '../useQuery';
-import { Btn, ErrorText, Pill, Row, Sheet, Sub, Text } from '../ui';
+import { Block, Btn, ErrorText, FadeIn, Pill, ResultRow, Row, Sheet, Sub, Success, Text } from '../ui';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** The slots are read this many days at a time, the most the server gives in one go. */
@@ -34,10 +34,9 @@ function StartField({ value, onChange }: { value: string; onChange: (d: string) 
   const [offset, setOffset] = useState(0);
   const today = todayLocal();
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={{ color: color.muted, fontFamily: font.semi, fontSize: 12 }}>{tr('Start from')}</Text>
+    <Block title={tr('Start from')} delay={150}>
       <Pressable accessibilityRole="button" onPress={() => setOpen((o) => !o)}
-        style={{ height: 48, borderRadius: radius.md, borderWidth: 1, borderColor: color.fieldLine, backgroundColor: color.field, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        style={{ height: 48, borderRadius: radius.md, backgroundColor: color.alt, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={{ fontSize: 16 }}>{dayLabel(value)}</Text><Icon d={ICON.calendar} size={20} />
       </Pressable>
       {open && (
@@ -46,7 +45,7 @@ function StartField({ value, onChange }: { value: string; onChange: (d: string) 
             info={(date) => ({ disabled: date < today, on: date === value, label: dayLabel(date) })} />
         </View>
       )}
-    </View>
+    </Block>
   );
 }
 
@@ -179,27 +178,39 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
   const reset = () => { setChoices({}); setShown(false); setOpenDate(null); setMonth(null); setError(null); };
   const close = () => (lines ? onDone() : onClose());
 
+  if (lines) {
+    const good = lines.filter((l) => l.ok).length;
+    return (
+      <Success ok={good > 0} title={good === 0 ? tr('Not booked') : good === lines.length ? tr('Weekly plan booked') : tr('Partly booked')} sub={`${good} ${tr('booked')}${lines.length - good ? `, ${lines.length - good} ${tr('not booked')}` : ''}`} onDone={close}>
+        {lines.map((l) => <ResultRow key={`${l.when}${l.text}`} ok={l.ok} title={l.when} note={l.text} />)}
+      </Success>
+    );
+  }
+
   return (
     <Sheet title={`${tr('Weekly plan')}: ${rider.fullName}`} onClose={close}>
-      {lines ? <>
-        <View style={{ backgroundColor: color.field, borderRadius: 16, borderWidth: 1, borderColor: color.line, padding: space.l, gap: 6 }}>
-          <Text style={{ fontFamily: font.semi }}>{lines.filter((l) => l.ok).length} {tr('booked')}, {lines.filter((l) => !l.ok).length} {tr('not booked')}</Text>
-          {lines.map((l) => <Text key={`${l.when}${l.text}`} style={{ color: l.ok ? color.goodFg : color.danger }}>{l.when}: {l.text}</Text>)}
-        </View>
-        <Btn kind="primary" title={tr('Done')} onPress={close} />
-      </> : <>
-        <Sub>{pkg.name} · {pkg.balance} {tr('rides left')}. {tr('Choose the days and times that suit you.')}</Sub>
-        <View style={{ gap: 6 }}>
-          <Text style={{ color: color.muted, fontFamily: font.semi, fontSize: 12 }}>{tr('Ride Type')} *</Text>
+      {<>
+        <FadeIn>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 26, backgroundColor: color.pillOn }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: color.pillOnInk, fontFamily: font.semi, fontSize: 16 }} numberOfLines={1}>{pkg.name}</Text>
+              <Text style={{ color: color.pillOnSub, fontSize: 13.5 }}>{tr('Choose the days and times that suit you.')}</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={{ color: color.pillOnInk, fontFamily: font.displayBold, fontSize: 28, lineHeight: 32 }}>{pkg.balance}</Text>
+              <Text style={{ color: color.pillOnSub, fontSize: 12.5 }}>{tr('rides left')}</Text>
+            </View>
+          </View>
+        </FadeIn>
+        <Block title={tr('Ride Type')} delay={60}>
           <Row>{types.map((t) => <Pill key={t.id} text={t.name} on={typeId === t.id} onPress={() => { setType(t.id); reset(); }} />)}</Row>
-        </View>
+        </Block>
         {short && <ErrorText>{tooFewRides(allTypes, pkg, type!)}</ErrorText>}
         {!short && <>
           {typeId && !slots && !error && <Sub>{tr('Looking…')}</Sub>}
           {slots && !slots.length && <ErrorText>{loaded?.reason ?? tr('No slots for this ride at the moment. Please ask the club.')}</ErrorText>}
           {slots && slots.length > 0 && (
-            <View style={{ gap: space.s }}>
-              <Text style={{ color: color.muted, fontFamily: font.semi, fontSize: 12 }}>{tr('Preferred days and time')} *</Text>
+            <Block title={tr('Preferred days and time')} delay={120}>
               <Row>
                 {WEEKDAYS.map((name, i) => {
                   const on = times[i] !== undefined;
@@ -214,18 +225,16 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
                 </View>
               ))}
               {WEEKDAYS.some((_, i) => !timesOn(i).length) && <Sub>{tr('No slots')}: {WEEKDAYS.filter((_, i) => !timesOn(i).length).map((n) => tr(n)).join(', ')}</Sub>}
-            </View>
+            </Block>
           )}
           <StartField value={start} onChange={(d) => { setStart(d); reset(); }} />
-          <View style={{ gap: 6 }}>
-            <Text style={{ color: color.muted, fontFamily: font.semi, fontSize: 12 }}>{tr('Number of sessions')}</Text>
-            <Row style={{ gap: space.l }}>
-              <Btn small title="−" disabled={wanted <= 1} onPress={() => { setCount(wanted - 1); reset(); }} />
-              <Text style={{ fontFamily: font.displayBold, fontSize: 24, minWidth: 32, textAlign: 'center' }}>{wanted}</Text>
-              <Btn small title="+" disabled={wanted >= most} onPress={() => { setCount(wanted + 1); reset(); }} />
-              <Sub>{tr('This package covers')} {most}</Sub>
-            </Row>
-          </View>
+          <Block title={tr('Number of sessions')} hint={`${tr('This package covers')} ${most}`} delay={180}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.alt, borderRadius: 999, padding: 6 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('Fewer')} disabled={wanted <= 1} onPress={() => { setCount(wanted - 1); reset(); }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', opacity: wanted <= 1 ? 0.35 : 1 }}><Text style={{ fontSize: 24, lineHeight: 28 }}>−</Text></Pressable>
+              <Text style={{ fontFamily: font.displayBold, fontSize: 28 }}>{wanted}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('More')} disabled={wanted >= most} onPress={() => { setCount(wanted + 1); reset(); }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', opacity: wanted >= most ? 0.35 : 1 }}><Text style={{ fontSize: 24, lineHeight: 28 }}>+</Text></Pressable>
+            </View>
+          </Block>
           {problem && !shown && (
             <View style={{ gap: space.s }}>
               <ErrorText>{tr('Some dates are not free at that time.')}</ErrorText>
@@ -233,9 +242,8 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
             </View>
           )}
           {calendar && (
-            <View style={{ gap: space.s }}>
-              <Text style={{ color: color.muted, fontFamily: font.semi, fontSize: 12 }}>{tr('Your dates')} ({toBook} {tr('of')} {wanted})</Text>
-              <View style={{ backgroundColor: color.card, borderRadius: 20, padding: space.l }}>
+            <Block title={tr('Your dates')} hint={`${toBook} ${tr('of')} ${wanted}`}>
+              <View>
                 <Months offset={shownMonth} onOffset={setMonth} lastDay={loaded?.lastDay} onPick={(d) => { if (choosable(d)) { setOpenDate(d); setMonth(shownMonth); } }} info={(date) => {
                   const mark = marks.get(date);
                   const said = mark?.badge === '?' ? tr('choose a time') : mark?.badge === '×' ? tr('skipped') : mark?.badge;
@@ -257,7 +265,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
               })()}
               {undecided > 0 && <ErrorText>{`${undecided} ${undecided === 1 ? tr('date needs a time. Tap the orange ? date.') : tr('dates need a time. Tap each orange ? date.')}`}</ErrorText>}
               {toBook + undecided < wanted && <Sub>{tr('Not enough free dates were found. Choose another day or time.')}</Sub>}
-            </View>
+            </Block>
           )}
           <Sub>{tr('A suitable horse is set aside for each booking.')}</Sub>
         </>}

@@ -1,4 +1,4 @@
-export interface Mine { id: string; fullName: string }
+export interface Mine { id: string; fullName: string; dateOfBirth?: string; level?: string; status?: string; medicalNotes?: string | null; allergies?: string | null; weightKg?: number | null }
 export interface RideType {
   id: string; name: string; description: string | null; priceMinor: number; finalPriceMinor: number; durationMinutes: number; active: boolean;
   packageAdjust: number; ownPackageOnly: boolean;
