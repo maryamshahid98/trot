@@ -72,9 +72,9 @@ export function Account() {
 
       <Group title={tr('Appearance')}>
         <View style={{ flexDirection: 'row', padding: 4, gap: 4, margin: 8, backgroundColor: color.alt, borderRadius: 999 }}>
-          {([['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']] as const).map(([k, name]) => (
-            <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: pref === k }} onPress={() => setPref(k)} style={{ flex: 1, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: pref === k ? color.card : 'transparent' }}>
-              <Text style={{ fontFamily: font.semi, fontSize: 14.5, color: pref === k ? color.ink : color.muted }}>{tr(name)}</Text>
+          {([['light', 'Light', ICON.sun], ['dark', 'Dark', ICON.moon], ['system', 'Auto', ICON.auto]] as const).map(([k, name, icon]) => (
+            <Pressable key={k} accessibilityRole="button" accessibilityLabel={tr(name)} accessibilityState={{ selected: pref === k }} onPress={() => setPref(k)} style={{ flex: 1, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: pref === k ? color.card : 'transparent' }}>
+              <Icon d={icon} size={21} tint={pref === k ? color.accent : color.muted} />
             </Pressable>
           ))}
         </View>
