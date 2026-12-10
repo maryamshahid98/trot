@@ -11,6 +11,7 @@ import type { Mine } from '../types';
 import { useQuery } from '../useQuery';
 import { Header, initials, Text } from '../ui';
 import { AddChild, RiderInfo, RidersList } from './Riders';
+import { ChangePassword } from './ChangePassword';
 
 const Group = ({ title, children }: { title?: string; children: ReactNode }) => (
   <View style={{ gap: 8 }}>
@@ -42,6 +43,7 @@ export function Account() {
   const mayAdd = !!perms.data?.can.includes('POST /riders');
   const [info, setInfo] = useState<Mine | null>(null);
   const [adding, setAdding] = useState(false);
+  const [password, setPassword] = useState(false);
   return (
     <ScrollView contentContainerStyle={PAGE} showsVerticalScrollIndicator={false}>
       <Header title={tr('Account')} back={role !== 'coach'} />
@@ -80,11 +82,14 @@ export function Account() {
 
       {ARABIC_ENABLED && <Group title={tr('Language')}><Line icon={ICON.globe} text={isRtl ? 'English' : 'العربية'} onPress={() => void switchLocale()} last /></Group>}
 
+      <Group title={tr('Security')}><Line icon={ICON.lock} text={tr('Change password')} onPress={() => setPassword(true)} last /></Group>
+
       <Pressable accessibilityRole="button" onPress={() => void signOut()} style={{ height: 54, borderRadius: 999, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: color.danger, fontFamily: font.semi, fontSize: 16.5 }}>{tr('Sign out')}</Text>
       </Pressable>
       {info && <RiderInfo rider={info} onClose={() => setInfo(null)} />}
       {adding && <AddChild onClose={() => setAdding(false)} onDone={() => { setAdding(false); riders.reload(); }} />}
+      {password && <ChangePassword onClose={() => setPassword(false)} />}
     </ScrollView>
   );
 }
