@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { get, hasSavedSession, login as apiLogin, loginWithCode, logout as apiLogout, refreshSession, setSignedOutHandler } from './api';
+import { clearCache } from './useQuery';
 import type { SessionUser } from './api';
 import { APP_ROLES } from './config';
 import type { AppRole } from './config';
@@ -47,16 +48,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [open]);
 
   const signIn = useCallback(async (identifier: string, password: string) => {
+    clearCache();
     const r = await apiLogin(identifier, password);
     if ('mfaToken' in r) return r.mfaToken;
     await open(r.user);
     return null;
   }, [open]);
   const signInWithCode = useCallback(async (mfaToken: string, entry: { code?: string; recoveryCode?: string }) => {
+    clearCache();
     const r = await loginWithCode(mfaToken, entry);
     if ('user' in r) await open(r.user);
   }, [open]);
-  const signOut = useCallback(async () => { await apiLogout(); setUser(null); setBranches([]); setBranchId(null); }, []);
+  const signOut = useCallback(async () => { clearCache(); await apiLogout(); setUser(null); setBranches([]); setBranchId(null); }, []);
 
   const branch = branches.find((b) => b.id === branchId) ?? null;
   if (branch) setZone(branch.timeZone);

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, useWindowDimensions, View, PanResponder } from 'react-native';
 import type { TextInputProps, TextProps, ViewStyle } from 'react-native';
 import { useAuth } from './auth';
 import { goTo } from './nav/ref';
@@ -189,21 +189,36 @@ const s = make();
 // The palette changed (light or dark): make the styles again from the new colours.
 onScheme(() => { Object.assign(s, make()); });
 
-/** A full screen for a task (reschedule, weekly plan): it fades in and grows a little, with the title and a close button. */
+/** A full screen for a task (reschedule, weekly plan): it fades in and grows a little, with the title. Swipe from the left edge to go back. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const { top, bottom } = useSafeAreaInsets();
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.spring(t, { toValue: 1, useNativeDriver: true, damping: 18, stiffness: 190, mass: 0.9 }).start(); }, [t]);
+  // Swipe back, as on an iPhone: a drag that starts at the left edge slides the screen away.
+  const { width } = useWindowDimensions();
+  const x = useRef(new Animated.Value(0)).current;
+  const now = useRef({ onClose, width });
+  now.current = { onClose, width };
+  const settle = () => { Animated.spring(x, { toValue: 0, useNativeDriver: true, speed: 18, bounciness: 4 }).start(); };
+  const swipe = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => g.x0 < 44 && g.dx > 10 && g.dx > Math.abs(g.dy) * 1.5,
+    onPanResponderMove: (_, g) => x.setValue(Math.max(0, g.dx)),
+    onPanResponderRelease: (_, g) => {
+      if (g.dx < now.current.width * 0.3 && g.vx < 0.6) { settle(); return; }
+      Animated.timing(x, { toValue: now.current.width, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(() => { now.current.onClose(); x.setValue(0); });
+    },
+    onPanResponderTerminate: settle,
+  })).current;
   return (
     <Modal transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
-      <Animated.View style={{ flex: 1, backgroundColor: color.bg, opacity: t, transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: space.l, paddingTop: Math.max(top, 24) + 10, paddingBottom: 8 }}>
-          <Text style={{ flex: 1, fontFamily: font.displayBold, fontSize: 26, letterSpacing: -0.7 }} numberOfLines={2}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={tr('Close')} onPress={onClose} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center' }}><Icon d={ICON.close} size={20} tint={color.ink} /></Pressable>
+      <Animated.View {...swipe.panHandlers} style={{ flex: 1, backgroundColor: color.bg, opacity: t, transform: [{ translateX: x }, { scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }}>
+        {/* No back button: swipe from the left edge (Android also has its own back button). */}
+        <View style={{ paddingHorizontal: space.l, paddingTop: Math.max(top, 24) + 10, paddingBottom: 8 }}>
+          <Text style={{ fontFamily: font.displayBold, fontSize: 26, letterSpacing: -0.7 }} numberOfLines={2}>{title}</Text>
         </View>
         {/* The keyboard lifts the form on both phones, so the field you type in is never hidden. */}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <ScrollView contentContainerStyle={{ padding: space.l, gap: space.l, paddingBottom: bottom + 48, width: '100%', maxWidth: 640, alignSelf: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>{children}</ScrollView>
+          <ScrollView contentContainerStyle={{ padding: space.l, gap: space.l, paddingBottom: bottom + 48, width: '100%', maxWidth: 640, alignSelf: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>{children}</ScrollView>
         </KeyboardAvoidingView>
       </Animated.View>
     </Modal>

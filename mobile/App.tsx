@@ -1,10 +1,11 @@
-import { Component, Fragment, useEffect, useRef, useState } from 'react';
+import { Component, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, Text as RNText, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { Fraunces_600SemiBold, Fraunces_700Bold, Fraunces_800ExtraBold } from '@expo-google-fonts/fraunces';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import type { InitialState } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -54,15 +55,34 @@ function Coach() {
 
 const navTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: 'transparent' } };
 
+/** Where the person was, so changing light/dark leaves them on the same screen. */
+const place: { nav?: InitialState } = {};
+
+/** Changing light/dark draws the app again. A veil of the old background fades away over it, so it reads as one smooth change. */
+function ThemeFade({ scheme }: { scheme: string }) {
+  const [veil, setVeil] = useState<string | null>(null);
+  const last = useRef({ scheme, bg: color.bg });
+  const see = useRef(new Animated.Value(0)).current;
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { scheme, bg: color.bg };
+    if (before.scheme === scheme) return;
+    see.setValue(1);
+    setVeil(before.bg);
+    Animated.timing(see, { toValue: 0, duration: 320, useNativeDriver: true }).start(() => setVeil(null));
+  }, [scheme, see]);
+  return veil ? <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: veil, opacity: see }} /> : null;
+}
+
 function Root() {
   const { ready, role } = useAuth();
   const [fontsReady] = useFonts({ Fraunces_600SemiBold, Fraunces_700Bold, Fraunces_800ExtraBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   if (!ready || !fontsReady) return <View style={{ flex: 1, justifyContent: 'center', backgroundColor: color.bg }}><ActivityIndicator color={color.accent} /></View>;
-  if (!role) return <Login />;
+  if (!role) { delete place.nav; return <Login />; }
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <Backdrop />
-      <NavigationContainer ref={navRef} theme={navTheme}>
+      <NavigationContainer ref={navRef} theme={navTheme} initialState={place.nav} onStateChange={(st) => { place.nav = st; }}>
         {role === 'coach' ? <Coach /> : <Customer />}
       </NavigationContainer>
     </View>
@@ -127,6 +147,7 @@ export default function App() {
           <AuthProvider>
             <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
             <Guard><Root key={scheme} /></Guard>
+            <ThemeFade scheme={scheme} />
             <Splash />
           </AuthProvider>
         )}
