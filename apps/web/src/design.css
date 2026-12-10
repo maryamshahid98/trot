@@ -440,3 +440,22 @@ a, .link-btn { color: var(--link) }
 .attendance-day { max-width: 260px }
 /* The chosen attendance mark stands out, unlike other buttons in a table row. */
 .tr .marks .btn2.small.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); box-shadow: none; font-weight: 700 }
+
+/* ---------- the dashboard calendar: arenas (or days) across, who rides in each slot ---------- */
+.cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px }
+.cal-bar b { margin-inline-start: 4px }
+.cal-bar .tabs { flex-wrap: wrap }
+.cal-views { margin-inline-start: auto }
+/* The greens of the theme: soft once someone is booked, solid when full. */
+.cal .ev { align-content: start; border-inline-start: 4px solid transparent }
+.cal .ev.open { background: var(--field); color: var(--ink) }
+div.ev { cursor: default }
+div.ev:hover { filter: none }
+.cal .ev.ride { background: var(--good-bg); color: var(--ink); border-inline-start-color: var(--primary) }
+.cal .ev.full { background: var(--primary); color: var(--on-primary); border-inline-start-color: var(--primary) }
+.cal .ev.blocked { background: var(--field); color: var(--muted); outline: 2px dashed var(--field-line); outline-offset: -3px }
+.cal .ev-free { background: var(--card); color: var(--ink) }
+.cal .sched-h.today { color: var(--link) }
+.ev-name { grid-column: 1 / -1; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--link); overflow-wrap: anywhere }
+.cal .ev.full .ev-name { color: inherit }
+.ev-riders { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; font-size: 13px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere }

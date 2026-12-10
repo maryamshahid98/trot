@@ -141,7 +141,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
       const pick = picks[i]!;
       if (pick === SKIP) continue;
       const s = slots!.find((x) => x.id === pick)!;
-      ids.push({ id: s.id, when: `${fmtDate(s.startsAt)} ${fmtTime(s.startsAt)} · ${s.arenaName}` });
+      ids.push({ id: s.id, when: `${fmtDate(s.startsAt)} ${fmtTime(s.startsAt)}` });
     }
     if (ids.length) {
       setBusy(tr('Booking…'));
@@ -232,7 +232,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: { id: stri
                     <span className="error"> {tr('This time is not free.')}</span>
                     <Select aria-label={`Choice for ${row.date}`} value={picks[openRow.i]!} onChange={(e) => { setChoices((c) => ({ ...c, [row.date]: e.target.value })); setOpenDate(null); }}>
                       <option value={UNDECIDED}>{tr('Choose another time…')}</option>
-                      {row.others.map((s) => <option key={s.id} value={s.id}>{s.time} · {s.arenaName}</option>)}
+                      {row.others.map((s) => <option key={s.id} value={s.id}>{s.time}</option>)}
                       <option value={SKIP}>{tr('Skip this date, take a later week')}</option>
                     </Select>
                   </div>

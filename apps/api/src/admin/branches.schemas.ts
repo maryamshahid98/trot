@@ -67,7 +67,14 @@ export const UpdateArena = z
   .object({ name: z.string().trim().min(1).max(LIMITS.arenaNameMax), maxCapacity: z.number().int().min(1).max(LIMITS.arenaCapacityMax), supportedLevels, active: z.boolean(), ...arenaDetails })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'send at least one field to change');
-export const CreateClosure = z.object({ from: isoTime, to: isoTime, reason });
+/** `cancelRides`: the manager has seen which rides are in the way and wants them cancelled. */
+/** A day on the branch's own clock, and the places on it. No places means all of them. */
+const date = z.string().refine(isDay, 'must be a date like 2026-12-31');
+export const DayQuery = z.object({ branchId: uuid.optional(), date });
+export const DayRides = DayQuery.extend({ placeIds: z.array(uuid).max(100).default([]) });
+export const CancelDay = DayRides.extend({ reason });
+
+export const CreateClosure = z.object({ from: isoTime, to: isoTime, reason, cancelRides: z.boolean().default(false) });
 
 export const CreateLeave = z.object({ staffId: uuid.optional(), from: isoTime, to: isoTime, reason: z.string().trim().max(LIMITS.reasonMax).optional() });
 export const ListLeave = z.object({ staffId: uuid.optional(), status: z.enum(['requested', 'approved', 'rejected']).optional(), from: isoTime.optional(), to: isoTime.optional() });

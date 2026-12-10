@@ -8,6 +8,8 @@ import type { Occurrence } from '../lib/types';
 import { qs, useQuery } from '../lib/useApi';
 import { DateField } from '../ui/DateField';
 import { Badge, Btn, Card, Load, Modal, Pager, PageHead, Table, Tabs } from '../ui/kit';
+import { useAuth } from '../auth/AuthContext';
+import { CancelRides } from './CancelRides';
 import { ClassDialog } from './ClassDialog';
 import { Reviews } from './Reviews';
 import { RiderDialog } from './people/RiderDialog';
@@ -59,6 +61,8 @@ export function Bookings() {
   const [offset, setOffset] = useState(0);
   const [openedAt] = useState(() => new Date().toISOString());
   const [open, setOpen] = useState<Row | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const { can } = useAuth();
   const today = todayLocal();
   const range = {
     upcoming: { from: openedAt, to: undefined, order: 'asc' },
@@ -77,6 +81,7 @@ export function Bookings() {
         <>
           <Tabs tabs={[{ id: 'upcoming', label: 'Upcoming' }, { id: 'today', label: 'Today' }, { id: 'past', label: 'Past' }, { id: 'all', label: 'All' }]} value={period} onChange={pick} />
           <DateField className="chip" type="date" aria-label="Day" value={period === 'day' ? day : ''} onChange={(e) => { if (e.target.value) { setDay(e.target.value); pick('day'); } }} />
+          {can('POST /day-cancel') && <Btn kind="danger" onClick={() => setCancelling(true)}>Cancel rides</Btn>}
         </>
       } />
       <div className="page">
@@ -103,6 +108,7 @@ export function Bookings() {
           )}</Load>
         </Card>
       </div>
+      {cancelling && branchId && <CancelRides branchId={branchId} date={period === 'day' ? day : today} onClose={() => setCancelling(false)} onDone={() => { setCancelling(false); q.reload(); }} />}
       {shown && <BookingDetail booking={shown} onClose={() => setOpen(null)} onChanged={q.reload} />}
     </>
   );

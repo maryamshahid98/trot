@@ -297,6 +297,8 @@ export class BookingsService {
           [occurrenceId, [WAITLIST_STATUS.ACTIVE, WAITLIST_STATUS.OFFERED], LIMITS.bookingsListLimit, WAITLIST_STATUS.OFFERED],
         )
       ).rows;
+      // Coaches run the ride; what a rider owes is not theirs to see.
+      if (user.role === ROLE.COACH) for (const b of bookings) b.owedMinor = null;
       return { occurrence: occ, bookings, waitlist };
     });
   }

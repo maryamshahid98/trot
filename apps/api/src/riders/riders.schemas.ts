@@ -90,7 +90,9 @@ export const UpdateRiderStaff = z
   .refine((v) => Object.keys(v).length > 0, 'send at least one field to change');
 
 // A level normally changes through an approved assessment. This is for correcting a mistake, so the reason is required.
-export const SetLevel = z.object({ level: z.enum(LEVELS), reason: plain(LIMITS.reasonMax) });
+/** `cancelRides`: the manager has seen the rides still ahead and wants them cancelled. */
+export const SetLevel = z.object({ level: z.enum(LEVELS), reason: plain(LIMITS.reasonMax), cancelRides: z.boolean().default(false) });
+export const LevelPreview = z.object({ level: z.enum(LEVELS) });
 export const SetStatus = z.object({ status: z.enum(SETTABLE_RIDER_STATUSES), reason: plain(LIMITS.reasonMax).optional(), from: day.optional(), until: day.optional() });
 
 export const ListRiders = z.object({

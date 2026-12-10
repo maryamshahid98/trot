@@ -4,6 +4,7 @@ export interface Occurrence {
   id: string; title: string; format: string; minLevel: string; status: string; capacity: number; priceMinor: number;
   arenaId: string; arenaName: string; coachId: string; coachName: string; rideTypeId: string | null; minAgeYears: number | null;
   startsAt: string; endsAt: string; seriesId?: string | null; slotId?: string | null; booked: number; horses: string | null;
+  riders?: string[] | null;
 }
 export interface Rider { id: string; fullName: string; dateOfBirth: string; level: string; status: string; isWalkIn: boolean; createdAt: string }
 export interface DirectoryRider {
@@ -29,6 +30,8 @@ export interface Arena { autoMonths?: number | null; slotMinutes?: number; slotW
 export interface Slot { outsideTimings?: boolean;
   id: string; startsAt: string; endsAt: string; arenaId: string; arenaName: string; arenaLevels?: string[]; outdoor: boolean; coachId: string; coachName: string;
   capacity: number; booked: number; blocked: string | null;
+  /** The riders holding a place; null for someone who may not see names. */
+  riders?: string[] | null;
   rideTypes: { id: string; name: string; priceMinor: number; durationMinutes: number; packageAdjust: number }[];
 }
 export interface Staff { id: string; fullName: string; role: string }

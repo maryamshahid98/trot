@@ -12,11 +12,12 @@ import { parse } from '../common/validate.ts';
 import { ACCOUNT_STATUS, AUDIT, ENTITY, PG_ERROR, RELATION, RIDER_PROBLEM, RIDER_STATUS, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import {
-  AddGuardian, CreateFamily, CreateRider, LoginEmail, RiderDirectory, SaveAccount, SetLogin, GuardianParams, IdParam, ListRiders, SetLevel, SetStatus, UpdateGuardian, UpdateRiderCustomer, UpdateRiderStaff,
+  AddGuardian, CreateFamily, CreateRider, LoginEmail, RiderDirectory, SaveAccount, SetLogin, GuardianParams, IdParam, ListRiders, LevelPreview, SetLevel, SetStatus, UpdateGuardian, UpdateRiderCustomer, UpdateRiderStaff,
 } from './riders.schemas.ts';
 import { pgErrorCode } from '../common/errors.ts';
 import type { Tx } from '../common/sql.ts';
 import { NO_MEDICAL } from '../auth/titles.ts';
+import { cancelForLevelChange, ridesAhead } from './level-change.ts';
 
 const isCustomer = (u: AuthUser) => u.role === ROLE.CUSTOMER;
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
@@ -441,17 +442,41 @@ export class RidersService {
     });
   }
 
+  /** What changing the level would cancel, asked before saving so the manager can decide. Changes nothing. */
+  async previewLevel(rawId: string, query: unknown, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    const { level } = parse(LevelPreview, query);
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+      const r = await this.load(c, id, user, 'r.id, r.level');
+      if (r.level === level) return { rides: [], limitedPackage: null };
+      // A package limited to other levels will not pay for rides of the new one.
+      const limited = (await c.query(
+        `SELECT pt.name, pt.levels::text[] AS levels FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id
+          WHERE rp.rider_id = $1 AND rp.status IN ('active','frozen') AND (rp.valid_until IS NULL OR rp.valid_until > now())
+            AND cardinality(pt.levels) > 0 AND NOT ($2 = ANY (pt.levels::text[])) LIMIT 1`,
+        [id, level],
+      )).rows[0] as { name: string; levels: string[] } | undefined;
+      return { rides: await ridesAhead(c, id), limitedPackage: limited ?? null };
+    });
+  }
+
+  /**
+   * Changes a rider's level. Rides still ahead were booked for the old level, so they are cancelled with it, once the manager has
+   * said so: the level and every cancellation are saved together.
+   */
   async setLevel(rawId: string, body: unknown, user: AuthUser) {
     const { id } = parse(IdParam, { id: rawId });
-    const { level, reason } = parse(SetLevel, body);
+    const { level, reason, cancelRides } = parse(SetLevel, body);
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
       const r = await this.load(c, id, user, 'r.id, r.branch_id AS "branchId", r.level', true);
-      if (r.level !== level) {
-        await c.query(`UPDATE riders SET level = $2 WHERE id = $1`, [id, level]);
-        await c.query(`INSERT INTO rider_level_history (branch_id, rider_id, from_level, to_level, reason, changed_by, note) VALUES ($1,$2,$3,$4,'correction',$5,$6)`, [r.branchId, id, r.level, level, user.id, reason]);
-        await writeAudit(c, user, r.branchId, AUDIT.RIDER_LEVEL, ENTITY.RIDER, id, { from: r.level, to: level, reason });
-      }
-      return { id, level };
+      if (r.level === level) return { id, level, ridesCancelled: 0 };
+      const ahead = await ridesAhead(c, id);
+      if (ahead.length && !cancelRides) throw new ConflictException(problem(`This rider has ${ahead.length} ride(s) booked ahead. Changing the level cancels them.`, RIDER_PROBLEM.RIDES_AHEAD));
+      await c.query(`UPDATE riders SET level = $2 WHERE id = $1`, [id, level]);
+      await cancelForLevelChange(c, { id, branchId: r.branchId, level }, ahead, user);
+      await c.query(`INSERT INTO rider_level_history (branch_id, rider_id, from_level, to_level, reason, changed_by, note) VALUES ($1,$2,$3,$4,'correction',$5,$6)`, [r.branchId, id, r.level, level, user.id, reason]);
+      await writeAudit(c, user, r.branchId, AUDIT.RIDER_LEVEL, ENTITY.RIDER, id, { from: r.level, to: level, reason, ridesCancelled: ahead.length });
+      return { id, level, ridesCancelled: ahead.length };
     });
   }
 

@@ -29,12 +29,49 @@ export interface FreeTime {
   outdoor: boolean;
   coachId: string;
   coachName: string;
+  /** Everyone who could take it: its own coach when riders are in, otherwise every coach of the arena who is free. */
+  coaches: string[];
   capacity: number;
   booked: number;
   places: number;
 }
 
 export const timeKey = (arenaId: string, startsAt: Date, minutes: number) => `${arenaId}_${startsAt.getTime()}_${minutes}`;
+
+/** Which place at one time is filled first: the one with most riders already in, then by name (Arena 1 before Arena 2). */
+export const fillFirst = (a: FreeTime, b: FreeTime) => b.booked - a.booked || a.arenaName.localeCompare(b.arenaName, 'en', { numeric: true });
+
+/**
+ * Each time once, however many arenas have it: whoever books chooses a time, not an arena. The places are added together, and the
+ * id says "any of them", so the arena is chosen when the booking is made. A time only one arena has is left as it is. An arena
+ * counts only if there is a coach for it besides those the others need: one coach cannot be in two arenas.
+ */
+export function oneEachTime(times: FreeTime[]): (FreeTime & { arenaIds: string[] })[] {
+  const byTime = new Map<string, FreeTime[]>();
+  for (const t of times) {
+    const key = `${t.startsAt.getTime()}_${t.endsAt.getTime()}`;
+    byTime.set(key, [...(byTime.get(key) ?? []), t]);
+  }
+  const sum = (list: FreeTime[], of: (t: FreeTime) => number) => list.reduce((n, t) => n + of(t), 0);
+  return [...byTime.values()].map((all) => {
+    // Which arena each coach would take. Making room for one may move another coach's arena to someone else who can take it.
+    const has = new Map<string, FreeTime>();
+    const take = (t: FreeTime, tried: Set<string>): boolean => t.coaches.some((coach) => {
+      if (tried.has(coach)) return false;
+      tried.add(coach);
+      const other = has.get(coach);
+      if (other && !take(other, tried)) return false;
+      has.set(coach, t);
+      return true;
+    });
+    const list = [...all].sort(fillFirst).filter((t) => take(t, new Set()));
+    const first = list[0]!;
+    const arenaIds = list.map((t) => t.arenaId);
+    if (list.length === 1) return { ...first, arenaIds };
+    const minutes = (first.endsAt.getTime() - first.startsAt.getTime()) / MS.minute;
+    return { ...first, arenaIds, id: `${timeKey(first.arenaId, first.startsAt, minutes)}_any`, capacity: sum(list, (t) => t.capacity), booked: sum(list, (t) => t.booked), places: sum(list, (t) => t.places) };
+  });
+}
 
 interface Span { from: number; to: number }
 const overlaps = (a: Span, b: Span) => a.from < b.to && b.from < a.to;
@@ -195,6 +232,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
       if (!busy(next) && !away(next)) coachId = next;
     }
     if (!coachId) continue;
+    const coaches = shared ? [coachId] : [coachId, ...place.coaches.filter((x) => x !== coachId && !busy(x) && !away(x))];
     const size = place.offSite ? (t.outdoorCapacity ?? place.maxCapacity) : place.maxCapacity;
     // Rides in the same place share its capacity, whatever their type or length.
     const inPlace = sessions.filter((s) => s.arenaId === place.id && overlaps(span(s), at)).reduce((n, s) => n + s.riders, 0);
@@ -205,7 +243,7 @@ export async function freeTimes(c: Tx, q: { branchId: string; rideTypeId: string
     const booked = shared?.booked ?? 0;
     out.push({
       id: shared?.id ?? timeKey(place.id, w.startsAt, t.minutes), date: w.date, startsAt: w.startsAt, endsAt: w.endsAt, arenaId: place.id, arenaName: place.name, arenaLevels: place.levels ?? [], outdoor: place.offSite,
-      coachId, coachName: names.get(coachId) ?? '', capacity: booked + free, booked, places: free,
+      coachId, coachName: names.get(coachId) ?? '', coaches, capacity: booked + free, booked, places: free,
     });
   }
   return out;

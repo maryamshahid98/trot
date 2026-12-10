@@ -62,7 +62,7 @@ function MoveToSlot({ booking, onClose, onDone }: { booking: Changeable; onClose
           <DateSlots branchId={branchId} rideTypeId={booking.rideTypeId} riderId={booking.riderId} hide={booking.slotId} full={false}
             picked={target ? [target] : []} onToggle={(s) => setTarget((t) => (t?.id === s.id ? null : s))} />
         ) : <div className="note">{tr('This booking cannot be moved here.')}</div>}
-        {target && <p className="sub">{tr('New time')}: <b>{fmtDateTime(target.startsAt)}</b> · {target.arenaName}</p>}
+        {target && <p className="sub">{tr('New time')}: <b>{fmtDateTime(target.startsAt)}</b></p>}
         {booking.seriesId && <span className="hint">{tr('Only this date moves.')}</span>}
         {error && <div className="error" role="alert">{error}</div>}
         <div className="form-actions">

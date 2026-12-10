@@ -218,7 +218,7 @@ export const LIMITS = {
   generateMaxSessions: 400,
   generateMaxTypes: 20,
   moneyDueListLimit: 1000, // most rows on the "unpaid" and "refunds due" lists
-  notificationImmediateBatch: 20, // most messages per branch sent while a request is being answered
+  notificationImmediateBatch: 60, // most messages per branch sent while a request is being answered
   notificationLeaseMinutes: 5, // a message claimed by a sender that then died is picked up again after this long
   notificationMaxAttempts: 5,
   reasonMax: 500,
@@ -317,6 +317,7 @@ export const RIDER_PROBLEM = {
   DOCUMENT_ALREADY_EXPIRED: 'DOCUMENT_ALREADY_EXPIRED',
   GUARDIAN_NOT_ELIGIBLE: 'GUARDIAN_NOT_ELIGIBLE',
   LAST_GUARDIAN: 'LAST_GUARDIAN',
+  RIDES_AHEAD: 'RIDES_AHEAD',
 } as const;
 
 /** Codes for attendance, class lifecycle and the waitlist. */
@@ -363,6 +364,7 @@ export const PAYMENT_PROBLEM = {
   SAME_STATUS: 'SAME_STATUS',
   NEEDS_MANAGER: 'NEEDS_MANAGER',
   OVER_REFUND: 'OVER_REFUND',
+  PACKAGE_IN_USE: 'PACKAGE_IN_USE',
 } as const;
 
 // ---------- horses ----------

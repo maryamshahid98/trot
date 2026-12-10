@@ -21,6 +21,15 @@ const TYPE_COLS = `pt.id, pt.name, pt.classes, pt.price_minor AS "priceMinor", p
 const LIMIT_COLUMNS: Record<string, [string, string]> = { levels: ['levels', '::level[]'] };
 const MS_DAY = 86_400_000;
 
+/**
+ * SQL: the rider_packages row `rp` is not finished with, so its rider cannot be sold another. It still has rides to book or rides
+ * booked but not ridden, or money to pay. Expiry ends the rides but not the money; only cancelling the package does that.
+ */
+const inUseSql = (rp: string) => `(${dueSql(rp)} > 0 OR (${rp}.status IN ('active','frozen') AND (${rp}.valid_until IS NULL OR ${rp}.valid_until > now()) AND (
+     coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = ${rp}.id), 0) > 0
+  OR coalesce((SELECT -sum(l.delta) FROM package_ledger l JOIN bookings b ON b.id = l.booking_id
+                WHERE l.rider_package_id = ${rp}.id AND l.reason IN ('use','return') AND b.status IN ('pending_office_payment','confirmed','checked_in')), 0) > 0)))`;
+
 @Injectable()
 export class PackagesService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
@@ -110,7 +119,7 @@ export class PackagesService {
         await c.query(
           `SELECT rp.id, rp.number, rp.status, rp.purchased_at AS "purchasedAt", rp.valid_until AS "validUntil", pt.name, rp.rider_id AS "riderId",
                   coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id), 0)::int AS balance,
-                  pt.classes AS "ridesTotal",
+                  pt.classes AS "ridesTotal", ${inUseSql('rp')} AS "inUse",
                   (SELECT coalesce(-sum(l.delta), 0) FROM package_ledger l JOIN bookings b ON b.id = l.booking_id WHERE l.rider_package_id = rp.id AND l.reason IN ('use','return') AND b.status IN ('pending_office_payment','confirmed','checked_in'))::int AS booked,
                   (SELECT coalesce(-sum(l.delta), 0) FROM package_ledger l JOIN bookings b ON b.id = l.booking_id WHERE l.rider_package_id = rp.id AND l.reason IN ('use','return') AND b.status IN ('completed','no_show'))::int AS used,
                   pt.default_ride_type_id AS "defaultRideTypeId", pt.levels::text[] AS levels, coalesce((SELECT sum(l.delta) FROM package_ledger l WHERE l.rider_package_id = rp.id AND l.reason = 'purchase'), 0)::int AS "ridesUnlocked",
@@ -151,7 +160,7 @@ export class PackagesService {
     return r;
   }
 
-  /** The desk sells a package, paid at once or in parts: the package, its invoice, the first receipt and the rides it pays for, all or nothing. */
+  /** The desk sells a package, paid at once or in parts: the package, its invoice, the first receipt and all its rides, all or nothing. */
   async sell(rawId: string, body: unknown, user: AuthUser) {
     const { id: riderId } = parse(IdParam, { id: rawId });
     const b = parse(SellPackage, body);
@@ -160,6 +169,9 @@ export class PackagesService {
       if (rider.status !== RIDER_STATUS.ACTIVE) throw new UnprocessableEntityException(problem('Only an approved rider can buy a package.', PAYMENT_PROBLEM.RIDER_NOT_ACTIVE));
       const type = (await c.query(`SELECT id, name, branch_id AS "branchId", classes, price_minor AS "priceMinor", discount_minor AS "discountMinor", valid_days AS "validDays", active FROM package_types WHERE id = $1`, [b.packageTypeId])).rows[0];
       if (!type || !type.active || type.branchId !== rider.branchId) throw new UnprocessableEntityException(problem('That package is not on sale for this rider\'s branch.', PAYMENT_PROBLEM.PACKAGE_TYPE_UNAVAILABLE));
+      // The rider is locked above, so two desks selling at once cannot both get past this.
+      const held = (await c.query(`SELECT pt.name, ${dueSql('rp')} > 0 AS owes FROM rider_packages rp JOIN package_types pt ON pt.id = rp.package_type_id WHERE rp.rider_id = $1 AND ${inUseSql('rp')} LIMIT 1`, [riderId])).rows[0];
+      if (held) throw new ConflictException(problem(held.owes ? `Money is still owed for "${held.name}". A new package can be sold once it is paid.` : `This rider has not used up "${held.name}" yet. A new package can be sold once it is used up.`, PAYMENT_PROBLEM.PACKAGE_IN_USE));
       const price = type.priceMinor as number;
       const discount = b.discountMinor ?? (type.discountMinor as number);
       if (discount > price) throw new UnprocessableEntityException(problem('The discount is more than the price.', PAYMENT_PROBLEM.AMOUNT_MISMATCH));
@@ -181,13 +193,13 @@ export class PackagesService {
       // A free package has nothing to receipt.
       const receipt = paid > 0 ? await issueReceipt(c, { branchId: rider.branchId, riderId, amountMinor: paid, method: b.method, terminalRef: b.terminalRef, packageId: pk.id, userId: user.id }) : null;
       if (receipt) await issuePackageInvoice(c, { branchId: rider.branchId, riderId, packageId: pk.id, description: `${type.name} (${type.classes} classes)`, grossMinor: total, receiptId: paid === total ? receipt.id : undefined, userId: user.id });
-      const unlocked = await unlockRides(c, pk.id, type.classes, paid, total, pk.id, user.id);
+      const unlocked = await unlockRides(c, pk.id, type.classes, pk.id, user.id);
       await writeAudit(c, user, rider.branchId, AUDIT.PACKAGE_SELL, ENTITY.PACKAGE, pk.id, { riderId, packageTypeId: type.id, receipt: receipt?.number ?? null, totalMinor: total, discountMinor: discount, paidMinor: paid });
       return { id: pk.id as string, classes: type.classes as number, validUntil, receipt, totalMinor: total, paidMinor: paid, dueMinor: total - paid, ridesUnlocked: unlocked };
     });
   }
 
-  /** The next installment of a package: a receipt, more rides, and the invoice paid when nothing is left. */
+  /** The next installment of a package: a receipt, and the invoice paid when nothing is left. */
   async pay(rawId: string, body: unknown, user: AuthUser) {
     const { id } = parse(IdParam, { id: rawId });
     const b = parse(PayPackage, body);
@@ -201,7 +213,7 @@ export class PackagesService {
         )
       ).rows[0];
       if (!pk) throw new NotFoundException('Package not found.');
-      if (pk.status !== PACKAGE_STATUS.ACTIVE && pk.status !== PACKAGE_STATUS.FROZEN) throw new ConflictException(problem(`A ${pk.status} package cannot be paid for.`, PAYMENT_PROBLEM.PACKAGE_STATUS_LOCKED));
+      if (pk.status !== PACKAGE_STATUS.ACTIVE && pk.status !== PACKAGE_STATUS.FROZEN && pk.status !== PACKAGE_STATUS.EXPIRED) throw new ConflictException(problem(`A ${pk.status} package cannot be paid for.`, PAYMENT_PROBLEM.PACKAGE_STATUS_LOCKED));
       // Read after the lock, so a payment just made by someone else is counted.
       const now = (
         await c.query(`SELECT ${dueSql('rp')} AS due, ${paidSql('rp.id')} AS paid, (SELECT i.id FROM invoices i WHERE i.rider_package_id = rp.id) AS "invoiceId" FROM rider_packages rp WHERE rp.id = $1`, [id])
@@ -212,7 +224,7 @@ export class PackagesService {
       const receipt = await issueReceipt(c, { branchId: pk.branchId, riderId: pk.riderId, amountMinor: b.amountMinor, method: b.method, terminalRef: b.terminalRef, packageId: id, userId: user.id });
       const due = now.due - b.amountMinor;
       if (due === 0) await markInvoicePaid(c, now.invoiceId!, receipt.id);
-      const unlocked = await unlockRides(c, id, pk.classes, now.paid + b.amountMinor, pk.totalMinor, receipt.id, user.id);
+      const unlocked = pk.status === PACKAGE_STATUS.EXPIRED ? 0 : await unlockRides(c, id, pk.classes, receipt.id, user.id);
       await writeAudit(c, user, pk.branchId, AUDIT.PAYMENT_RECORD, ENTITY.PACKAGE, id, { amountMinor: b.amountMinor, method: b.method, receipt: receipt.number, dueMinor: due });
       return { id, receipt, dueMinor: due, ridesUnlocked: unlocked };
     });
@@ -249,7 +261,9 @@ export class PackagesService {
       if (!pk) throw new NotFoundException('Package not found.');
       if (pk.status === b.status) throw new ConflictException(problem(`The package is already ${b.status}.`, PAYMENT_PROBLEM.SAME_STATUS));
       // Only a package that is in use can be frozen or cancelled, and a cancelled one stays cancelled (refund the balance with an adjustment).
-      const movable = pk.status === PACKAGE_STATUS.ACTIVE || pk.status === PACKAGE_STATUS.FROZEN;
+      const writeOff = pk.status === PACKAGE_STATUS.EXPIRED && b.status === PACKAGE_STATUS.CANCELLED
+        && ((await c.query(`SELECT 1 FROM invoices WHERE rider_package_id = $1 AND status = 'issued'`, [id])).rowCount ?? 0) > 0;
+      const movable = pk.status === PACKAGE_STATUS.ACTIVE || pk.status === PACKAGE_STATUS.FROZEN || writeOff;
       if (!movable) throw new ConflictException(problem(`A ${pk.status} package cannot be changed.`, PAYMENT_PROBLEM.PACKAGE_STATUS_LOCKED));
       await c.query(`UPDATE rider_packages SET status = $2 WHERE id = $1`, [id, b.status]);
       if (b.status === PACKAGE_STATUS.CANCELLED) await voidPackageInvoice(c, id);

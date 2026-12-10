@@ -195,8 +195,7 @@ export async function evaluate(
     // Some rides take more than one from a package, and a package paid in parts holds only the rides paid for.
     const cost = (p.occ as { packageAdjust?: number }).packageAdjust ?? 1;
     if (pk.found && pk.balance < cost) {
-      const owes = (await c.query(`SELECT 1 FROM invoices WHERE rider_package_id = $1 AND status = 'issued'`, [p.packageId])).rowCount;
-      const why = owes ? 'Take the next installment to unlock more rides.' : pk.balance > 0 ? `This ride takes ${cost} from a package and only ${pk.balance} is left.` : 'No classes left in the package.';
+      const why = pk.balance > 0 ? `This ride takes ${cost} from a package and only ${pk.balance} is left.` : 'No classes left in the package.';
       problems.push({ code: PROBLEM.NO_PACKAGE_BALANCE, message: why });
       packageShort = true;
     }
@@ -222,6 +221,9 @@ export async function evaluate(
   }
   const e = checkEligibility({ rider, occurrence: p.occ, now: p.now, policy: p.policy, payWith: p.payWith, packageBalance, riderBookings, dayKeyOf: dayKeyFor(tz) });
   // A missing package already has its own, clearer reason.
+  // A rider rides only in an arena set for their own level. One with no levels set, or an outdoor place, takes anybody.
+  const arena = (await c.query(`SELECT name, supported_levels::text[] AS levels FROM arenas WHERE id = $1 AND NOT off_site`, [p.occ.arenaId])).rows[0] as { name: string; levels: string[] | null } | undefined;
+  if (arena?.levels?.length && !arena.levels.includes(rider.level)) problems.push({ code: 'ARENA_NOT_FOR_LEVEL', message: `${arena.name} is not for ${rider.level} riders.` });
   const reasons = [...problems, ...e.reasons.filter((r) => !(r.code === 'NO_PACKAGE_BALANCE' && (packageMissing || packageShort)))];
   return { kind: 'checked', reasons, inClass, offered };
 }

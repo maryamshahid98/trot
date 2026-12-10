@@ -160,7 +160,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
       const pick = picks[i]!;
       if (pick === SKIP) continue;
       const s = slots!.find((x) => x.id === pick)!;
-      ids.push({ id: s.id, when: `${fmtDate(s.startsAt)} ${fmtTime(s.startsAt)} · ${s.arenaName}` });
+      ids.push({ id: s.id, when: `${fmtDate(s.startsAt)} ${fmtTime(s.startsAt)}` });
     }
     if (ids.length) {
       setBusy(tr('Booking…'));
@@ -257,7 +257,7 @@ export function PlanBooking({ rider, pkg, onClose, onDone }: { rider: Mine; pkg:
                     <Text style={{ fontFamily: font.semi }}>{dayLabel(row.date)} · {row.time}</Text>
                     <ErrorText>{tr('This time is not free.')}</ErrorText>
                     <Row>
-                      {row.others.map((s) => <Pill key={s.id} text={`${s.time} · ${s.arenaName}`} on={picks[openRow.i] === s.id} onPress={() => { setChoices((c) => ({ ...c, [row.date]: s.id })); setOpenDate(null); }} />)}
+                      {row.others.map((s) => <Pill key={s.id} text={s.time} on={picks[openRow.i] === s.id} onPress={() => { setChoices((c) => ({ ...c, [row.date]: s.id })); setOpenDate(null); }} />)}
                       <Pill text={tr('Skip this date, take a later week')} on={picks[openRow.i] === SKIP} onPress={() => { setChoices((c) => ({ ...c, [row.date]: SKIP })); setOpenDate(null); }} />
                     </Row>
                   </View>

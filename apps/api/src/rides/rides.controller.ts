@@ -23,6 +23,13 @@ export class RidesController {
   @Get('slots') @Roles(...READERS)
   listSlots(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.list(q, u); }
 
+  /** The dashboard calendar: every arena and outdoor place, and the times nobody has booked. */
+  @Get('calendar') @Roles(ROLE.COACH, ...MANAGERS)
+  calendar(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.calendar(q, u); }
+
+  @Get('calendar/filled') @Roles(...MANAGERS)
+  filled(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.filled(q, u); }
+
   /** Free times, worked out as asked. */
   @Get('availability') @Roles(...READERS)
   availability(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.slots.availability(q, u); }

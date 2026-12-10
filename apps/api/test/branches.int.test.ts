@@ -2,7 +2,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, BRANCH, ctx, makeAccount, makeArena, makeBranch, randomDay, startApp, stopApp, tokenFor, PAPERS_ON } from './helpers.ts';
 import { codes, DAY, HOUR, makeClass } from './booking-helpers.ts';
-import { auditActions, customer, post, staff } from './flow-helpers.ts';
+import { auditActions, customer, directBooking, post, staff } from './flow-helpers.ts';
 import type { Json } from './helpers.ts';
 
 before(startApp);
@@ -194,6 +194,35 @@ describe('arenas', () => {
     assert.equal((await del(`/arenas/${arena}/closures/${created.body.id}`, manager.token)).status, 200);
     assert.equal((await del(`/arenas/${arena}/closures/${created.body.id}`, manager.token)).status, 404);
     assert.deepEqual((await auditActions(created.body.id)), ['arena.closure_create', 'arena.closure_delete']);
+  });
+
+  test('closing over booked rides: previewed first, then cancelled with the riders and the coach told', async () => {
+    const manager = await staff('manager');
+    const arena = await makeArena();
+    const day = randomDay();
+    const classId = await makeClass({ startsAt: day + 8 * HOUR, arenaId: arena });
+    const family = await customer();
+    const booking = await directBooking({ occurrenceId: classId, riderId: family.riderId, status: 'confirmed', payWith: 'office' });
+    const coachId = (await ctx.admin.query(`SELECT coach_id FROM occurrences WHERE id = $1`, [classId])).rows[0].coach_id;
+    const closure = { from: iso(day), to: iso(day + DAY), reason: 'Flooded' };
+    const state = async () => (await ctx.admin.query(`SELECT o.status AS ride, b.status AS booking FROM occurrences o JOIN bookings b ON b.occurrence_id = o.id WHERE b.id = $1`, [booking])).rows[0];
+
+    const preview = await post(`/arenas/${arena}/closures/preview`, manager.token, closure);
+    assert.equal(preview.status, 201, preview.text);
+    assert.deepEqual(preview.body.rides.map((r: Json) => [r.id, r.riders.length, r.riders[0].paid, r.riders[0].emailed]), [[classId, 1, false, true]]);
+    assert.deepEqual(await state(), { ride: 'published', booking: 'confirmed' });
+    assert.equal((await post(`/arenas/${arena}/closures/preview`, (await staff('reception')).token, closure)).status, 403);
+    assert.equal((await post(`/arenas/${arena}/closures`, manager.token, closure)).status, 409);
+
+    const saved = await post(`/arenas/${arena}/closures`, manager.token, { ...closure, cancelRides: true });
+    assert.equal(saved.status, 201, saved.text);
+    assert.equal(saved.body.ridesCancelled, 1);
+    assert.deepEqual(await state(), { ride: 'cancelled', booking: 'cancelled' });
+    const told = async (account: string, event: string) => (await ctx.admin.query(`SELECT body FROM notification_outbox WHERE account_id = $1 AND event = $2`, [account, event])).rows as { body: string }[];
+    assert.equal((await told(family.id, 'class.cancelled')).length, 1);
+    const coachMail = await told(coachId, 'coach.rides_cancelled');
+    assert.equal(coachMail.length, 1);
+    assert.match(coachMail[0]!.body, /Flooded[\s\S]*1 rider/);
   });
 
   test('a cancelled class does not stop a closure', async () => {

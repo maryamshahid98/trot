@@ -2,8 +2,8 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, BRANCH, ctx, makeBranch, randomDay, startApp, stopApp } from './helpers.ts';
-import { balanceOf, codes, readyRider, makePackage } from './booking-helpers.ts';
-import { customer, post, staff } from './flow-helpers.ts';
+import { balanceOf, codes, makeClass, readyRider, makePackage } from './booking-helpers.ts';
+import { customer, directBooking, post, staff } from './flow-helpers.ts';
 import type { Json } from './helpers.ts';
 
 let R: Awaited<ReturnType<typeof staff>>;
@@ -329,21 +329,55 @@ describe('arenas offered to a rider', () => {
     for (const levels of [['beginner'], ['advanced'], ['beginner', 'intermediate', 'advanced']]) {
       const id = await arena();
       await ctx.admin.query(`UPDATE arenas SET supported_levels = $2::text[]::level[] WHERE id = $1`, [id, levels]);
+      // A coach each: arenas sharing one could not all run at the same time.
+      await ctx.admin.query(`UPDATE arena_coaches SET coach_id = $2 WHERE arena_id = $1`, [id, (await staff('coach')).id]);
       made.push(id);
     }
     const day = new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10);
     const offered = async (level: string) => {
       const riderId = await readyRider({ level });
       const times = (await api('GET', `/availability?branchId=${BRANCH}&rideTypeId=${ride}&riderId=${riderId}&from=${day}&to=${day}`, { token: R.token })).body.times as Json[];
-      return made.map((id) => times.some((t) => t.arenaId === id));
+      return made.map((id) => times.some((t) => t.arenaIds.includes(id)));
     };
-    // Each time says what level its arena is for, so two arenas at the same time can be told apart.
-    const beginnerTimes = (await api('GET', `/availability?branchId=${BRANCH}&rideTypeId=${ride}&riderId=${await readyRider({ level: 'beginner' })}&from=${day}&to=${day}`, { token: R.token })).body.times as Json[];
-    assert.deepEqual(beginnerTimes.find((t) => t.arenaId === made[0])?.arenaLevels, ['beginner']);
-    assert.deepEqual(beginnerTimes.find((t) => t.arenaId === made[2])?.arenaLevels, ['beginner', 'intermediate', 'advanced']);
     assert.deepEqual(await offered('beginner'), [true, false, true]);
     assert.deepEqual(await offered('intermediate'), [false, false, true]);
     assert.deepEqual(await offered('advanced'), [false, true, true]);
+  });
+});
+
+describe('a time two arenas share', () => {
+  test('is offered once with the places of both, and one arena is filled before the next', async () => {
+    const ride = await rideType();
+    const first = await openedArena(2);
+    const second = await openedArena(2);
+    const own = [await staff('coach'), await staff('coach')];
+    await ctx.admin.query(`DELETE FROM arena_coaches WHERE arena_id = ANY($1::uuid[])`, [[first.arenaId, second.arenaId]]);
+    await ctx.admin.query(`INSERT INTO arena_coaches (arena_id, coach_id) VALUES ($1,$2), ($3,$4)`, [first.arenaId, own[0]!.id, second.arenaId, own[1]!.id]);
+    const names = (await ctx.admin.query(`SELECT id, name, max_capacity AS n FROM arenas WHERE id = ANY($1::uuid[])`, [[first.arenaId, second.arenaId]])).rows as { id: string; name: string; n: number }[];
+    await ctx.admin.query(`UPDATE arenas SET max_capacity = 1 WHERE id = ANY($1::uuid[])`, [names.map((x) => x.id)]);
+    await ctx.admin.query(`INSERT INTO ride_type_arenas (ride_type_id, arena_id) SELECT $1, unnest($2::uuid[])`, [ride, names.map((x) => x.id)]);
+    const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const times = async () => (await api('GET', `/availability?branchId=${BRANCH}&rideTypeId=${ride}&from=${day}&to=${day}`, { token: R.token })).body.times as Json[];
+    const before = await times();
+    assert.equal(new Set(before.map((t) => t.startsAt)).size, before.length, 'no time twice');
+    const shared = before.find((t) => t.arenaIds.length === 2)!;
+    assert.equal(shared.places, 2);
+    const book = async () => post(`/slots/${shared.id}/bookings`, R.token, { riderId: await readyRider(), rideTypeId: ride, payWith: 'office' });
+    const one = await book();
+    assert.equal(one.status, 201, one.text);
+    assert.equal((await times()).find((t) => t.startsAt === shared.startsAt)!.places, 1);
+    // The same choice, made before the first arena filled, goes to the other.
+    const two = await book();
+    assert.equal(two.status, 201, two.text);
+    const used = (await ctx.admin.query(`SELECT DISTINCT arena_id FROM occurrences WHERE id = ANY($1::uuid[])`, [[one.body.occurrenceId, two.body.occurrenceId]])).rowCount;
+    assert.equal(used, 2);
+    assert.equal((await times()).some((t) => t.startsAt === shared.startsAt), false, 'full in both');
+    assert.deepEqual(codes(await book()), ['SLOT_BLOCKED']);
+
+    // With one coach between them, only one arena can run at a time, so only its places are offered.
+    await ctx.admin.query(`UPDATE arena_coaches SET coach_id = $2 WHERE arena_id = $1`, [second.arenaId, own[0]!.id]);
+    const later = (await times()).find((t) => t.startsAt !== shared.startsAt)!;
+    assert.deepEqual([later.places, later.arenaIds.length], [1, 1]);
   });
 });
 
@@ -435,5 +469,98 @@ describe('how far ahead a ride can be booked', () => {
     assert.equal((await set('2027-02-30')).status, 400);
     assert.equal((await set(null)).status, 200);
     assert.deepEqual(await ahead(1500), { count: 3, last: null });
+  });
+});
+
+describe('rider names on the calendar', () => {
+  test('the owner and manager see every name, a coach only their own, others and customers none', async () => {
+    const type = await rideType();
+    const { slots, day, arenaId } = await openedArena();
+    const riderId = await readyRider();
+    const name = (await ctx.admin.query(`SELECT full_name AS n FROM riders WHERE id = $1`, [riderId])).rows[0].n as string;
+    const made = await book(slots[0]!.id, riderId, type);
+    assert.equal(made.status, 201, made.text);
+    const mine = await staff('coach');
+    const other = await staff('coach');
+    await ctx.admin.query(`UPDATE slots SET coach_id = $2 WHERE id = $1`, [slots[0]!.id, mine.id]);
+    await ctx.admin.query(`UPDATE occurrences SET coach_id = $2 WHERE slot_id = $1`, [slots[0]!.id, mine.id]);
+    const seen = async (token: string) => {
+      const range = `branchId=${BRANCH}&from=${day}T00:00:00Z&to=${day}T23:59:00Z`;
+      const slot = ((await api('GET', `/slots?${range}`, { token })).body.slots as Json[]).find((s) => s.id === slots[0]!.id)!;
+      const ride = ((await api('GET', `/schedule?${range}&kind=ride`, { token })).body as Json[]).find((o) => o.arenaId === arenaId);
+      return { slot: slot.riders, ride: ride?.riders };
+    };
+    for (const who of [await staff('owner'), M, mine]) assert.deepEqual(await seen(who.token), { slot: [name], ride: [name] });
+    assert.deepEqual(await seen(R.token), { slot: null, ride: null });
+    // Another coach is not given the ride at all, and no names on the slot.
+    assert.deepEqual(await seen(other.token), { slot: null, ride: undefined });
+    const family = await customer();
+    assert.equal((await seen(family.token)).slot, null);
+    // In the slot window the coach is told who is riding, not what they owe.
+    const owed = async (token: string) => ((await api('GET', `/bookings?occurrenceId=${made.body.occurrenceId}`, { token })).body.bookings as Json[]).map((b) => b.owedMinor);
+    assert.deepEqual(await owed(M.token), [10000]);
+    assert.deepEqual(await owed(mine.token), [null]);
+  });
+});
+
+describe('the dashboard calendar', () => {
+  test('lists arenas and outdoor places with the times nobody has booked', async () => {
+    const type = await rideType();
+    const arenaId = await arena();
+    const day = dayText();
+    const name = uniq('Beach');
+    const beach = await rideType({ inArena: false, location: name, outdoorCapacity: 4 });
+    const set = await api('POST', `/ride-types/${beach}/slot-schedule`, { token: M.token, body: { weekdays: [0, 1, 2, 3, 4, 5, 6], hours: [{ from: '08:00', to: '10:00' }], coachIds: [(await staff('coach')).id] } });
+    assert.ok(set.status < 300, set.text);
+    const plan = async (token = M.token) => api('GET', `/calendar?branchId=${BRANCH}&from=${day}&to=${day}`, { token });
+    const read = async () => {
+      const r = await plan();
+      assert.equal(r.status, 200, r.text);
+      const here = (n: string) => (r.body.times as Json[]).filter((x) => x.arenaName === n);
+      const arenaName = (r.body.places as Json[]).find((x) => x.id === arenaId)!.name as string;
+      return { places: r.body.places as Json[], arena: here(arenaName), beach: here(name) };
+    };
+    const before = await read();
+    assert.equal(before.places.find((x) => x.name === name)!.outdoor, true);
+    // Open 08:00 to 11:00, cut into the shortest ride held there (other tests in this branch have shorter ones).
+    const minutes = (Date.parse(before.arena[0]!.endsAt) - Date.parse(before.arena[0]!.startsAt)) / 60_000;
+    assert.equal(before.arena.length, Math.floor(180 / minutes));
+    assert.equal(before.beach.length, 2);
+
+    // A booked time is no longer free.
+    const made = await post('/slots/bookings', R.token, { slotIds: [`${arenaId}_${Date.parse(before.arena[0]!.startsAt)}_60`], riderId: await readyRider(), rideTypeId: type, payWith: 'office' });
+    assert.equal(made.body.results[0].message, null, made.text);
+    const after = (await read()).arena;
+    assert.equal(after.length, before.arena.length - Math.ceil(60 / minutes));
+    assert.ok(after.every((x) => Date.parse(x.startsAt) >= Date.parse(before.arena[0]!.startsAt) + 3_600_000));
+
+    await ctx.admin.query(`INSERT INTO arena_closures (arena_id, during, reason) VALUES ($1, tstzrange($2::timestamptz, $3::timestamptz), 'Test')`, [arenaId, after[0]!.startsAt, after[0]!.endsAt]);
+    assert.deepEqual((await read()).arena.map((x) => x.blocked), after.map((_, i) => (i === 0 ? 'The arena is closed at this time.' : null)));
+
+    // A coach gets the places but no free times; reception and customers do not get the calendar.
+    const coach = await plan((await staff('coach')).token);
+    assert.ok(coach.body.places.length > 0);
+    assert.deepEqual(coach.body.times, []);
+    assert.equal((await plan(R.token)).status, 403);
+    assert.equal((await plan((await customer()).token)).status, 403);
+  });
+});
+
+describe('places filled on the dashboard', () => {
+  test('counts every open time, booked or not', async () => {
+    const branch = await makeBranch();
+    const manager = await staff('manager', [branch]);
+    const arenaId: string = (await ctx.admin.query(`INSERT INTO arenas (branch_id, name, max_capacity) VALUES ($1,'Open yard',2) RETURNING id`, [branch])).rows[0].id;
+    await ctx.admin.query(`INSERT INTO arena_hours (arena_id, opens_at, closes_at) VALUES ($1,'08:00','11:00')`, [arenaId]);
+    const day = dayText();
+    const filled = async (token = manager.token) => api('GET', `/calendar/filled?branchId=${branch}&from=${day}&to=${day}`, { token });
+    // Three open hours of two places each.
+    assert.deepEqual((await filled()).body, { places: 6, filled: 0 });
+    const occurrenceId = await makeClass({ branchId: branch, startsAt: Date.parse(`${day}T12:00:00Z`), capacity: 10 });
+    await directBooking({ occurrenceId, riderId: await readyRider({ branchId: branch }), status: 'confirmed', payWith: 'office', branchId: branch });
+    assert.deepEqual((await filled()).body, { places: 16, filled: 1 });
+    await ctx.admin.query(`INSERT INTO arena_closures (arena_id, during, reason) VALUES ($1, tstzrange($2::timestamptz, $2::timestamptz + interval '1 day'), 'Test')`, [arenaId, `${day}T00:00:00+03:00`]);
+    assert.ok((await filled()).body.places < 16);
+    assert.equal((await filled((await staff('coach', [branch])).token)).status, 403);
   });
 });

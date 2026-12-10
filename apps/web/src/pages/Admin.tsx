@@ -3,6 +3,7 @@ import { RulesView } from './RulesView';
 import { HorseLevels } from './HorseLevels';
 import { ArenaSlots } from './ArenaSlots';
 import { SkillLevels } from './SkillLevels';
+import { AddClosure } from './AddClosure';
 import { useState } from 'react';
 import { api, post } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -10,7 +11,7 @@ import { HORSE_SELECTION_MODES, LEVELS, OWNER_ONLY_POLICY, POLICY_FLAGS, POLICY_
 import { tr } from '../i18n';
 import { POLICY_TEXT } from '../i18n/policy';
 import { useBranch } from '../lib/branch';
-import { dayStartIso, fmtDate, fmtDateTime, fromMinor, label, toMinor, zonedToIso } from '../lib/format';
+import { dayStartIso, fmtDate, fmtDateTime, fromMinor, label, toMinor } from '../lib/format';
 import { asValues, given, textOrNull } from '../lib/form';
 import { qs, useQuery } from '../lib/useApi';
 import type { Arena } from '../lib/types';
@@ -142,7 +143,7 @@ function ClosuresDialog({ arena, onClose }: { arena: Arena; onClose: () => void 
     <Modal title={`Closures: ${arena.name}`} onClose={onClose} wide>
       {can('POST /arenas/:/closures') && <div className="actions" style={{ paddingBottom: 8 }}><Btn small kind="primary" onClick={() => setAdding(true)}>Add closure</Btn></div>}
       <Load q={q}>{(d) => <Table rowKey={(c) => c.id} rows={d.closures} empty="No closures." cols={[{ head: 'From', cell: (c) => fmtDateTime(c.from) }, { head: 'To', cell: (c) => fmtDateTime(c.to) }, { head: 'Reason', cell: (c) => c.reason }, { head: '', right: true, width: '0.8fr', cell: (c) => (can('DELETE /arenas/:/closures/:') ? <Btn small kind="danger" onClick={() => setDrop(c)}>Remove</Btn> : null) }]} />}</Load>
-      {adding && <FormDialog done="Arena closure added" title="Close this arena" onClose={() => setAdding(false)} onDone={() => { setAdding(false); q.reload(); }} fields={[{ name: 'from', label: 'From', type: 'datetime', required: true }, { name: 'to', label: 'To', type: 'datetime', required: true }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'Refused if rides are planned in this time. Move or cancel those first, from the calendar.' }]} onSubmit={(v) => post(`/arenas/${arena.id}/closures`, { from: zonedToIso(String(v.from)), to: zonedToIso(String(v.to)), reason: v.reason })} />}
+      {adding && <AddClosure arena={arena} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); q.reload(); }} />}
       {drop && <Confirm done="Closure removed" title="Remove this closure?" text={drop.reason} danger onClose={() => setDrop(null)} onDone={() => { setDrop(null); q.reload(); }} action={() => api('DELETE', `/arenas/${arena.id}/closures/${drop.id}`)} />}
     </Modal>
   );

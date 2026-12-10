@@ -68,7 +68,7 @@ function RidersTab() {
 
   return (
     <Card flex>
-      <p className="sub" style={{ marginTop: 0 }}>A level changes only when an assessment is approved by a manager or owner other than the assessor. {corrects ? 'To fix a mistake, use "Correct level" and say why.' : ''}</p>
+      <p className="sub" style={{ marginTop: 0 }}>A level changes only when an assessment is approved by a manager or owner other than the assessor. {corrects ? 'To change it directly, use "Change level" and say why.' : ''}</p>
       <div className="filters">
         <input aria-label="Search riders" placeholder="Search by name" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
         <Select aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Any level</option>{LEVELS.map((l) => <option key={l} value={l}>{label(l)}</option>)}</Select>
@@ -79,14 +79,14 @@ function RidersTab() {
           { head: '', right: true, width: '1.6fr', cell: (r) => (
             <span className="actions">
               {can('POST /assessments') && <Btn small kind="primary" onClick={() => assess(r)}>Assess</Btn>}
-              {corrects && <Btn small onClick={() => setCorrect(r)}>Correct level</Btn>}
+              {corrects && <Btn small onClick={() => setCorrect(r)}>Change level</Btn>}
             </span>
           ) },
         ]} /><Pager offset={offset} page={25} total={d.total} onChange={setOffset} /></>
       )}</Load>
       {correct && (
-        <FormDialog title={`Correct level: ${correct.fullName}`} submit="Correct level" onClose={() => setCorrect(null)} onDone={() => { setCorrect(null); list.reload(); toast('Level corrected and recorded in the history'); }} initial={{ level: correct.level }}
-          fields={[{ name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For fixing a mistake. A promotion should go through an assessment.' }]}
+        <FormDialog title={`Change level: ${correct.fullName}`} submit="Change level" onClose={() => setCorrect(null)} onDone={() => { setCorrect(null); list.reload(); toast('Level changed and recorded in the history'); }} initial={{ level: correct.level }}
+          fields={[{ name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'Say why the level is changing.' }]}
           onSubmit={(v) => post(`/riders/${correct.id}/level`, { level: v.level, reason: v.reason })} />
       )}
       {open && <AssessmentDialog id={open} onClose={() => setOpen(null)} onChanged={list.reload} />}

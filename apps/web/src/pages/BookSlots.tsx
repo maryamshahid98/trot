@@ -15,7 +15,7 @@ import { DateSlots } from './BookingCalendar';
 import { RiderSearch } from './ClassDialog';
 
 interface Pack { id: string; name: string; balance: number; status: string; defaultRideTypeId: string | null; validUntil: string | null; purchasedAt: string }
-export interface Booked { results: { slotId: string; status: string; message: string | null; holdExpiresAt?: string | null; bookingId?: string; priceMinor?: number; payWith?: string }[] }
+export interface Booked { results: { slotId: string; status: string; message: string | null; holdExpiresAt?: string | null; bookingId?: string; priceMinor?: number; payWith?: string; arenaName?: string }[] }
 
 /** Money taken at the desk while booking: the choice in the Payment list, and the method it records. */
 const PAID_NOW: Record<string, { method: string; label: string }> = {
@@ -29,7 +29,7 @@ function booked(r: Booked['results'][number]): string {
   const today = fmtDate(r.holdExpiresAt) === fmtDate(new Date().toISOString());
   return `Held until ${today ? fmtTime(r.holdExpiresAt) : fmtDateTime(r.holdExpiresAt)}. Take the payment now to keep it.`;
 }
-interface Line { slot: Slot; ok: boolean; text: string }
+interface Line { slot: Slot; ok: boolean; text: string; arenaName?: string }
 
 /**
  * Book a rider: the ride type first, then one or more open slots, then how it is paid. Opened from a rider's package ("Book sessions")
@@ -100,7 +100,7 @@ export function BookSlots({ rider: given, pkg, slot, onClose, onDone }: { rider?
           : now && x.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? await take(x)
             : family && x.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? { ok: true, text: 'Booked. Pay at the office when you come.' }
             : { ok: true, text: x.payWith === PAY_WITH.PACKAGE && type ? `Booked. ${type.packageAdjust} ${type.packageAdjust === 1 ? 'ride' : 'rides'} taken from the package` : booked(x) };
-        lines.push({ slot: list.find((s) => s.id === x.slotId)!, ...line });
+        lines.push({ slot: list.find((s) => s.id === x.slotId)!, arenaName: x.arenaName, ...line });
       }
       setOutcome(lines);
     } catch (e) { setError(errorText(e)); }
@@ -112,7 +112,7 @@ export function BookSlots({ rider: given, pkg, slot, onClose, onDone }: { rider?
     return (
       <Modal title={title} onClose={onDone} wide>
         <Table rowKey={(l) => l.slot.id} rows={outcome} cols={[
-          { head: 'When', cell: (l) => `${fmtDay(l.slot.startsAt)}, ${fmtTime(l.slot.startsAt)}` }, { head: 'Arena', cell: (l) => l.slot.arenaName },
+          { head: 'When', cell: (l) => `${fmtDay(l.slot.startsAt)}, ${fmtTime(l.slot.startsAt)}` }, { head: 'Arena', cell: (l) => l.arenaName ?? '—' },
           { head: 'Result', width: '2fr', cell: (l) => <span className={l.ok ? '' : 'error'}>{tr(l.text)}</span> },
         ]} />
         <div className="form-actions"><Btn kind="primary" onClick={onDone}>Done</Btn></div>
