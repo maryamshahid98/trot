@@ -11,6 +11,8 @@ export type NotifyEvent =
   | 'payment.refunded'
   | 'booking.cancelled'
   | 'class.cancelled'
+  | 'coach.rides_cancelled'
+  | 'coach.rider_removed'
   | 'class.changed'
   | 'auth.reset_code'
   | 'auth.welcome'
@@ -43,6 +45,8 @@ export const EVENT_KIND: Record<NotifyEvent, 'essential' | 'reminder'> = {
   'payment.refunded': 'essential',
   'booking.cancelled': 'essential',
   'class.cancelled': 'essential',
+  'coach.rides_cancelled': 'essential',
+  'coach.rider_removed': 'essential',
   'class.changed': 'essential',
   'auth.reset_code': 'essential',
   'auth.welcome': 'essential',
@@ -136,11 +140,19 @@ const EN: Record<NotifyEvent, Template> = {
   }),
   'booking.cancelled': (d, c) => ({
     subject: `Booking cancelled: ${text(d.title)}`,
-    body: `Hello,\n\nThe booking for ${text(d.riderName, 'your rider')} in ${text(d.title)} on ${when(d.startsAt, c)} has been cancelled${d.byClub ? ' by the club' : ''}.${d.byClub ? '\n\nYou have not been charged, and any package class has been returned.' : ''}`,
+    body: `Hello,\n\nThe booking for ${text(d.riderName, 'your rider')} in ${text(d.title)} on ${when(d.startsAt, c)} has been cancelled${d.byClub ? ' by the club' : ''}.${d.newLevel ? `\n\nThis is because ${text(d.riderName, 'your rider')}'s level changed to ${text(d.newLevel)}. You can now book rides for the new level.` : ''}${!d.byClub ? '' : d.paid ? '\n\nWe have your payment for it. The club will arrange a refund or credit.' : '\n\nYou have not been charged, and any package class has been returned.'}`,
   }),
   'class.cancelled': (d, c) => ({
     subject: `Class cancelled: ${text(d.title)}`,
-    body: `Hello,\n\nWe are sorry: ${text(d.title)} on ${when(d.startsAt, c)} has been cancelled${d.reason ? ` (${text(d.reason)})` : ''}.\n\nYou have not been charged for it, and any package class has been returned to ${text(d.riderName, 'your rider')}.`,
+    body: `Hello,\n\nWe are sorry: ${text(d.title)} on ${when(d.startsAt, c)} has been cancelled${d.reason ? ` (${text(d.reason)})` : ''}.\n\n${d.paid ? 'We have your payment for it. The club will arrange a refund or credit.' : `You have not been charged for it, and any package class has been returned to ${text(d.riderName, 'your rider')}.`}`,
+  }),
+  'coach.rides_cancelled': (d) => ({
+    subject: `Rides cancelled in ${text(d.arena)}`,
+    body: `Hello,\n\nThese rides of yours have been cancelled${d.reason ? ` (${text(d.reason)})` : ''}:\n\n${text(d.rides)}\n\nThe riders have been told.`,
+  }),
+  'coach.rider_removed': (d) => ({
+    subject: `${text(d.riderName)} taken off your rides`,
+    body: `Hello,\n\n${text(d.riderName)}'s level changed to ${text(d.newLevel)}, so they have been taken off these rides of yours:\n\n${text(d.rides)}\n\nOther riders in them are not affected.`,
   }),
   'waitlist.offered': (d, c) => ({
     subject: `A place is free: ${text(d.title)}`,

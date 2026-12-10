@@ -11,7 +11,6 @@ import { DbService } from '../db/db.service.ts';
 import { NotificationsService } from '../notifications/notifications.service.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { errorMessage } from '../common/errors.ts';
-import { voidPackageInvoice } from '../payments/installments.ts';
 
 import { topUpBranch } from '../rides/auto-slots.ts';
 export interface JobResult { branches: number; holdsReleased: number; offersPassedOn: number; packagesExpired: number; messagesQueued: number; messagesSent: number; slotsCreated: number }
@@ -172,7 +171,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
     return { holds, offers };
   }
 
-  /** A package whose time ran out loses its remaining classes. The ledger records it, so the history stays complete. */
+  /** A package whose time ran out loses its remaining classes; money not yet paid for it stays owed. The ledger records it, so the history stays complete. */
   private async packages(c: pg.PoolClient, branchId: string, now: number): Promise<number> {
     const due = (
       await c.query(
@@ -189,7 +188,6 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
         ]);
       }
       await c.query(`UPDATE rider_packages SET status = $2 WHERE id = $1`, [p.id, PACKAGE_STATUS.EXPIRED]);
-      await voidPackageInvoice(c, p.id);
       await writeAudit(c, null, branchId, AUDIT.PACKAGE_EXPIRED, ENTITY.PACKAGE, p.id, { classesLost: p.balance });
     }
     return due.length;

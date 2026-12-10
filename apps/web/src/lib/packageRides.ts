@@ -13,16 +13,13 @@ export function ridesFor(types: RideType[], pkg: Pick<SessionPackage, 'defaultRi
 /** How many rides of this type the package still covers. */
 export const ridesCovered = (pkg: SessionPackage, type: RideType | undefined): number => Math.floor(pkg.balance / (type?.packageAdjust ?? 1));
 
+/** The ride a package is for (its default ride type), which is what its card names. None means the card says "All rides". */
+export const includedRide = (types: RideType[], pkg: Pick<SessionPackage, 'defaultRideTypeId'>): RideType | undefined => types.find((t) => t.active && t.id === pkg.defaultRideTypeId);
+
 /**
  * What a package can be used on, in words: the rides it pays for, grouped by how many package rides each booking takes, and the
  * rides it does not pay for.
  */
-/** The rides a package pays for (fewest package rides first) and the active ones it does not. */
-export function splitRides(types: RideType[], pkg: Pick<SessionPackage, 'defaultRideTypeId'>): { covered: RideType[]; excluded: RideType[] } {
-  const covered = [...ridesFor(types, pkg)].sort((a, b) => a.packageAdjust - b.packageAdjust);
-  return { covered, excluded: types.filter((t) => t.active && !covered.includes(t)) };
-}
-
 export function paysFor(types: RideType[], pkg: Pick<SessionPackage, 'defaultRideTypeId'>): { yes: string; no: string } {
   const covered = ridesFor(types, pkg);
   const takes = [...new Set(covered.map((t) => t.packageAdjust))].sort((a, b) => a - b);

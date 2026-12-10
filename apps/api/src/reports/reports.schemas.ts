@@ -5,7 +5,8 @@ import { isoTime } from '../common/schemas.ts';
 
 
 export const RangeQuery = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime });
-export const UnpaidQuery = z.object({ branchId: uuid.optional(), limit: z.coerce.number().int().min(1).max(LIMITS.reportListMax).default(LIMITS.reportListMax) });
+/** With no dates, everything still owed; with them, only for rides starting in that time. */
+export const UnpaidQuery = z.object({ branchId: uuid.optional(), from: isoTime.optional(), to: isoTime.optional(), limit: z.coerce.number().int().min(1).max(LIMITS.reportListMax).default(LIMITS.reportListMax) });
 export const AuditQuery = z.object({
   branchId: uuid.optional(),
   action: z.string().trim().min(1).max(LIMITS.actionMax).optional(),

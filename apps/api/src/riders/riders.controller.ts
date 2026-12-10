@@ -52,6 +52,9 @@ export class RidersController {
   @Patch(':id') @Roles(...FAMILY_AND_STAFF)
   update(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.update(id, body, user); }
 
+  @Get(':id/level-preview') @Roles(ROLE.MANAGER, ROLE.OWNER)
+  levelPreview(@Param('id') id: string, @Query() query: unknown, @CurrentUser() user: AuthUser) { return this.riders.previewLevel(id, query, user); }
+
   @Post(':id/level') @Roles(ROLE.MANAGER, ROLE.OWNER)
   level(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) { return this.riders.setLevel(id, body, user); }
 

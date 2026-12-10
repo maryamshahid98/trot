@@ -59,7 +59,7 @@ export class MoneyDueService {
         await c.query(
           `SELECT rp.id AS "packageId", r.full_name AS "riderName", pt.name, rp.total_minor AS "totalMinor", ${paidSql('rp.id')} AS "paidMinor", ${dueSql('rp')} AS "dueMinor"
              FROM rider_packages rp JOIN riders r ON r.id = rp.rider_id JOIN package_types pt ON pt.id = rp.package_type_id
-            WHERE r.branch_id = $1 AND rp.status IN ('active', 'frozen') AND ${dueSql('rp')} > 0
+            WHERE r.branch_id = $1 AND rp.status IN ('active', 'frozen', 'expired') AND ${dueSql('rp')} > 0
             ORDER BY rp.purchased_at, rp.id LIMIT $2`,
           [branchId, LIMITS.moneyDueListLimit],
         )

@@ -139,6 +139,10 @@ describe('unpaid', () => {
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.unpaid.map((u: Json) => [u.bookingId, u.reason, u.priceMinor]), [[owing, 'Pays on Thursday', 15000]]);
     assert.equal(res.body.owedMinor, 15000);
+    // Asked for a period, only rides starting inside it are counted.
+    assert.equal((await get(`/reports/unpaid?${range(day)}`, manager.token)).body.owedMinor, 15000);
+    assert.equal((await get(`/reports/unpaid?${range(day + DAY)}`, manager.token)).body.owedMinor, 0);
+    assert.equal((await get('/reports/unpaid?from=nope', manager.token)).status, 400);
     assert.equal((await get('/reports/unpaid?limit=0', manager.token)).status, 400);
     assert.equal((await get('/reports/unpaid?limit=999', manager.token)).status, 400);
   });

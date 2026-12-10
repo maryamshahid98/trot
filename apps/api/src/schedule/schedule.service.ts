@@ -15,6 +15,7 @@ import type { Slot } from '../common/hours.ts';
 import { parse } from '../common/validate.ts';
 import { ACCOUNT_STATUS, AUDIT, ENTITY, LEAVE_STATUS, LIMITS, OCCURRENCE_STATUS, PG_ERROR, RIDE_FORMAT, ROLE, SCHEDULE_KIND, LEVELS } from '../config/constants.ts';
 import { sessionHorses } from '../common/sql.ts';
+import { nameReader, riderNamesSql } from '../common/rider-names.ts';
 import { DbService } from '../db/db.service.ts';
 import { CreateClass, AvailabilityQuery, CreateSeries, ListQuery, OccurrenceId, PublishOccurrence, UpdateOccurrence } from './schedule.schemas.ts';
 import { writeAudit } from '../common/audit.ts';
@@ -99,6 +100,7 @@ export class ScheduleService {
                 o.coach_id AS "coachId", ac.full_name AS "coachName",
                 o.ride_type_id AS "rideTypeId", o.min_age_years AS "minAgeYears", o.series_id AS "seriesId", o.slot_id AS "slotId",
                 ${sessionHorses('o.id')} AS horses,
+                ${riderNamesSql('k.occurrence_id = o.id', '$12', '$13', 'o.coach_id')} AS riders,
                 (SELECT count(*)::int FROM bookings k WHERE k.occurrence_id = o.id
                     AND (k.status IN ('confirmed','checked_in','completed') OR (k.status = 'pending_office_payment' AND k.hold_expires_at > now()))) AS booked,
                 lower(o.during) AS "startsAt", upper(o.during) AS "endsAt"
@@ -112,7 +114,7 @@ export class ScheduleService {
           ORDER BY lower(o.during)
           LIMIT $6`,
         [branchId, iso(from), iso(to), user.role === ROLE.CUSTOMER, OCCURRENCE_STATUS.PUBLISHED, LIMITS.scheduleListLimit,
-         q.kind ?? null, RIDE_FORMAT, SCHEDULE_KIND.RIDE, SCHEDULE_KIND.CLASS, user.role === ROLE.COACH ? user.id : null],
+         q.kind ?? null, RIDE_FORMAT, SCHEDULE_KIND.RIDE, SCHEDULE_KIND.CLASS, user.role === ROLE.COACH ? user.id : null, ...nameReader(user)],
       );
       return r.rows;
     });

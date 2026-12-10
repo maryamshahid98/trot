@@ -8,6 +8,7 @@ import { epochMs } from '../common/sql.ts';
 import { parse } from '../common/validate.ts';
 import { ACCOUNT_STATUS, ADMIN_PROBLEM, AUDIT, ENTITY, LIMITS, OCCURRENCE_STATUS, ROLE } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
+import { cancelRides, matters, ridesInTheWay } from './cancel-rides.ts';
 import { ClosureParams, CreateArena, CreateClosure, IdParam, ListArenas, UpdateArena } from './branches.schemas.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
@@ -140,23 +141,44 @@ export class ArenasService {
     });
   }
 
-  /** Closing an arena over a time that already has classes is refused, so nobody turns up to a closed arena. */
-  async createClosure(rawId: string, body: unknown, user: AuthUser) {
-    const { id } = parse(IdParam, { id: rawId });
+  private closureTimes(body: unknown) {
     const b = parse(CreateClosure, body);
     const from = Date.parse(b.from);
     const to = Date.parse(b.to);
     if (to <= from) throw new BadRequestException({ message: 'The end must be after the start.', problems: [{ field: 'to', message: 'must be after from' }] });
     if (to - from > LIMITS.closureMaxDays * MS.day) throw new BadRequestException({ message: `A closure may be at most ${LIMITS.closureMaxDays} days.`, problems: [{ field: 'to', message: 'range too long' }] });
     if (to <= Date.now()) throw new UnprocessableEntityException(problem('That closure is already over.', ADMIN_PROBLEM.CLOSURE_IN_PAST));
+    return { b, from, to };
+  }
+
+  /** What saving this closure would cancel, asked before saving so the manager can decide. Changes nothing. */
+  async previewClosure(rawId: string, body: unknown, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    const { from, to } = this.closureTimes(body);
     return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
-      const a = (await c.query(`SELECT id, branch_id AS "branchId" FROM arenas WHERE id = $1 AND removed_at IS NULL FOR UPDATE`, [id])).rows[0];
+      if (!(await c.query(`SELECT 1 FROM arenas WHERE id = $1 AND removed_at IS NULL`, [id])).rowCount) throw new NotFoundException(problem('Arena not found.', ADMIN_PROBLEM.ARENA_NOT_FOUND));
+      const all = await ridesInTheWay(c, [id], iso(from), iso(to));
+      return { total: all.length, rides: all.filter(matters) };
+    });
+  }
+
+  /**
+   * Closes an arena for a time. Rides planned then refuse it, so nobody turns up to a closed arena, unless the manager asks for them
+   * to be cancelled: then the closure and every cancellation are saved together, and the riders and coaches are told.
+   */
+  async createClosure(rawId: string, body: unknown, user: AuthUser) {
+    const { id } = parse(IdParam, { id: rawId });
+    const { b, from, to } = this.closureTimes(body);
+    return this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => {
+      const a = (await c.query(`SELECT id, name, branch_id AS "branchId" FROM arenas WHERE id = $1 AND removed_at IS NULL FOR UPDATE`, [id])).rows[0];
       if (!a) throw new NotFoundException(problem('Arena not found.', ADMIN_PROBLEM.ARENA_NOT_FOUND));
       const classes = await this.classesIn(c, id, iso(from), iso(to));
-      if (classes.length) throw new ConflictException({ ...problem('There are classes in that arena during this time. Move or cancel them first.', ADMIN_PROBLEM.ARENA_HAS_CLASSES), classes });
+      if (classes.length && !b.cancelRides) throw new ConflictException({ ...problem('There are classes in that arena during this time. Move or cancel them first.', ADMIN_PROBLEM.ARENA_HAS_CLASSES), classes });
       const closureId: string = (await c.query(`INSERT INTO arena_closures (arena_id, during, reason) VALUES ($1, tstzrange($2::timestamptz,$3::timestamptz), $4) RETURNING id`, [id, iso(from), iso(to), b.reason])).rows[0].id;
-      await writeAudit(c, user, a.branchId, AUDIT.CLOSURE_CREATE, ENTITY.ARENA_CLOSURE, closureId, { arenaId: id, from: iso(from), to: iso(to), reason: b.reason });
-      return { id: closureId };
+      const rides = b.cancelRides ? await ridesInTheWay(c, [id], iso(from), iso(to)) : [];
+      const told = await cancelRides(c, rides, { branchId: a.branchId, reason: b.reason, key: `closure:${closureId}` }, user);
+      await writeAudit(c, user, a.branchId, AUDIT.CLOSURE_CREATE, ENTITY.ARENA_CLOSURE, closureId, { arenaId: id, from: iso(from), to: iso(to), reason: b.reason, ridesCancelled: told });
+      return { id: closureId, ridesCancelled: told };
     });
   }
 

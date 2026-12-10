@@ -187,8 +187,9 @@ export class ReportsService {
              FROM bookings b JOIN riders r ON r.id = b.rider_id JOIN occurrences o ON o.id = b.occurrence_id
             WHERE b.branch_id = $1 AND b.pay_with = 'office' AND b.status = ANY($3::booking_status[])
               AND NOT EXISTS (SELECT 1 FROM receipts rc WHERE rc.for_booking_id = b.id)
+              AND ($5::timestamptz IS NULL OR lower(o.during) >= $5) AND ($6::timestamptz IS NULL OR lower(o.during) < $6)
             ORDER BY lower(o.during) LIMIT $4`,
-          [branchId, AUDIT.BOOKING_CONFIRM_UNPAID, [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CHECKED_IN, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.NO_SHOW], q.limit],
+          [branchId, AUDIT.BOOKING_CONFIRM_UNPAID, [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CHECKED_IN, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.NO_SHOW], q.limit, q.from ?? null, q.to ?? null],
         )
       ).rows.map((r) => ({ ...r, startsAt: Number(r.startsAt) }));
       return { unpaid: rows, owedMinor: rows.reduce((s: number, r) => s + r.priceMinor, 0) };

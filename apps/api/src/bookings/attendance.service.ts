@@ -18,6 +18,34 @@ import type { Tx } from '../common/sql.ts';
 
 const problem = (message: string, code: string, extra: object = {}) => ({ message, problems: [{ code, message }], ...extra });
 
+/** Cancels a locked ride: its bookings (package rides go back), waitlist and horses, and tells the riders. */
+export async function cancelOccurrence(c: Tx, occRow: { id: string; branchId: string }, { reason, cause }: { reason: string; cause: string }, user: AuthUser) {
+      const id = occRow.id;
+      const bookings = (
+        await c.query(`SELECT id, rider_id AS "riderId", status, pay_with AS "payWith", rider_package_id AS "packageId" FROM bookings WHERE occurrence_id = $1 AND status = ANY($2::booking_status[]) FOR UPDATE`, [
+          id, [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CHECKED_IN],
+        ])
+      ).rows;
+      let returned = 0;
+      for (const b of bookings) {
+        await c.query(`UPDATE bookings SET status = $2, cancelled_at = now(), cancel_cause = $3, consumed_class = false WHERE id = $1`, [b.id, BOOKING_STATUS.CANCELLED, cause]);
+        // Someone who has paid must not be told they were not charged.
+        const paid = (await c.query(`SELECT 1 FROM receipts WHERE for_booking_id = $1`, [b.id])).rowCount! > 0;
+        await queueForRider(c, b.riderId, { event: 'class.cancelled', branchId: occRow.branchId, occurrenceId: id, dedupeKey: `booking:${b.id}:class_cancelled`, data: { reason, paid } });
+        // An unpaid office booking never spent a class, so there is nothing to give back.
+        if (b.payWith === PAY_WITH.PACKAGE && b.packageId && b.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT) {
+          await returnPackageClass(c, b.packageId, b.id, user.id);
+          returned++;
+        }
+      }
+      const waiting = await c.query(`UPDATE waitlist_entries SET status = $2 WHERE occurrence_id = $1 AND status = ANY($3)`, [id, WAITLIST_STATUS.REMOVED, [WAITLIST_STATUS.ACTIVE, WAITLIST_STATUS.OFFERED]]);
+      // A cancelled class must free its horses, or they would stay blocked for that time slot.
+      const horsesFreed = await c.query(`DELETE FROM horse_assignments WHERE occurrence_id = $1`, [id]);
+      await c.query(`UPDATE occurrences SET status = $2 WHERE id = $1`, [id, OCCURRENCE_STATUS.CANCELLED]);
+      await writeAudit(c, user, occRow.branchId, AUDIT.CLASS_CANCEL, ENTITY.OCCURRENCE, id, { reason, cause, bookings: bookings.length, packageClassesReturned: returned, waitlistClosed: waiting.rowCount, horsesFreed: horsesFreed.rowCount });
+      return { id, status: OCCURRENCE_STATUS.CANCELLED, bookingsCancelled: bookings.length, packageClassesReturned: returned, waitlistClosed: waiting.rowCount ?? 0 };
+}
+
 @Injectable()
 export class AttendanceService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
@@ -258,27 +286,7 @@ export class AttendanceService {
       if (occRow.status === OCCURRENCE_STATUS.CANCELLED || occRow.status === OCCURRENCE_STATUS.COMPLETED) {
         throw new ConflictException(problem(`A ${occRow.status} class cannot be cancelled.`, FLOW_PROBLEM.CLASS_NOT_CANCELLABLE));
       }
-      const bookings = (
-        await c.query(`SELECT id, rider_id AS "riderId", status, pay_with AS "payWith", rider_package_id AS "packageId" FROM bookings WHERE occurrence_id = $1 AND status = ANY($2::booking_status[]) FOR UPDATE`, [
-          id, [BOOKING_STATUS.PENDING_OFFICE_PAYMENT, BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CHECKED_IN],
-        ])
-      ).rows;
-      let returned = 0;
-      for (const b of bookings) {
-        await c.query(`UPDATE bookings SET status = $2, cancelled_at = now(), cancel_cause = $3, consumed_class = false WHERE id = $1`, [b.id, BOOKING_STATUS.CANCELLED, cause]);
-        await queueForRider(c, b.riderId, { event: 'class.cancelled', branchId: occRow.branchId, occurrenceId: id, dedupeKey: `booking:${b.id}:class_cancelled`, data: { reason } });
-        // An unpaid office booking never spent a class, so there is nothing to give back.
-        if (b.payWith === PAY_WITH.PACKAGE && b.packageId && b.status !== BOOKING_STATUS.PENDING_OFFICE_PAYMENT) {
-          await returnPackageClass(c, b.packageId, b.id, user.id);
-          returned++;
-        }
-      }
-      const waiting = await c.query(`UPDATE waitlist_entries SET status = $2 WHERE occurrence_id = $1 AND status = ANY($3)`, [id, WAITLIST_STATUS.REMOVED, [WAITLIST_STATUS.ACTIVE, WAITLIST_STATUS.OFFERED]]);
-      // A cancelled class must free its horses, or they would stay blocked for that time slot.
-      const horsesFreed = await c.query(`DELETE FROM horse_assignments WHERE occurrence_id = $1`, [id]);
-      await c.query(`UPDATE occurrences SET status = $2 WHERE id = $1`, [id, OCCURRENCE_STATUS.CANCELLED]);
-      await writeAudit(c, user, occRow.branchId, AUDIT.CLASS_CANCEL, ENTITY.OCCURRENCE, id, { reason, cause, bookings: bookings.length, packageClassesReturned: returned, waitlistClosed: waiting.rowCount, horsesFreed: horsesFreed.rowCount });
-      return { id, status: OCCURRENCE_STATUS.CANCELLED, bookingsCancelled: bookings.length, packageClassesReturned: returned, waitlistClosed: waiting.rowCount ?? 0 };
+      return cancelOccurrence(c, occRow, { reason, cause }, user);
     });
   }
 }

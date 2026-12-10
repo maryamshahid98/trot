@@ -6,7 +6,7 @@ import { tr } from '../i18n';
 import { attendanceOf } from '../lib/attendance';
 import { useBranch } from '../lib/branch';
 import { fmtDate, fmtDateTime, fmtDay, fmtTime, label, money } from '../lib/format';
-import { splitRides } from '../lib/packageRides';
+import { includedRide } from '../lib/packageRides';
 import type { RideType } from '../lib/types';
 import { errorText, qs, useQuery } from '../lib/useApi';
 import { BookSlots } from '../pages/BookSlots';
@@ -54,7 +54,7 @@ function RiderPackages({ rider, rideTypes, onPlan }: { rider: Mine; rideTypes: R
       {rideTypes.length > 0 && (
         <div className="pack-use">
           <span className="sub">{tr('Pays for')}</span>
-          {splitRides(rideTypes, k).covered.map((t) => <span className="pack-ride" key={t.id}>{t.name}{t.packageAdjust > 1 && <b>{t.packageAdjust} {tr('rides')}</b>}</span>)}
+          <span className="pack-ride">{includedRide(rideTypes, k)?.name ?? tr('All rides')}{(includedRide(rideTypes, k)?.packageAdjust ?? 1) > 1 && <b>{includedRide(rideTypes, k)!.packageAdjust} {tr('rides')}</b>}</span>
         </div>
       )}
       <div className="sub">{tr('Total Amt')}: {money(k.totalMinor, currency)} · {k.dueMinor > 0 ? <b className="pack-due">{tr('Balance due')}: {money(k.dueMinor, currency)}</b> : tr('Paid')}</div>

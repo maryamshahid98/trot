@@ -42,6 +42,9 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
   const act = useAct();
   const toast = useToast();
   const manager = MANAGER_ROLES.includes(role);
+  // Coaches are shown the riders without prices or payments.
+  const seesMoney = role !== ROLE.COACH;
+  const price = seesMoney ? `${money(occ.priceMinor)} · ` : '';
   const seesRiders = can('GET /bookings');
   const seesHorses = can('GET /schedule/:/horses');
   const [tab, setTab] = useState<'riders' | 'horses'>(seesRiders ? 'riders' : 'horses');
@@ -107,8 +110,8 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
   const body = (
     <>
       {inSlot
-        ? <p><b>{occ.title}</b> <span className="sub">· {label(occ.minLevel)} · {money(occ.priceMinor)} · <Badge value={occ.status} /></span></p>
-        : <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {money(occ.priceMinor)} · {Math.max(0, onOffer - taken)} of {onOffer} places free · <Badge value={occ.status} /></p>}
+        ? <p><b>{occ.title}</b> <span className="sub">· {label(occ.minLevel)} · {price}<Badge value={occ.status} /></span></p>
+        : <p className="sub">{fmtDateTime(occ.startsAt)} – {fmtTime(occ.endsAt)} · {occ.arenaName} · {occ.coachName} · {label(occ.format)} · {label(occ.minLevel)} · {price}{Math.max(0, onOffer - taken)} of {onOffer} places free · <Badge value={occ.status} /></p>}
       {draft && <p className="note">This is a draft. Riders cannot be booked until it is published.</p>}
       <div className="actions" style={{ padding: '8px 0 12px' }}>
         {seesRiders && seesHorses && <Tabs tabs={[{ id: 'riders', label: 'Riders' }, { id: 'horses', label: 'Horses' }]} value={tab} onChange={setTab} />}
@@ -130,8 +133,8 @@ export function ClassDialog({ occ, onClose, onChanged, inSlot = false, only }: {
               <Table rowKey={(b) => b.id} rows={only ? r.bookings.filter((b) => b.id === only) : r.bookings} empty="No riders booked yet." cols={[
                 { head: 'Rider', cell: (b) => <span><b>{b.riderName}</b><br /><span className="sub">{b.number} · {SOURCE_LABEL[b.source] ?? label(b.source)}</span></span> },
                 { head: 'Level', cell: (b) => label(b.level), width: '0.7fr' },
-                { head: 'Paying', cell: (b) => <span>{label(b.payWith)}{b.owedMinor !== null && <><br /><span className="sub">{money(b.owedMinor)} owed</span></>}</span>, width: '0.8fr' },
-                { head: 'Status', cell: (b) => <span><Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />{b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && b.holdExpiresAt && <><br /><span className="sub">{b.payAtSession && !b.inReview ? 'pays at the session' : `held until ${fmtDateTime(b.holdExpiresAt)}`}</span></>}</span>, width: '0.9fr' },
+                ...(seesMoney ? [{ head: 'Paying', cell: (b: RosterBooking) => <span>{label(b.payWith)}{b.owedMinor !== null && <><br /><span className="sub">{money(b.owedMinor)} owed</span></>}</span>, width: '0.8fr' }] : []),
+                { head: 'Status', cell: (b) => <span><Badge value={b.inReview && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT ? 'in_review' : b.status} />{seesMoney && b.status === BOOKING_STATUS.PENDING_OFFICE_PAYMENT && b.holdExpiresAt && <><br /><span className="sub">{b.payAtSession && !b.inReview ? 'pays at the session' : `held until ${fmtDateTime(b.holdExpiresAt)}`}</span></>}</span>, width: '0.9fr' },
                 { head: 'Attendance Status', cell: attendanceText, width: '0.8fr' },
                 { head: '', cell: rowActions, width: '2.4fr', right: true },
               ]} />

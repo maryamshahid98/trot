@@ -5,11 +5,12 @@ import { PlanBooking } from '../PlanBooking';
 import { useState } from 'react';
 import { api, fetchFile, post, uploadFile } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
-import { DOC_KINDS, LEVELS, NO_MEDICAL_TITLES, OFFICE_METHODS, PACKAGE_STATUSES_SETTABLE, RIDER_STATUSES, SHOW } from '../../constants';
+import { DOC_KINDS, NO_MEDICAL_TITLES, OFFICE_METHODS, PACKAGE_STATUSES_SETTABLE, RIDER_STATUSES, SHOW } from '../../constants';
 import { tr } from '../../i18n';
 import type { Role } from '../../constants';
 import { useBranch } from '../../lib/branch';
 import { fmtDate, fmtTime, label, money, toMinor } from '../../lib/format';
+import { ChangeLevel } from './ChangeLevel';
 import { EditParent, EditRider } from './EditRider';
 import type { ParentAccount } from './EditRider';
 import { GuardianDialog } from './GuardianDialog';
@@ -19,7 +20,7 @@ import { errorText } from '../../lib/useApi';
 import { PackCounts } from '../../ui/PackCounts';
 import { qs, useQuery } from '../../lib/useApi';
 import type { PackageType, RideType, RiderDetail } from '../../lib/types';
-import { splitRides } from '../../lib/packageRides';
+import { includedRide, ridesFor } from '../../lib/packageRides';
 import { FormDialog } from '../../ui/FormDialog';
 import { PayPackage } from '../PayPackage';
 import { Badge, Btn, Card, Confirm, Load, Modal, Table, Tabs, useAct, More, Paged, Avatar } from '../../ui/kit';
@@ -50,7 +51,7 @@ interface Progress {
 }
 interface Guardian { accountId: string; fullName: string | null; email: string | null; phone: string | null; loginAllowed: boolean; relationship: string | null; hasAuthority: boolean; isPrimary: boolean; isBilling: boolean; isEmergency: boolean }
 const guardianRoles = (g: Guardian) => [g.hasAuthority ? 'Authority' : null, g.isPrimary ? 'Primary' : null, g.isBilling ? 'Billing' : null, g.isEmergency ? 'Emergency' : null].filter(Boolean).join(', ') || 'None';
-interface Pkg { number: string; levels: string[]; defaultRideTypeId: string | null; id: string; status: string; name: string; balance: number; priceMinor: number; discountMinor: number; purchasedAt: string; validUntil: string | null; totalMinor: number; paidMinor: number; dueMinor: number; ridesTotal: number; ridesUnlocked: number; booked: number; used: number }
+interface Pkg { number: string; levels: string[]; defaultRideTypeId: string | null; id: string; status: string; name: string; balance: number; priceMinor: number; discountMinor: number; purchasedAt: string; validUntil: string | null; totalMinor: number; paidMinor: number; dueMinor: number; ridesTotal: number; ridesUnlocked: number; booked: number; used: number; inUse: boolean }
 interface Ledger { entries: { id: string; delta: number; reason: string; note: string | null; at: string; riderName: string | null; rideType: string | null; startsAt: string | null; bookingNumber: string | null }[]; balance: number }
 type Dlg = null | { book: Pkg } | { plan: Pkg } | 'edit' | 'status' | 'level' | 'doc' | 'addGuardian' | 'sell' | 'sessions' | { attach: Doc } | { view: { name: string; url: string | null } } | { reject: Doc } | { removeG: Guardian } | { editG: Guardian } | { editParent: ParentAccount } | { prefs: Guardian } | { ledger: Pkg } | { adjust: Pkg } | { pstatus: Pkg } | { payPkg: Pkg };
 
@@ -77,6 +78,8 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
   const guardians = useQuery<{ guardians: Guardian[] }>(tab === 'guardians' && seesGuardians ? `/riders/${riderId}/guardians` : null);
   const docs = useQuery<{ documents: Doc[] }>(tab === 'documents' ? `/riders/${riderId}/documents` : null);
   const pkgs = useQuery<{ packages: Pkg[] }>(tab === 'packages' ? `/riders/${riderId}/packages` : null);
+  // A rider holds one package at a time: the next is sold once this one is used up.
+  const inUse = pkgs.data?.packages.find((k) => k.inUse);
   const progress = useQuery<Progress>(tab === 'progress' ? `/riders/${riderId}/progress` : null);
   const rides = useQuery<{ rideTypes: RideType[] }>(tab === 'packages' && branchId ? `/ride-types${qs({ branchId })}` : null);
   const types = useQuery<{ packageTypes: PackageType[] }>(dlg === 'sell' && branchId ? `/package-types${qs({ branchId })}` : null);
@@ -110,7 +113,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
           </div>
           <div className="actions">
             {can('PATCH /riders/:') && <Btn small onClick={() => setDlg('edit')}>Edit</Btn>}
-            <More items={[can('POST /riders/:/level') && { label: 'Correct level', onClick: () => setDlg('level') }, can('POST /riders/:/status') && { label: 'Change status', onClick: () => setDlg('status') }, can('POST /riders/:/login') && !!d?.accountId && { label: d.loginAllowed ? 'Stop login' : 'Allow login', onClick: () => void act(async () => { await post(`/riders/${riderId}/login`, { accountId: d.accountId, allowLogin: !d.loginAllowed }); r.reload(); }, d.loginAllowed ? 'Login stopped' : 'Login allowed') }, can('POST /riders/:/login-email') && !!d?.accountId && !!d.loginAllowed && !!d.loginEmail && { label: 'Send login email again', onClick: () => void act(() => post(`/riders/${riderId}/login-email`, { accountId: d.accountId }), 'Login email sent') }]} />
+            <More items={[can('POST /riders/:/level') && { label: 'Change level', onClick: () => setDlg('level') }, can('POST /riders/:/status') && { label: 'Change status', onClick: () => setDlg('status') }, can('POST /riders/:/login') && !!d?.accountId && { label: d.loginAllowed ? 'Stop login' : 'Allow login', onClick: () => void act(async () => { await post(`/riders/${riderId}/login`, { accountId: d.accountId, allowLogin: !d.loginAllowed }); r.reload(); }, d.loginAllowed ? 'Login stopped' : 'Login allowed') }, can('POST /riders/:/login-email') && !!d?.accountId && !!d.loginAllowed && !!d.loginEmail && { label: 'Send login email again', onClick: () => void act(() => post(`/riders/${riderId}/login-email`, { accountId: d.accountId }), 'Login email sent') }]} />
           </div>
         </div>
       )}
@@ -203,10 +206,14 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
           )}</Load>
         </Card>
       )}      {tab === 'packages' && (
-        <Card title="Rider Package" actions={can('POST /riders/:/packages') ? <Btn small kind="primary" onClick={() => setDlg('sell')}>Sell package</Btn> : undefined}>
+        <Card title="Rider Package" actions={can('POST /riders/:/packages') ? <Btn small kind="primary" disabled={!pkgs.data || !!inUse} onClick={() => setDlg('sell')}>Sell package</Btn> : undefined}>
+          {inUse && can('POST /riders/:/packages') && <p className="note">{inUse.name}: {tr(inUse.dueMinor > 0 ? 'money is still owed. A new package can be sold once it is paid.' : 'not used up yet. A new package can be sold once it is used up.')}</p>}
           <Load q={pkgs}>{(x) => (x.packages.length ? (
             <div className="packs">{x.packages.map((k) => {
-              const use = splitRides(rides.data?.rideTypes ?? [], k);
+              const allTypes = rides.data?.rideTypes ?? [];
+              const included = includedRide(allTypes, k);
+              // Said only under "All rides": the rides that need a package of their own.
+              const notFor = included ? [] : allTypes.filter((t) => t.active && !ridesFor(allTypes, k).includes(t));
               const usable = can('POST /slots/:/bookings') && k.status === 'active' && k.balance > 0;
               const amounts: [string, ReactNode][] = [
                 ['Package Amt', money(k.priceMinor, currency)], ['Discount', k.discountMinor ? money(k.discountMinor, currency) : '—'], ['Total Amt', money(k.totalMinor, currency)],
@@ -224,14 +231,13 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
                   {rides.data && (
                     <div className="pack-use">
                       <span className="sub">{tr('Pays for')}</span>
-                      {use.covered.map((t) => <span className="pack-ride" key={t.id}>{t.name}{t.packageAdjust > 1 && <b>{t.packageAdjust} {tr('rides')}</b>}</span>)}
-                      {!use.covered.length && <span className="sub">{tr('No active ride')}</span>}
-                      {use.excluded.length > 0 && <div className="sub pack-line">{tr('Not for')}: {use.excluded.map((t) => t.name).join(', ')}</div>}
+                      <span className="pack-ride">{included ? included.name : tr('All rides')}{included && included.packageAdjust > 1 && <b>{included.packageAdjust} {tr('rides')}</b>}</span>
+                      {notFor.length > 0 && <div className="sub pack-line">{tr('Not for')}: {notFor.map((t) => t.name).join(', ')}</div>}
                       {k.levels.length > 0 && <div className="sub pack-line">{tr('Levels')}: {k.levels.map(label).join(', ')} {tr('only')}</div>}
                     </div>
                   )}
                   <dl className="pack-facts">{amounts.map(([name, value]) => <div key={name}><dt>{tr(name)}</dt><dd>{value}</dd></div>)}</dl>
-                  {k.ridesUnlocked < k.ridesTotal && <div className="sub">{tr('Paid')} {money(k.paidMinor, currency)} · {tr('Rides unlocked')} {k.ridesUnlocked} / {k.ridesTotal}</div>}
+                  {k.dueMinor > 0 && <div className="sub">{tr('Paid')} {money(k.paidMinor, currency)}</div>}
                   <div className="pack-actions">
                     {can('POST /packages/:/payment') && k.dueMinor > 0 && <Btn small kind="primary" onClick={() => setDlg({ payPkg: k })}>Take payment</Btn>}
                     {usable && <Btn small kind="primary" onClick={() => setDlg({ book: k })}>Book sessions</Btn>}
@@ -247,7 +253,7 @@ export function RiderDialog({ riderId, onClose, onChanged }: { riderId: string; 
 
       {dlg === 'edit' && d && <EditRider rider={d} onClose={() => setDlg(null)} onDone={done} onEditParent={(p) => setDlg({ editParent: p })} />}
       {typeof dlg === 'object' && dlg && 'editParent' in dlg && <EditParent riderId={riderId} parent={dlg.editParent} onClose={() => setDlg(null)} onDone={done} />}
-      {dlg === 'level' && d && <FormDialog done="Rider level corrected" title="Correct level" submit="Correct level" onClose={() => setDlg(null)} onDone={done} initial={{ level: d.level }} fields={[{ name: 'level', label: 'Level', type: 'select', required: true, options: opts(LEVELS) }, { name: 'reason', label: 'Reason', type: 'text', required: true, hint: 'For fixing a mistake. A promotion should go through an assessment.' }]} onSubmit={(v) => post(`/riders/${riderId}/level`, { level: v.level, reason: v.reason })} />}
+      {dlg === 'level' && d && <ChangeLevel rider={{ id: riderId, fullName: d.fullName, level: d.level }} onClose={() => setDlg(null)} onDone={done} />}
       {dlg === 'status' && d && <FormDialog done="Rider status updated" title="Change status" onClose={() => setDlg(null)} onDone={done} initial={{ status: d.status }} fields={[{ name: 'status', label: 'Status', type: 'select', required: true, options: opts(RIDER_STATUSES) }, { name: 'reason', label: 'Reason', type: 'text' },
         { name: 'from', label: 'Applies from', type: 'date', hint: 'Leave empty for now.', showIf: (v) => v.status === 'restricted' || v.status === 'suspended' }, { name: 'until', label: 'Applies until', type: 'date', hint: 'Leave empty for no end date.', showIf: (v) => v.status === 'restricted' || v.status === 'suspended' }]}
         onSubmit={(v) => { const limited = v.status === 'restricted' || v.status === 'suspended'; return post(`/riders/${riderId}/status`, { status: v.status, ...(v.reason ? { reason: v.reason } : {}), ...(limited && v.from ? { from: v.from } : {}), ...(limited && v.until ? { until: v.until } : {}) }); }} />}

@@ -11,6 +11,7 @@ import type { Tx } from '../bookings/core.ts';
 import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import { pgErrorCode } from '../common/errors.ts';
+import { nameReader, riderNamesSql } from '../common/rider-names.ts';
 import { slotsSql } from '../common/hours.ts';
 import type { Slot as Hours } from '../common/hours.ts';
 import { isoTime } from '../common/schemas.ts';
@@ -20,7 +21,8 @@ import { DbService } from '../db/db.service.ts';
 import { AssignmentsService } from '../horses/assignments.service.ts';
 import { fill, horizon, missing, outside } from './auto-slots.ts';
 import { loadPolicy } from '../common/policy.ts';
-import { freeTimes, whyNoArena } from './availability.ts';
+import { fillFirst, freeTimes, oneEachTime, whyNoArena } from './availability.ts';
+import { calendarOf, placesFilled } from './calendar.ts';
 import { queueForRider } from '../notifications/outbox.ts';
 import { uuid } from '../schedule/schedule.schemas.ts';
 import { RidesService } from './rides.service.ts';
@@ -48,7 +50,8 @@ const Open = z.object({
 });
 const List = z.object({ branchId: uuid.optional(), from: isoTime, to: isoTime });
 /** A slot's own id, or the key of a free time nobody has booked yet (place, start, minutes). */
-const slotKey = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(_\d{12,14}_\d{2,3})?$/i, 'must be a slot');
+const slotKey = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(_\d{12,14}_\d{2,3}(_any)?)?$/i, 'must be a slot');
+const Plan = z.object({ branchId: uuid.optional(), from: day, to: day });
 const Free = z.object({ branchId: uuid.optional(), rideTypeId: uuid, riderId: uuid.optional(), from: day, to: day });
 const Book = z.object({ riderId: uuid, rideTypeId: uuid, payWith: z.enum(['package', 'office']), packageId: uuid.optional(), payAtSession: z.boolean().optional() })
   .refine((v) => v.payWith !== 'package' || !!v.packageId, { message: 'choose the package', path: ['packageId'] });
@@ -230,15 +233,37 @@ export class SlotsService {
           `SELECT s.id, lower(s.during) AS "startsAt", upper(s.during) AS "endsAt", s.arena_id AS "arenaId", a.name AS "arenaName", a.off_site AS "outdoor",
                   s.coach_id AS "coachId", co.full_name AS "coachName", s.capacity, ${TAKEN} AS booked, ${BLOCKED} AS blocked,
                   ${OUTSIDE} AS "outsideTimings",
+                  ${riderNamesSql('x.slot_id = s.id', '$4', '$5', 's.coach_id')} AS riders,
                   coalesce((SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'priceMinor', round(t.price_minor * (100 - t.discount_percent) / 100.0)::int,
                               'durationMinutes', t.duration_minutes, 'packageAdjust', t.package_adjust) ORDER BY lower(t.name)) FROM ride_types t WHERE ${FITS}), '[]') AS "rideTypes"
              FROM slots s JOIN arenas a ON a.id = s.arena_id JOIN accounts co ON co.id = s.coach_id
             WHERE s.branch_id = $1 AND s.open AND s.during && tstzrange($2::timestamptz, $3::timestamptz)
             ORDER BY lower(s.during), a.name LIMIT 1000`,
-          [branchId, q.from, q.to],
+          [branchId, q.from, q.to, ...nameReader(user)],
         )
       ).rows,
     }));
+  }
+
+  /** The dashboard calendar's places and unbooked times. A coach is picked only when somebody books, so a coach is given no free times. */
+  async calendar(query: unknown, user: AuthUser) {
+    const { branchId, from, to } = this.month(query, user);
+    return this.db.scoped({ branchIds: [branchId], role: user.role }, (c) => calendarOf(c, branchId, from, to, user.role !== ROLE.COACH));
+  }
+
+  /** The dashboard's "Places filled": riders booked out of every place on offer in those days. */
+  async filled(query: unknown, user: AuthUser) {
+    const { branchId, from, to } = this.month(query, user);
+    return this.db.scoped({ branchIds: [branchId], role: user.role }, (c) => placesFilled(c, branchId, from, to));
+  }
+
+  /** The branch and the dates the calendar is asked about. */
+  private month(query: unknown, user: AuthUser) {
+    const q = parse(Plan, query);
+    const branchId = branchFor(q.branchId, user);
+    const days = (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / MS.day;
+    if (!(days >= 0 && days <= 31)) throw refuse('Ask for at most a month at a time.', 'to');
+    return { branchId, from: q.from, to: q.to };
   }
 
   /** Closes a slot nobody is booked into. */
@@ -476,7 +501,7 @@ export class SlotsService {
       const type = (await c.query(`SELECT id, name, round(price_minor * (100 - discount_percent) / 100.0)::int AS "priceMinor", duration_minutes AS "durationMinutes", package_adjust AS "packageAdjust" FROM ride_types WHERE id = $1`, [q.rideTypeId])).rows[0];
       const times = await freeTimes(c, { ...q, branchId });
       const reason = !times.length && q.riderId ? await whyNoArena(c, { branchId, rideTypeId: q.rideTypeId, riderId: q.riderId }, user.role === ROLE.CUSTOMER) : null;
-      return { times: times.map((t) => ({ ...t, blocked: null, rideTypes: [type] })), reason, lastDay: (await loadPolicy(c, branchId)).bookUntil };
+      return { times: oneEachTime(times).map((t) => ({ ...t, blocked: null, rideTypes: [type] })), reason, lastDay: (await loadPolicy(c, branchId)).bookUntil };
     });
   }
 
@@ -484,17 +509,22 @@ export class SlotsService {
     if (!riderId || !(await c.query(`SELECT 1 FROM riders r WHERE r.id = $1 AND ${OWNS_RIDER('r', '$2')}`, [riderId, user.id])).rowCount) throw new NotFoundException('Rider not found.');
   }
 
-  /** The slot a booking goes into: the one named, or one written now for a free time that nobody had booked. */
+  /**
+   * The slot a booking goes into: the one named, or one written now for a free time that nobody had booked. A time several arenas
+   * have is named "any": the rider then goes to the one being filled.
+   */
   private async slotFor(c: Tx, key: string, rideTypeId: string, riderId: string): Promise<string> {
-    const [arenaId, at, minutes] = key.split('_');
+    const [named, at, minutes, any] = key.split('_');
     if (!at) return key;
     const startsAt = new Date(Number(at));
-    const a = (await c.query(`SELECT a.branch_id AS "branchId", (to_timestamp($2::double precision / 1000) AT TIME ZONE br.time_zone)::date::text AS date FROM arenas a JOIN branches br ON br.id = a.branch_id WHERE a.id = $1`, [arenaId, at])).rows[0] as { branchId: string; date: string } | undefined;
+    const a = (await c.query(`SELECT a.branch_id AS "branchId", ($2::timestamptz AT TIME ZONE br.time_zone)::date::text AS date FROM arenas a JOIN branches br ON br.id = a.branch_id WHERE a.id = $1`, [named, startsAt])).rows[0] as { branchId: string; date: string } | undefined;
     if (!a) throw new NotFoundException('Slot not found.');
-    const free = (await freeTimes(c, { branchId: a.branchId, rideTypeId, riderId, from: a.date, to: a.date, ignoreRiderClash: true }))
-      .find((t) => t.arenaId === arenaId && t.startsAt.getTime() === startsAt.getTime() && (t.endsAt.getTime() - t.startsAt.getTime()) / MS.minute === Number(minutes));
+    const then = (await freeTimes(c, { branchId: a.branchId, rideTypeId, riderId, from: a.date, to: a.date, ignoreRiderClash: true }))
+      .filter((t) => t.startsAt.getTime() === startsAt.getTime() && (t.endsAt.getTime() - t.startsAt.getTime()) / MS.minute === Number(minutes));
+    const free = any ? then.sort(fillFirst)[0] : then.find((t) => t.arenaId === named);
     if (!free) throw cannot('SLOT_BLOCKED', 'This time is no longer free: the place, the coach or a suitable horse is taken.');
-    if (!free.id.includes('_')) return free.id; // somebody else has just made it
+    if (!free.id.includes('_')) return free.id; // riders are already in it
+    const arenaId = free.arenaId;
     // Empty slots left at this time are put away, so they do not hold the coach.
     const empty = (await c.query(
       `SELECT s.id FROM slots s WHERE s.open AND s.during && tstzrange($1::timestamptz, $2::timestamptz) AND (s.coach_id = $3 OR (s.arena_id = $4 AND s.during = tstzrange($1::timestamptz, $2::timestamptz)))
@@ -587,14 +617,14 @@ export class SlotsService {
     const { slotIds, elsePayAtOffice, weekly, ...b } = parse(BookMany, body);
     const seriesId = slotIds.length > 1 ? randomUUID() : undefined;
     // holdExpiresAt: how long an unpaid place is kept, so the desk can say so.
-    const results: { slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number; payWith?: string }[] = [];
+    const results: { arenaName?: string; slotId: string; status: string; message: string | null; holdExpiresAt?: unknown; bookingId?: string; priceMinor?: number; payWith?: string }[] = [];
     for (const slotId of slotIds) {
       try {
         const made = await this.book(slotId, b, user, seriesId, elsePayAtOffice);
         // The booking and its price, so the desk can record the money for it at once.
-        const priceMinor = (await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => (await c.query(`SELECT price_minor AS p FROM occurrences WHERE id = $1`, [made.occurrenceId])).rows[0]?.p)) as number;
+        const { priceMinor, arenaName } = (await this.db.scoped({ branchIds: user.branchIds, role: user.role }, async (c) => (await c.query(`SELECT o.price_minor AS "priceMinor", a.name AS "arenaName" FROM occurrences o JOIN arenas a ON a.id = o.arena_id WHERE o.id = $1`, [made.occurrenceId])).rows[0])) as { priceMinor: number; arenaName: string };
         if (weekly) await this.db.scoped({ branchIds: user.branchIds, role: user.role }, (c) => c.query(`UPDATE bookings SET weekly = true WHERE id = $1`, [made.id]));
-        results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor, payWith: made.payWith });
+        results.push({ slotId, status: made.status, message: null, holdExpiresAt: made.holdExpiresAt ?? null, bookingId: made.id, priceMinor, payWith: made.payWith, arenaName });
       } catch (e: unknown) {
         if (!(e instanceof HttpException)) throw e;
         const r = e.getResponse() as { message?: string; problems?: { message?: string }[] } | string;

@@ -15,7 +15,7 @@ interface Message {
 const STATUSES = ['queued', 'sending', 'sent', 'failed', 'skipped'];
 const EVENT_LABELS: Record<string, string> = {
   'booking.confirmed': 'Booking confirmed', 'booking.pending_payment': 'Place held', 'payment.received': 'Receipt', 'payment.refunded': 'Refund', 'booking.cancelled': 'Booking cancelled',
-  'class.cancelled': 'Ride cancelled', 'class.changed': 'Ride changed', 'waitlist.offered': 'Waitlist offer', 'class.reminder': 'Ride reminder', 'package.low_balance': 'Package low',
+  'class.cancelled': 'Ride cancelled', 'coach.rides_cancelled': 'Rides cancelled (coach)', 'coach.rider_removed': 'Rider removed (coach)', 'class.changed': 'Ride changed', 'waitlist.offered': 'Waitlist offer', 'class.reminder': 'Ride reminder', 'package.low_balance': 'Package low',
   'package.expiring': 'Package expiring', 'document.expiring': 'Document expiring', 'incident.escalated': 'Incident', 'assessment.decided': 'Assessment',
 };
 const PAGE = 25;

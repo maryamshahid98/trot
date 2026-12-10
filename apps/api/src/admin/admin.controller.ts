@@ -5,6 +5,7 @@ import { ROLE } from '../config/constants.ts';
 import { AccountsService } from './accounts.service.ts';
 import { ArenasService } from './arenas.service.ts';
 import { BranchesService } from './branches.service.ts';
+import { DayCancelService } from './day-cancel.service.ts';
 import { LeaveService } from './leave.service.ts';
 import { StaffService } from './staff.service.ts';
 import { SkillLevelsService } from './skill-levels.service.ts';
@@ -58,6 +59,14 @@ export class SkillLevelsController {
   @Put() @Roles(...MANAGERS) save(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.levels.save(b, u); }
 }
 
+@Controller('day-cancel')
+export class DayCancelController {
+  constructor(@Inject(DayCancelService) private readonly days: DayCancelService) {}
+  @Get() @Roles(...MANAGERS) places(@Query() q: unknown, @CurrentUser() u: AuthUser) { return this.days.places(q, u); }
+  @Post('preview') @Roles(...MANAGERS) preview(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.days.preview(b, u); }
+  @Post() @Roles(...MANAGERS) cancel(@Body() b: unknown, @CurrentUser() u: AuthUser) { return this.days.cancel(b, u); }
+}
+
 @Controller('arenas')
 export class ArenasController {
   constructor(@Inject(ArenasService) private readonly arenas: ArenasService) {}
@@ -66,6 +75,7 @@ export class ArenasController {
   @Patch(':id') @Roles(...MANAGERS) update(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.arenas.update(id, b, u); }
   @Delete(':id') @Roles(...MANAGERS) remove(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.arenas.remove(id, u); }
   @Get(':id/closures') @Roles(...STAFF) closures(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.arenas.listClosures(id, u); }
+  @Post(':id/closures/preview') @Roles(...MANAGERS) previewClosure(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.arenas.previewClosure(id, b, u); }
   @Post(':id/closures') @Roles(...MANAGERS) closure(@Param('id') id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.arenas.createClosure(id, b, u); }
   @Delete(':id/closures/:closureId') @Roles(...MANAGERS) removeClosure(@Param('id') id: string, @Param('closureId') closureId: string, @CurrentUser() u: AuthUser) { return this.arenas.deleteClosure(id, closureId, u); }
 }
