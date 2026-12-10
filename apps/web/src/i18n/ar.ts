@@ -11,7 +11,6 @@ export const ar: Messages = {
     recoveryCode: 'رمز الاسترداد', verify: 'متابعة', codeFailed: 'الرمز غير صحيح. جرب أحدث رمز.', expired: 'انتهت المهلة. سجل الدخول مرة أخرى.', back: 'البدء من جديد',
   },
   shell: { search: 'ابحث عن فارس بالاسم', searchLabel: 'البحث عن الفرسان', menu: 'القائمة', skip: 'انتقل إلى المحتوى', branch: 'الفرع', signOut: 'تسجيل الخروج', theme: 'تغيير المظهر', language: 'اللغة', loading: 'جار التحميل…', screenFailed: 'تعذر تحميل هذه الشاشة.', crashed: 'حدث خطأ في هذه الشاشة. إعادة التحميل تحل المشكلة عادةً.', reload: 'إعادة التحميل' },
-  page: { comingSoon: 'هذه الشاشة قيد الإعداد.', welcome: 'مرحبا', signedInAs: 'مسجل الدخول باسم' },
   roles: { director: 'مدير النادي', finance: 'المسؤول المالي', scheduler: 'منسق الجداول', auditor: 'مدقق', customer: 'عميل', coach: 'مدرب', stable_hand: 'مسؤول الإسطبل', reception: 'الاستقبال', manager: 'مدير', owner: 'المالك' },
   errors: { generic: 'حدث خطأ. حاول مرة أخرى.', session: 'انتهت الجلسة. سجل الدخول مرة أخرى.' },
 };
