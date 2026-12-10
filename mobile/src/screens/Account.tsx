@@ -46,7 +46,7 @@ export function Account() {
   const [password, setPassword] = useState(false);
   return (
     <ScrollView contentContainerStyle={PAGE} showsVerticalScrollIndicator={false}>
-      <Header title={tr('Account')} back={role !== 'coach'} />
+      <Header title={tr('Account')} />
       <View style={{ backgroundColor: color.card, borderRadius: 22, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
         <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: color.accentInk, fontFamily: font.displayBold, fontSize: 24, letterSpacing: 1 }}>{initials(user?.fullName ?? '?')}</Text>
