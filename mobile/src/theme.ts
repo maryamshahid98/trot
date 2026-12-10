@@ -13,7 +13,7 @@ const LIGHT: Palette = {
   accent: '#D2693A', accentInk: '#201005', accentText: '#B4501F', primary: '#1F5C45', onPrimary: '#FFFFFF', rail: '#14241D', alt: '#F1EADB', link: '#1F5C45',
   pillOn: '#14241D', pillOnInk: '#FFFFFF', pillOnSub: '#C9D3CD',
   danger: '#C62828', goodBg: '#E1F0E6', goodFg: '#1F5C45', warnBg: '#FBE4D8', warnFg: '#8A2E14', badBg: '#FFD9D1', badFg: '#8A1C10',
-  glass: 'rgba(255,255,255,0.80)', glassEdge: 'rgba(255,255,255,0.95)', glassTint: 'light', heroA: '#14241D', heroB: '#1F5C45', bgA: '#F6F1E7', bgB: '#F6F1E7', orb: 'rgba(0,0,0,0)', orb2: 'rgba(0,0,0,0)', shadow: '#3B2A14',
+  glass: 'rgba(255,255,255,0.55)', glassEdge: 'rgba(255,255,255,0.95)', glassTint: 'light', heroA: '#14241D', heroB: '#1F5C45', bgA: '#F6F1E7', bgB: '#F6F1E7', orb: 'rgba(210,105,58,0.20)', orb2: 'rgba(31,122,79,0.16)', shadow: '#3B2A14',
 };
 const DARK: Palette = {
   bg: '#111714', sheet: '#111714', onBg: '#F3EFE6', onBgSub: '#A9B3AC',
@@ -21,7 +21,7 @@ const DARK: Palette = {
   accent: '#E58455', accentInk: '#201005', accentText: '#E58455', primary: '#2A8260', onPrimary: '#FFFFFF', rail: '#1E2B24', alt: '#222E27', link: '#7FD1AA',
   pillOn: '#F3EFE6', pillOnInk: '#111714', pillOnSub: '#3B433E',
   danger: '#FF8A80', goodBg: '#16301F', goodFg: '#8FD9A8', warnBg: '#3A1E12', warnFg: '#F0A27C', badBg: '#4A1B12', badFg: '#FFB4AA',
-  glass: 'rgba(24,33,28,0.80)', glassEdge: 'rgba(255,255,255,0.09)', glassTint: 'dark', heroA: '#1B3A2F', heroB: '#2A8260', bgA: '#111714', bgB: '#111714', orb: 'rgba(0,0,0,0)', orb2: 'rgba(0,0,0,0)', shadow: '#000000',
+  glass: 'rgba(24,33,28,0.50)', glassEdge: 'rgba(255,255,255,0.09)', glassTint: 'dark', heroA: '#1B3A2F', heroB: '#2A8260', bgA: '#111714', bgB: '#111714', orb: 'rgba(210,105,58,0.26)', orb2: 'rgba(42,130,96,0.34)', shadow: '#000000',
 };
 export type Scheme = 'light' | 'dark';
 export type ThemePref = Scheme | 'system';
