@@ -111,9 +111,12 @@ function Splash() {
       <Animated.View style={{ opacity: mark, transform: [{ scale: mark.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }, { rotate: mark.interpolate({ inputRange: [0, 1], outputRange: ['-25deg', '0deg'] }) }] }}>
         <LogoMark size={88} />
       </Animated.View>
-      <Animated.Text style={{ fontFamily: font.displayBold, fontSize: 34, letterSpacing: -1.2, color: '#FFFFFF', opacity: word, transform: [{ translateY: word.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
-        {APP_NAME.toLowerCase()}<Animated.Text style={{ color: '#F0A27C' }}>.</Animated.Text>
-      </Animated.Text>
+      {/* Drawn only once its font is in: measured with the phone's own font, the box is too narrow and the last letter is lost. */}
+      {loaded && (
+        <Animated.Text style={{ fontFamily: font.displayBold, fontSize: 34, letterSpacing: -1.2, paddingHorizontal: 4, color: '#FFFFFF', opacity: word, transform: [{ translateY: word.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
+          {APP_NAME.toLowerCase()}<Animated.Text style={{ color: '#F0A27C' }}>.</Animated.Text>
+        </Animated.Text>
+      )}
     </Animated.View>
   );
 }
