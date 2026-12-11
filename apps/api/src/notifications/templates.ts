@@ -16,6 +16,7 @@ export type NotifyEvent =
   | 'class.changed'
   | 'auth.reset_code'
   | 'auth.welcome'
+  | 'auth.staff_welcome'
   | 'auth.email_changed'
   | 'auth.account_locked'
   | 'booking.in_review'
@@ -50,6 +51,7 @@ export const EVENT_KIND: Record<NotifyEvent, 'essential' | 'reminder'> = {
   'class.changed': 'essential',
   'auth.reset_code': 'essential',
   'auth.welcome': 'essential',
+  'auth.staff_welcome': 'essential',
   'auth.email_changed': 'essential',
   'auth.account_locked': 'essential',
   'waitlist.offered': 'essential',
@@ -109,6 +111,10 @@ const EN: Record<NotifyEvent, Template> = {
   'auth.welcome': (d) => ({
     subject: `Your ${text(d.clubName, 'riding club')} account`,
     body: `Hello ${text(d.name)},\n\n${text(d.clubName, 'The club')} has set up an online account for you with this email address: ${text(d.email)}.\n\nTo sign in the first time, ${d.link ? `open ${text(d.link)}` : 'open the sign-in page'}, choose "First time here?", enter your email and use the code we send you to set your own password.\n\nThe club never knows or sends your password.`,
+  }),
+  'auth.staff_welcome': (d) => ({
+    subject: `Your ${text(d.clubName, 'riding club')} staff account`,
+    body: `Hello ${text(d.name)},\n\n${text(d.clubName, 'The club')} has set up a staff account for you.\n\nRole: ${text(d.role)}\nEmail: ${text(d.email)}\n\n${d.link ? `Open ${text(d.link)} and sign in` : 'Sign in'} with this email and the password your manager gives you. After signing in you can choose your own: open "Account security" and select "Change password".\n\nThe password is never sent by email.`,
   }),
   'auth.email_changed': (d) => ({
     subject: 'The sign-in email on your account was changed',

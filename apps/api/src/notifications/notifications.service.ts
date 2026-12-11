@@ -28,7 +28,7 @@ export interface DispatchResult { sent: number; failed: number; retrying: number
 const TemplateBody = z.object({ branchId: z.string().optional(), event: z.string().max(60), subject: z.string().trim().max(200).nullable(), body: z.string().trim().max(2000).nullable() });
 
 /** Messages about getting into an account: a club cannot reword them. */
-const FIXED_WORDING: string[] = ['auth.reset_code', 'auth.welcome', 'auth.email_changed', 'coach.rides_cancelled', 'coach.rider_removed'];
+const FIXED_WORDING: string[] = ['auth.reset_code', 'auth.welcome', 'auth.staff_welcome', 'auth.email_changed', 'coach.rides_cancelled', 'coach.rider_removed'];
 
 @Injectable()
 export class NotificationsService {
