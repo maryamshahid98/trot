@@ -30,6 +30,22 @@ describe('who may manage accounts', () => {
 });
 
 describe('creating accounts', () => {
+  test('a new staff member is emailed how to sign in, once, and never the password', async () => {
+    const manager = await staff('manager');
+    const b = body();
+    const res = await post('/accounts', manager.token, b);
+    assert.equal(res.status, 201);
+    const sent = (await ctx.admin.query(`SELECT to_address AS "to", channel, body FROM notification_outbox WHERE account_id = $1 AND event = 'auth.staff_welcome'`, [res.body.id])).rows;
+    assert.deepEqual(sent.map((m) => [m.to, m.channel]), [[b.email, 'email']]);
+    assert.match(sent[0].body, /Role: Coach/);
+    assert.match(sent[0].body, /password your manager gives you/);
+    assert.match(sent[0].body, /Change password/);
+    assert.ok(!sent[0].body.includes(NEW_PW));
+    // A refused account sends nothing.
+    assert.equal((await post('/accounts', manager.token, b)).status, 409);
+    assert.equal((await ctx.admin.query(`SELECT 1 FROM notification_outbox WHERE to_address = $1 AND event = 'auth.staff_welcome'`, [b.email])).rowCount, 1);
+  });
+
   test('a manager creates a coach who can sign in at once; the password is never shown', async () => {
     const manager = await staff('manager');
     const b = body({ phone: phone() });

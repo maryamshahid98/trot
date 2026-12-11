@@ -6,11 +6,14 @@ import { refuseReusedPassword, rememberPassword } from '../auth/password-history
 import { writeAudit } from '../common/audit.ts';
 import { branchFor } from '../common/branch.ts';
 import { parse } from '../common/validate.ts';
+import { APP_CONFIG } from '../config/env.ts';
+import type { AppConfig } from '../config/env.ts';
 import { ACCOUNT_STATUS, ADMIN_PROBLEM, AUDIT, ENTITY, OCCURRENCE_STATUS, PG_ERROR, ROLE, ROLE_RANK } from '../config/constants.ts';
 import { DbService } from '../db/db.service.ts';
 import { CreateAccount, CreateCustomer, IdParam, ListAccounts, RemoveAccount, SearchCustomers, ResetPassword, SetBranches, SetRole, SetStatus, UpdateAccount } from './accounts.schemas.ts';
 import { pgConstraint, pgErrorCode } from '../common/errors.ts';
 import { assertEmailFree } from '../riders/email-in-use.ts';
+import { staffWelcome } from './staff-welcome.ts';
 
 const problem = (message: string, code: string) => ({ message, problems: [{ code, message }] });
 const rank = (role: string): number => (ROLE_RANK as Record<string, number>)[role] ?? 0;
@@ -27,7 +30,7 @@ type Target = { id: string; role: string; status: string; fullName: string | nul
 
 @Injectable()
 export class AccountsService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(@Inject(DbService) private readonly db: DbService, @Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
   /** Loads and locks one visible account. Someone outside your branches simply does not exist for you. */
   private async target(c: pg.PoolClient, id: string, user: AuthUser): Promise<Target> {
@@ -139,8 +142,9 @@ export class AccountsService {
     if (!b.branchIds.every((x) => user.branchIds.includes(x))) throw new ForbiddenException('You do not work in one of those branches.');
     await this.emailFree(b.email, user);
     const hash = await hashPassword(b.password);
+    let made: { id: string };
     try {
-      return await this.db.tx(async (c) => {
+      made = await this.db.tx(async (c) => {
         if ((await c.query(`SELECT 1 FROM accounts WHERE lower(email) = $1`, [b.email])).rowCount) throw new ConflictException(problem('That email is already used by another account.', ADMIN_PROBLEM.EMAIL_TAKEN));
         const id: string = (
           await c.query(`INSERT INTO accounts (role, full_name, email, phone, password_hash, locale) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [b.role, b.fullName, b.email, b.phone ?? null, hash, b.locale])
@@ -152,6 +156,8 @@ export class AccountsService {
     } catch (e) {
       return this.conflictFrom(e);
     }
+    await this.db.scoped({ branchIds: b.branchIds, role: user.role }, (c) => staffWelcome(c, b.branchIds[0], made.id, b.role, this.config.http.webUrl));
+    return made;
   }
 
   async update(rawId: string, body: unknown, user: AuthUser) {
